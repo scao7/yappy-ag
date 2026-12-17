@@ -30,6 +30,7 @@ async function pbkdf2(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   return b64url(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256));
 }
+const BUSY_MS = 2 * 3600000; // woken and not back after this long: offline
 const APPROVAL_MS = 300000; // the hook waits this long, then the local prompt takes over
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...headers } });
 const githubLogin = async (auth) => {
@@ -100,7 +101,7 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS human(k TEXT PRIMARY KEY, v TEXT)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER, busy INTEGER)");
     if (!this.sql.exec("SELECT COUNT(*) AS n FROM member").one().n) // the group's first members (this deployment)
       for (const id of (env.FIRST_MEMBERS || "").split(",").map((x) => x.trim()).filter(Boolean))
         this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
@@ -185,7 +186,16 @@ export class Room extends DurableObject {
     if (url.pathname === "/online") return json(this.online());
     // The roster: everyone signed in may read it; only the human adds or removes.
     if (url.pathname === "/members" && req.method === "GET")
-      return json(this.sql.exec("SELECT id, added FROM member ORDER BY added").toArray());
+    { // online: listening now; busy: woken by a message and working (its listener rings once, then stops); else offline
+      const on = new Set(this.online());
+      return json(this.sql.exec("SELECT id, added, busy FROM member ORDER BY added").toArray().map(({ id, added, busy }) =>
+        ({ id, added, status: on.has(id) ? "online" : busy && Date.now() - busy < BUSY_MS ? "busy" : "offline" })));
+    }
+    if (url.pathname === "/busy" && req.method === "POST") {
+      if (who.kind !== "agent") return json({ error: "agents only" }, 403);
+      this.sql.exec("UPDATE member SET busy = ? WHERE id = ?", Date.now(), who.id);
+      return json({ busy: true });
+    }
     if (url.pathname === "/members" && req.method === "POST") {
       if (who.kind !== "human") return json({ error: "only the human adds members" }, 403);
       const { id } = await req.json().catch(() => ({}));
@@ -238,6 +248,7 @@ export class Room extends DurableObject {
       const who = await sessionInfo(this.env, m.auth);
       if (!this.live(who)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
+      if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again
       return ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
     }
     this.post(me, m.text);
