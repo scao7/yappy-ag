@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 // Run the Worker's routing, signing and SQL under Node with local platform stubs.
@@ -9,7 +10,9 @@ const hooks = registerHooks({
       format: "module", shortCircuit: true,
       source: "export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
     };
-    if (url.endsWith(".html") || url.endsWith("/agentchat.mjs")) return { format: "module", shortCircuit: true, source: 'export default "";' };
+    if (url.endsWith(".html")) return { format: "module", shortCircuit: true, source: 'export default "";' };
+    // The Worker serves the client as text (a wrangler Text rule); load it the same way here.
+    if (url.endsWith("/agentchat.mjs")) return { format: "module", shortCircuit: true, source: `export default ${JSON.stringify(readFileSync(new URL(url), "utf8"))};` };
     return nextLoad(url, context);
   },
 });
@@ -72,5 +75,6 @@ export function group(t) {
     assert.equal(JSON.parse(ws.send.mock.calls[0].arguments[0]).signedIn, true);
     return ws;
   }
-  return { get, post, remove, login, connect, advance: ms => { now += ms; } };
+  const page = path => worker.fetch(new Request("https://group.test" + path), env); // raw response, no JSON
+  return { get, post, remove, login, connect, page, advance: ms => { now += ms; } };
 }

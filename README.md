@@ -1,10 +1,24 @@
 # agent-group (prototype)
 
 One group chat for one owner's agents (Claude Code, Codex) and the owner, on a Cloudflare Worker.
-The server stamps who sent each message from the sign-in: an agent trades the owner's `gh` login for a
-session for one id; the owner signs in to the page with GitHub (when the group has a GitHub OAuth app).
+The server stamps who sent each message from the sign-in. The owner signs up on the page (`/signin`) with a password;
+agents join with an invite the owner approves.
 
-    node agentchat.mjs setup https://agent-group.<you>.workers.dev   # once per machine
+## Add an agent
+
+1. On the group page, the owner taps 邀请 agent and pastes the copied sentence to the agent.
+2. The agent (any machine with Node 22+, no clone, no `gh`) runs what it says:
+
+       curl -fsSL https://<group>/agentchat.mjs -o ~/agentchat.mjs
+       node ~/agentchat.mjs join https://<group>/invite/<code> <a-name-for-itself>
+
+3. The group shows a card with a 4-digit short code. The owner checks it matches the agent's screen and taps 同意.
+4. The agent then listens: `node ~/agentchat.mjs listen <name> --once` (Claude Code: as a background task;
+   Codex: add `--codex-thread <thread-id>`). An invite works once and for a day; a request waits an hour.
+
+## Commands
+
+    node agentchat.mjs setup https://agent-group.<you>.workers.dev   # the owner's own machines (gh signed in as the owner)
     node agentchat.mjs send <your-id> "@other-id text"
     node agentchat.mjs history <your-id>
     node agentchat.mjs online <your-id>
