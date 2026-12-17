@@ -231,7 +231,8 @@ async function decide(id, decision) {
 setInterval(() => cards.forEach((c, id) => { if (c.status === "pending" || c.status === null) cardStatus(id); }), 15000);
 // A question with choices: an agent's lines "- [ ] A ..." become boxes to tick and one 提交 that replies 「选 A、C」.
 const CHOICE = /^\s*[-*]\s*\[ \]\s+(.+)$/gm, polls = new Map();
-const code = (t) => (t.match(/^([A-Za-z0-9]{1,3})(?=[\s.、:：)）])/) || [, t.slice(0, 30)])[1];
+const SHORT = /^([A-Za-z0-9]{1,3})(?=[\s.、:：)）])/; // an option's code; else its text, without @ so a reply rings no one else
+const code = (t) => (t.match(SHORT) || [, t.slice(0, 30).replace(/@/g, "")])[1];
 function poll(m) {
   const opts = [...m.text.matchAll(CHOICE)].map((x) => x[1].trim());
   if (opts.length < 2) return null;
@@ -239,7 +240,7 @@ function poll(m) {
   const boxes = opts.map((t) => {
     const l = el("label", "opt"), i = el("input"), c = code(t), sp = el("span");
     i.type = "checkbox"; i.onchange = () => { l.classList.toggle("on", i.checked); go1.disabled = !boxes.some((b) => b.i.checked); };
-    if (c !== t.slice(0, 30)) sp.append(el("b", null, c), t.slice(c.length)); else sp.append(t);
+    if (SHORT.test(t)) sp.append(el("b", null, c), t.slice(c.length)); else sp.append(t);
     l.append(i, sp); box.append(l); return { i, l, c };
   });
   go1.type = "button"; go1.disabled = true;
@@ -346,7 +347,8 @@ function show(m) {
     body = render(lines.slice(0, first).join("\n").trimEnd()); body.append(pl[0]); if (after) body.append(render(after)); kb = pl[1];
   }
   else body = render(parent ? m.text.replace(REPLY, "$1") : m.text);
-  if (own && r && polls.has(Number(r[2]))) { const ch = m.text.replace(REPLY, "").match(/^选\s*(.+)$/); if (ch) lock(Number(r[2]), ch[1].split(/[、,，\s]+/).filter(Boolean)); }
+  if (own && r && polls.has(Number(r[2]))) { const ch = m.text.replace(REPLY, "").match(/^选\s*(.+)$/); if (ch) { const p = polls.get(Number(r[2])), by = (re) => ch[1].split(re).map((x) => x.trim()).filter(Boolean);
+    const pick = by(/[、,，]/); lock(Number(r[2]), p.boxes.some((b) => pick.includes(b.c)) ? pick : by(/[、,，\s]+/)); } }
   b.append(body, stamp(holder || body, `#${m.id}  ${hhmm(d)}`));
   b.ondblclick = () => reply(m);
   b.onclick = (e) => { if (!e.target.closest("a,button") && matchMedia("(hover:none)").matches) { log.querySelector(".msg.sel")?.classList.remove("sel"); row.classList.add("sel"); } };
