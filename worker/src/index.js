@@ -162,9 +162,10 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT id, agent, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM approval WHERE id = ?",
       Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
-  post(who, text) {
+  post(who, text, card = false) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
-    if (who.kind === "person" && /^\s*@[\w.-]+\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null; // the page draws these as cards with buttons
+    // The page draws these as cards with buttons: only the server itself makes them (found by claude-mac-02).
+    if (!card && /^\s*@[\w.-]+\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null;
     const at = Date.now(), sender = who.kind === "human" ? "human" : who.id;
     const id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
     this.decide(who, text);
@@ -268,7 +269,7 @@ export class Room extends DurableObject {
       this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), invite);
       const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status, kind, hash, salt, owner) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?) RETURNING id",
         Date.now(), id, dev, short, secret, person ? "person" : null, hash, salt, inv.owner).one().id;
-      this.post({ kind: "agent", id: "system" }, `@${this.joinOwner(rid)} [入群 J${rid}] ${id}（${dev}）申请入群，短码 ${short}。核对短码后回复「同意 J${rid}」或「拒绝 J${rid}」`);
+      this.post({ kind: "agent", id: "system" }, `@${this.joinOwner(rid)} [入群 J${rid}] ${id}（${dev}）申请入群，短码 ${short}。核对短码后回复「同意 J${rid}」或「拒绝 J${rid}」`, true);
       return json({ request: rid, secret, short });
     }
     const row = n && this.joinRow(Number(n));
@@ -389,6 +390,11 @@ export class Room extends DurableObject {
         return json({ error: "only the human, or the agent's own person, removes members" }, 403);
       if (this.person(del[1])) { // a person: their sessions end with the row
         this.sql.exec("DELETE FROM person WHERE id = ?", del[1]);
+        // Nothing of theirs passes to someone who takes the name later: their agents go to the human,
+        // their unused invites and open join requests end (found by claude-mac-02).
+        this.sql.exec("UPDATE member SET owner = NULL WHERE owner = ?", del[1]);
+        this.sql.exec("UPDATE invite SET used = ? WHERE owner = ? AND used IS NULL", Date.now(), del[1]);
+        this.sql.exec("UPDATE joinreq SET status = 'refused', owner = NULL WHERE owner = ? AND status = 'pending'", del[1]);
         this.closeSockets("person", del[1], "removed");
         this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
         return json({ removed: del[1] });
@@ -409,7 +415,7 @@ export class Room extends DurableObject {
       if (typeof what !== "string" || !what.trim()) return json({ error: "what is missing" }, 400);
       const short = what.slice(0, 1500);
       const id = this.sql.exec("INSERT INTO approval(at, agent, what, status) VALUES (?, ?, ?, 'pending') RETURNING id", Date.now(), who.id, short).one().id;
-      this.post(who, `@${this.ownerOf(who.id)} [审批 A${id}] ${who.id} 想执行：\n${short}\n回复「同意 A${id}」或「拒绝 A${id}」`);
+      this.post(who, `@${this.ownerOf(who.id)} [审批 A${id}] ${who.id} 想执行：\n${short}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
       return json({ id });
     }
     const ap = url.pathname.match(/^\/approval\/(\d+)$/);

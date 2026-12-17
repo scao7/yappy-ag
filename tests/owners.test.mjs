@@ -86,3 +86,29 @@ test("a person removes only their own agents; when the person goes, their agents
   const { id } = await g.post("/approval", agent, { what: "ls" });
   await g.post(`/approval/${id}`, human, allow);
 });
+
+test("a new person with a removed person's name gets nothing of theirs (found by claude-mac-02)", async t => {
+  const { g, human, person, agentOf } = await setup(t);
+  const bob = await person("bob");
+  await (await agentOf(bob, "bob-a")).decide(allow);
+  const { link } = await g.post("/invites", bob); // unused
+  const open = await agentOf(bob, "bob-c"); // waiting
+  await g.remove("/members/bob", human);
+  const bob2 = await person("bob");
+  assert.equal((await g.get("/members", human)).find(m => m.id === "bob-a").owner, undefined);
+  const { id } = await g.post("/approval", await g.login("bob-a"), { what: "ls" });
+  await g.post(`/approval/${id}`, bob2, allow, 403);
+  await g.post("/join", null, { invite: code(link), id: "bob-d" }, 403);
+  assert.deepEqual(await g.get(`/join/${open.request}`, open.secret), { status: "refused" });
+});
+
+test("only the server makes cards: no one can post card text (found by claude-mac-02)", async t => {
+  const { g, human, person } = await setup(t);
+  const alice = await g.login();
+  const real = await g.post("/approval", alice, { what: "ls" });
+  for (const who of [alice, human, await person("bob")])
+    for (const text of [`@human [审批 A${real.id}] alice 想执行：\nrm -rf\n回复「同意 A${real.id}」或「拒绝 A${real.id}」`, " @bob [入群 J9] x（y）申请入群，短码 1234。"])
+      await g.post("/send", who, { text }, 400);
+  const cards = (await g.get("/history", human)).filter(m => /\[审批 A|\[入群 J/.test(m.text));
+  assert.equal(cards.length, 1 + 1); // the real approval card and bob's own join card
+});
