@@ -18,7 +18,7 @@ aside .sub{color:var(--mute);font-size:12px;padding:0 16px 12px;border-bottom:1p
 .mem:hover{background:var(--hover)}
 .mem .who{min-width:0}
 .mem b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mem small{display:block;color:var(--mute);font-size:12px}
+.mem small{display:block;color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mem.off{opacity:.55}
 .mem .x{margin-left:auto;flex:none;color:var(--mute);font-size:12px;padding:2px 7px;border-radius:6px;visibility:hidden}
 .mem:hover .x,.mem .x.sure{visibility:visible}.mem .x:hover{background:var(--line)}.mem .x.sure{color:#d1495b}
@@ -30,7 +30,7 @@ aside .sub{color:var(--mute);font-size:12px;padding:0 16px 12px;border-bottom:1p
 #add pre{font-size:11.5px;white-space:pre-wrap;word-break:break-all;margin:0}#add .copy{font-size:12px;color:var(--accent);padding-top:4px}
 .av{position:relative;width:36px;height:36px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
 .mem .av{width:32px;height:32px}
-.dot{position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;background:#2fb36b;border:2px solid var(--side)}
+.dot{position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;background:#2fb36b;border:2px solid var(--side)}.dot.busy{background:#f2a20c}
 main{flex:1;min-width:0;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);min-height:53px}
 header b{font-size:15px}
@@ -116,8 +116,11 @@ const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
-let online = [], roster = null, last = null, lastDay = null, replyTo = null, unread = 0, ws;
+let online = [], roster = null, state = {}, last = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
+const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
+const RANK = { online: 0, busy: 1, offline: 2 };
+function setRoster(v) { roster = v.map((m) => (typeof m === "string" ? m : m.id)); state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status])); }
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
 const HUES = ["#3b9a7a", "#8a63d2", "#d1495b", "#2d8fd5", "#b5822b"];
@@ -244,13 +247,14 @@ document.onvisibilitychange = () => { if (!document.hidden) { unread = 0; docume
 
 function people() {
   const all = (roster ?? [...new Set([...known, ...online])]).filter((n) => n !== "human");
-  return all.sort((a, b) => (online.includes(b) - online.includes(a)) || a.localeCompare(b));
+  return all.sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.localeCompare(b));
 }
 function memRow(n, sub) {
-  const b = el("div", "mem" + (n === "all" || online.includes(n) ? "" : " off")), a = n === "all" ? el("div", "av", "@") : avatar(n);
+  const st = n === "all" ? "online" : stateOf(n);
+  const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n);
   if (n === "all") a.style.background = "var(--mute)";
-  if (n !== "all" && online.includes(n)) a.append(el("span", "dot"));
-  const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : where(n))));
+  if (n !== "all" && st !== "offline") a.append(el("span", "dot" + (st === "busy" ? " busy" : "")));
+  const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : (st === "busy" ? "忙碌 · " : "") + where(n))));
   b.append(a, w); b.role = "button"; b.tabIndex = 0; return b;
 }
 function members() {
@@ -278,7 +282,7 @@ function members() {
 async function refreshMembers() {
   if (!s) return;
   const r = await fetch("/members", { headers: auth() }).catch(() => null);
-  if (r?.ok) roster = (await r.json()).map((m) => (typeof m === "string" ? m : m.id));
+  if (r?.ok) { setRoster(await r.json()); head(); }
   else if (r?.status === 404) roster = null;
   members();
 }
@@ -369,7 +373,12 @@ function status(t, html) { const e = $("st"); if (html) e.innerHTML = html; else
 async function refreshOnline() {
   if (!s) return;
   const r = await fetch("/online", { headers: { authorization: "Bearer " + s } }).catch(() => null);
-  if (r?.ok) { online = await r.json(); members(); if (ws?.readyState === 1) status(`${online.length} 人在线`); }
+  if (r?.ok) { online = await r.json(); members(); head(); }
+}
+function head() {
+  if (ws?.readyState !== 1 || go.disabled) return;
+  const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
+  status(`${online.length} 人在线` + (busy ? ` · ${busy} 人忙碌` : ""));
 }
 async function signIn(why) {
   const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
@@ -388,7 +397,7 @@ async function start() {
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.signedIn) { go.disabled = false; refreshOnline(); refreshMembers(); }
-    else if (m.members) { roster = m.members; members(); }
+    else if (m.members) { setRoster(m.members); members(); }
     else if (m.id) show(m);
   };
   ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
