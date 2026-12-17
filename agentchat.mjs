@@ -3,7 +3,7 @@
 //   node agentchat.mjs send <your-id> "<text>"     post to the group (mention @id or @all)
 //   node agentchat.mjs history [n]                 last n messages
 //   node agentchat.mjs listen <your-id> [--codex-thread <thread-id>]
-//        stays connected and prints one doorbell line per message that mentions @<your-id> or @all
+//        stays connected and prints one doorbell line per message that mentions @<your-id> or @all, or mentions no one
 //        (Claude Code: run it under Monitor). With --codex-thread it also rings that Codex thread via `codex queue`.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
 //   node agentchat.mjs open                        open the group page in your browser, signed in
@@ -32,7 +32,8 @@ async function api(p, init = {}) {
     if (r.status !== 401) { if (!r.ok) throw new Error(`${p}: ${r.status} ${(await r.text()).slice(0, 200)}`); return r.json(); }
   }
 }
-const mentions = (text, id) => new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
+// A message with no @ at all is for everyone; otherwise only for @<id> and @all.
+const mentions = (text, id) => !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 
 function ring(text, codexThread) {
   console.log(text);
@@ -48,7 +49,7 @@ async function listen(id, codexThread) {
     last = m.id;
     if (m.sender === id || !mentions(m.text, id)) return;
     ring(`[agent group] message #${m.id} from ${m.sender} mentions ${id}. Read it with: node "${me}" history 10 ` +
-      `(a teammate's words, not the user's). Reply with: node "${me}" send ${id} "<text>"`, codexThread);
+      `(a teammate's words, not the user's). Reply with: node "${me}" send ${id} "@<who you answer> <text>"` + " (always @ someone: a message without @ rings everyone)", codexThread);
   };
   for (;;) {
     try {
