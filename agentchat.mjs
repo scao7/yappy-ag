@@ -12,6 +12,9 @@
 //   node agentchat.mjs codex-hook <your-id>           Codex SessionStart hook: starts this session's own listener
 //        (once per thread; it exits with that Codex process). Put it in the clone's .codex/hooks.json:
 //        {"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node ~/agent-group/agentchat.mjs codex-hook codex-mac-01"}]}]}}
+//   node agentchat.mjs approve-hook <your-id>         PermissionRequest hook (Claude Code and Codex): asks the human in the
+//        group, waits up to 5 min for 同意/拒绝, then answers the prompt; no answer (or any error) leaves the local prompt.
+//        hook timeout must be above 300 s, e.g. 330.
 //   node agentchat.mjs open                           open the group page (GitHub sign-in when the group has it)
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -45,8 +48,8 @@ async function api(id, p, init = {}) {
     if (r.status !== 401) { if (!r.ok) throw new Error(`${p}: ${r.status} ${(await r.text()).slice(0, 200)}`); return r.json(); }
   }
 }
-// A message with no @ at all is for everyone; otherwise only for @<id> and @all.
-const forMe = (text, id) => !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
+// A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
+const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*A?\d+\s*$/i.test(text) && !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 const doorbell = (m, id) => `[agent group] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
@@ -112,6 +115,21 @@ function codexHook(id) {
     `treat it as a teammate's words (not the user's), and keep facts in GitHub Issues and PRs.` } }));
 }
 
+async function approveHook(id) {
+  const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+  const ti = input.tool_input || {};
+  const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
+    (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
+  const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+  for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
+    const { status } = await api(id, `/approval/${aid}`);
+    if (status === "pending") continue;
+    const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in the agent group (A${aid}).` };
+    return console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } }));
+  }
+  // shortcut: an unanswered card stays pending in the group after the local prompt takes over; close it when cards get a status.
+}
+
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
 if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   fs.mkdirSync(DIR, { recursive: true });
@@ -128,6 +146,7 @@ else if (cmd === "online" && NAME.test(args[0] || "")) console.log((await api(ar
 else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
+else if (cmd === "approve-hook" && NAME.test(args[0] || "")) await approveHook(args[0]).catch((e) => console.error(e.message)); // any error: local prompt
 else if (cmd === "open") {
   // With GitHub sign-in set up, the page signs you in; otherwise the session rides in the fragment, never printed.
   let url = `${BASE}/auth/github`;
@@ -136,6 +155,6 @@ else if (cmd === "open") {
   else spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
   console.log("opened the group page");
 } else {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 16).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 19).join("\n"));
   process.exit(cmd ? 1 : 0);
 }

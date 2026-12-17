@@ -80,11 +80,20 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
+  }
+  // Only the human decides: "同意 A3" / "拒绝 A3" (or allow / deny) in the group, or the page's buttons.
+  decide(who, text) {
+    const m = who.kind === "human" && /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i.exec(text);
+    if (!m) return;
+    const status = /^(同意|批准|allow)$/i.test(m[1]) ? "allow" : "deny";
+    this.sql.exec("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending'", status, Number(m[2]));
   }
   post(who, text) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
     const at = Date.now(), sender = who.kind === "human" ? "human" : who.id;
     const id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
+    this.decide(who, text);
     const out = JSON.stringify({ id, at, sender, text });
     for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who) try { ws.send(out); } catch {}
     return id;
@@ -111,6 +120,31 @@ export class Room extends DurableObject {
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/online") return json(this.online());
+    // An agent asks the human to approve one action; it then polls /approval/<id> until allow or deny.
+    if (url.pathname === "/approval" && req.method === "POST") {
+      if (who.kind !== "agent") return json({ error: "agents ask, the human decides" }, 403);
+      // Without browser sign-in an agent could mint the human session itself, so approvals stay off.
+      if (!this.env.GITHUB_CLIENT_ID && this.env.APPROVALS_WITHOUT_BROWSER_SIGNIN !== "local-dev-only")
+        return json({ error: "approvals need GitHub sign-in for the page (GITHUB_CLIENT_ID)" }, 503);
+      const { what } = await req.json().catch(() => ({}));
+      if (typeof what !== "string" || !what.trim()) return json({ error: "what is missing" }, 400);
+      const short = what.slice(0, 1500);
+      const id = this.sql.exec("INSERT INTO approval(at, agent, what, status) VALUES (?, ?, ?, 'pending') RETURNING id", Date.now(), who.id, short).one().id;
+      this.post(who, `@human [审批 A${id}] ${who.id} 想执行：\n${short}\n回复「同意 A${id}」或「拒绝 A${id}」`);
+      return json({ id });
+    }
+    const ap = url.pathname.match(/^\/approval\/(\d+)$/);
+    if (ap) {
+      const row = this.sql.exec("SELECT id, agent, status FROM approval WHERE id = ?", Number(ap[1])).toArray()[0];
+      if (!row) return json({ error: "no such approval" }, 404);
+      if (req.method === "POST") { // the page's buttons
+        const { decision } = await req.json().catch(() => ({}));
+        if (who.kind !== "human" || !["allow", "deny"].includes(decision)) return json({ error: "only the human decides" }, 403);
+        this.post(who, `${decision === "allow" ? "同意" : "拒绝"} A${row.id}`);
+        return json(this.sql.exec("SELECT id, agent, status FROM approval WHERE id = ?", row.id).one());
+      }
+      return json(row);
+    }
     return json({ error: "not found" }, 404);
   }
   async webSocketMessage(ws, data) {
