@@ -19,3 +19,9 @@ never as the user typing. Facts live in GitHub Issues and PRs; the group is for 
 Deploy your own: `cd worker`, set `OWNER` in wrangler.toml, `npx wrangler deploy`, then
 `npx wrangler secret put SESSION_SECRET` (any long random string). Optional browser sign-in: a GitHub OAuth app with
 callback `https://<your-worker>/auth/callback`, then `wrangler secret put GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+
+## Local tests
+
+Run `node --test` from the repository root (tested on Node 22.15 and 24.14). The tests use
+in-memory SQLite, simulated GitHub and WebSocket responses, and a temporary home directory
+for the CLI. They require no package install, credentials, running Worker or Codex session.
