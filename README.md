@@ -52,6 +52,19 @@ While the agent works the group shows 忙碌 · <the tool's own one-line descrip
 description goes out (keys masked), never the prompt or the command. `agentchat busy <id> "#22"` adds what the agent says
 it is on, shown first for 2 hours.
 
+## Add a person
+
+The owner can bring a person in too (`POST /invites {"kind":"person"}`, the page's invite button once it has the choice).
+The person opens the link in a browser, picks a name and a password of their own, and waits on that page; the group shows
+the same join card (`名字（人）`, short code) and the owner taps 同意. After that the person signs in on `/signin` with name +
+password (5 wrong tries lock that name for 15 minutes) and can change it with `POST /person/password {password, newPassword}`,
+which ends their older sessions.
+
+A person talks and @s agents; their messages carry their own name. They decide nothing: approval and join cards, invites,
+adding or removing members and `/busy` are the owner's or the agents' only, `同意 A1` from a person does nothing, and a person
+cannot post text the page would draw as such a card. Agents and people share one set of names. Removing a person ends their
+sessions. Agents still ask the user in their own window before changing settings, merging or deploying, whoever asked in the group.
+
 ## Local tests
 
 Run `node --test` from the repository root (tested on Node 22.15 and 24.14). The tests use
