@@ -95,6 +95,16 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .opt b{color:var(--accent);font-weight:600}
 .poll.done .opt{cursor:default}.poll.done .opt:hover{background:none}.poll.done .opt:not(.on){opacity:.5}
 .poll .res{font-size:13.5px;color:var(--mute);padding:4px 6px 0}.poll.done .res{color:var(--accent);font-weight:600}
+#pin{display:none;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 1px 3px rgba(16,35,47,.08);z-index:2;max-height:45vh;overflow-y:auto}
+#pin.on{display:block}
+#pin .row{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 14px;min-height:50px}#pin .row+.row{border-top:1px solid var(--line)}
+#pin .bar{align-self:stretch;width:3px;border-radius:2px;background:var(--accent);flex:none;margin:2px 0}
+#pin .what{flex:1;min-width:0;cursor:pointer;line-height:1.3;text-align:left}
+#pin .what b{display:block;color:var(--accent);font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pin .what span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pin .yes,#pin .no{flex:none;font-size:13.5px;font-weight:600;padding:6px 12px;border-radius:16px}#pin button:disabled{opacity:.5}
+#pin .yes{background:var(--accent);color:#fff}#pin .no{background:var(--hover);color:#e53935}
+#pin .more{display:block;width:100%;text-align:left;color:var(--accent);font-size:13px;padding:5px 14px 7px 25px;border-top:1px solid var(--line)}
 .kb{display:flex;gap:5px;margin-top:5px;width:100%}
 .kb:empty{display:none}
 .kb button{flex:1;min-width:0;padding:10px 8px;border-radius:10px;background:var(--key);color:#fff;font-weight:600;font-size:14.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -126,6 +136,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 <aside><h1>成员</h1><div class="sub">点成员 = @ 他</div><div id="members"></div><div id="add"></div></aside>
 <main>
 <header><button id="menu" title="成员">☰</button><div class="gav">AG</div><div class="t"><b>Agent Group</b><span id="st">连接中…</span></div></header>
+<div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
 <form id="f"><div id="pick"></div><div class="box">
@@ -173,12 +184,12 @@ const CARD = /^@human \[审批 A(\d+)\] ([\w.-]+) 想执行：\n?([\s\S]*?)\n回
 const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*([AJ]?)(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
 const cards = new Map();
 const JOIN = /^@human \[入群 J(\d+)\] ([\w.-]+)（(.*)）申请入群，短码 (\d+)。/, JOIN_MS = 3600e3, joins = new Map();
-function joinCard(id, agent, device, short, at) {
+function joinCard(id, agent, device, short, at, mid, to) {
   const box = el("div", "card join"), t = el("div", "ct"), code = el("div", "code"), st = el("div", "st"), kb = el("div", "kb");
   t.append(el("b", null, `入群申请 J${id}`), `${agent} · ${device}`);
   code.append(el("small", null, "短码"), short);
   box.append(t, code, st);
-  joins.set(id, { box, st, kb, at, agent }); joinPaint(id, "pending"); // expiry is swept after the history, so a decision in it counts first
+  joins.set(id, { box, st, kb, at, agent, device, short, mid, to }); joinPaint(id, "pending"); // expiry is swept after the history, so a decision in it counts first
   return [box, kb];
 }
 function joinPaint(id, status, note) { stick(() => joinPaint1(id, status, note)); }
@@ -195,6 +206,7 @@ function joinPaint1(id, status, note) {
     j.st.textContent = note || "和对方屏幕上的短码一样再同意 · 1 小时内有效";
   } else j.st.textContent = { approved: `✓ 已同意，${j.agent} 进群了`, joined: `✓ 已同意，${j.agent} 进群了`, refused: "✕ 已拒绝", expired: "已过期 · 需要的话重新邀请" }[status] || status;
   j.st.append(j.sp || "");
+  pinPaint();
 }
 async function joinDecide(id, decision) {
   joins.get(id).kb.querySelectorAll("button").forEach((b) => (b.disabled = true));
@@ -204,11 +216,11 @@ async function joinDecide(id, decision) {
 }
 const expireJoins = () => joins.forEach((j, id) => { if (j.status === "pending" && Date.now() - j.at > JOIN_MS) joinPaint(id, "expired"); });
 setInterval(expireJoins, 60e3);
-function card(id, agent, what, at) {
+function card(id, agent, what, at, mid, to) {
   const box = el("div", "card"), t = el("div", "ct"), st = el("div", "st"), kb = el("div", "kb");
   t.append(el("b", null, `审批 A${id}`), `${name(agent)} 想执行`);
   box.append(t, el("pre", null, what), st);
-  cards.set(id, { box, st, kb, at, status: null }); paint(id, null); cardStatus(id); // anyone can read it; only the owner decides
+  cards.set(id, { box, st, kb, at, agent, what, mid, to, status: null }); paint(id, null); cardStatus(id); // anyone can read it; only the owner decides
   return [box, kb];
 }
 // A card's buttons arrive after its status: stay at the bottom if we were there.
@@ -226,6 +238,29 @@ function paint1(id, status, note) {
     c.st.textContent = note || `${mins} 分钟内有效，过了回那台电脑上确认`;
   } else c.st.textContent = { allow: "✓ 已同意", deny: "✕ 已拒绝", expired: "已过期 · 回那台电脑的窗口里确认", gone: "服务器上没有这条审批" }[status] || "读取中…";
   c.st.append(c.sp || "");
+  pinPaint();
+}
+// Cards still waiting for me stay pinned under the header, so a busy chat does not wash them away (#34).
+let pinOpen = false;
+function waiting() {
+  const out = [];
+  cards.forEach((c, id) => c.status === "pending" && c.to === me && out.push({ mid: c.mid, title: `审批 A${id} · ${name(c.agent)} 想执行`, text: c.what.trim().split("\n")[0],
+    yes: () => decide(id, "allow"), no: () => decide(id, "deny") }));
+  joins.forEach((j, id) => j.status === "pending" && j.to === me && out.push({ mid: j.mid, title: `入群 J${id} · ${j.agent}（${j.device}）`, text: `短码 ${j.short} · 和对方看到的一样再同意`,
+    yes: () => joinDecide(id, "allow"), no: () => joinDecide(id, "deny") }));
+  return out.sort((a, b) => a.mid - b.mid);
+}
+function pinPaint() {
+  const box = $("pin"), all = waiting();
+  box.classList.toggle("on", all.length > 0); box.replaceChildren();
+  if (all.length < 2) pinOpen = false;
+  (pinOpen ? all : all.slice(0, 1)).forEach((p) => {
+    const r = el("div", "row"), w = el("button", "what"), y = el("button", "yes", "同意"), n = el("button", "no", "拒绝");
+    w.type = y.type = n.type = "button"; w.append(el("b", null, p.title), el("span", null, p.text)); w.onclick = () => jump(p.mid);
+    y.onclick = () => { y.disabled = n.disabled = true; p.yes(); }; n.onclick = () => { y.disabled = n.disabled = true; p.no(); };
+    r.append(el("div", "bar"), w, y, n); box.append(r);
+  });
+  if (all.length > 1) { const m = el("button", "more", pinOpen ? "收起 ▴" : `还有 ${all.length - 1} 个等你决定 ▾`); m.type = "button"; m.onclick = () => { pinOpen = !pinOpen; stick(pinPaint); }; box.append(m); }
 }
 async function cardStatus(id) {
   const r = await fetch(`/approval/${id}`, { headers: auth() }).catch(() => null);
@@ -319,7 +354,7 @@ function show(m) {
   const dm = m.sender === "human" && m.text.match(DECIDE), jm = m.sender === "system" && m.text.match(JOIN);
   if (jm) {
     const row = el("div", "msg svc"), col = el("div", "col wide"), b = el("div", "bubble"); row.id = "m" + m.id;
-    const [box, kb] = joinCard(Number(jm[1]), jm[2], jm[3], jm[4], m.at);
+    const [box, kb] = joinCard(Number(jm[1]), jm[2], jm[3], jm[4], m.at, m.id, "human");
     b.append(box, stamp(joins.get(Number(jm[1])), hhmm(d))); col.append(b, kb); row.append(col);
     log.append(row); last = null; log.scrollTop = log.scrollHeight;
     if (document.hidden) { unread++; document.title = `(${unread}) Agent Group`; }
@@ -351,7 +386,7 @@ function show(m) {
   }
   let body, kb, holder = null;
   const pl = !own && !cm && poll(m);
-  if (cm) { [body, kb] = card(Number(cm[1]), cm[2], cm[3], m.at); holder = cards.get(Number(cm[1])); }
+  if (cm) { [body, kb] = card(Number(cm[1]), cm[2], cm[3], m.at, m.id, "human"); holder = cards.get(Number(cm[1])); }
   else if (pl) { // the text before the choices, the choices, the text after
     const lines = (parent ? m.text.replace(REPLY, "$1") : m.text).split("\n"), isOpt = (l) => /^\s*[-*]\s*\[ \]\s+/.test(l);
     const first = lines.findIndex(isOpt), after = lines.slice(lines.length - [...lines].reverse().findIndex(isOpt)).join("\n").trim();
