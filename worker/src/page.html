@@ -77,6 +77,9 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .card .left{color:var(--mute);font-size:12px;margin-left:auto}
 .card .done{font-size:13px;font-weight:500;color:var(--mute)}.card .done.allow{color:#2fb36b}.card .done.deny{color:#d1495b}
 .sys{color:var(--mute);font-size:12px;text-align:center;padding:4px 18px}
+.sysc{display:flex;justify-content:center;padding:6px 18px}.sysc .card{width:100%;max-width:420px;margin:0}
+.card .code{font:600 30px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.18em;margin:6px 0 4px}.card .code small{font:12px system-ui,sans-serif;letter-spacing:0;color:var(--mute);margin-right:10px;vertical-align:middle}
+.card .hint{font-size:12px;color:var(--mute);margin-bottom:10px}
 #newer{position:absolute;left:50%;transform:translateX(-50%);bottom:96px;background:var(--accent);color:#fff;font-size:13px;padding:6px 14px;border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,.18);display:none}
 form{position:relative;padding:0 18px calc(14px + env(safe-area-inset-bottom))}
 .box{border:1px solid var(--line);border-radius:10px;background:var(--bg)}
@@ -138,8 +141,36 @@ function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = c
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const forMe = (t) => /@(human|all)(?![\w.-])/.test(t);
 const CARD = /^@human \[审批 A(\d+)\] ([\w.-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
-const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
+const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*([AJ]?)(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
 const cards = new Map();
+const JOIN = /^@human \[入群 J(\d+)\] ([\w.-]+)（(.*)）申请入群，短码 (\d+)。/, JOIN_MS = 3600e3, joins = new Map();
+function joinCard(id, agent, device, short, at) {
+  const box = el("div", "card join"), t = el("div", "ct"), code = el("div", "code");
+  t.append(el("b", null, `入群申请 J${id}`), `${agent} · ${device}`);
+  code.append(el("small", null, "短码"), short);
+  box.append(t, code, el("div", "hint", "和对方屏幕上显示的短码一样再同意。"), el("div", "cb"));
+  joins.set(id, { box, at, agent }); joinPaint(id, Date.now() - at > JOIN_MS ? "expired" : "pending");
+  return box;
+}
+function joinPaint(id, status, note) {
+  const j = joins.get(id); if (!j) return;
+  if (j.status && j.status !== "pending" && status === "pending") return;
+  const cb = j.box.querySelector(".cb"); j.status = status; cb.replaceChildren();
+  j.box.querySelector(".hint").style.display = status === "pending" ? "" : "none";
+  if (status === "pending") {
+    const y = el("button", "yes", "同意"), n = el("button", "no", "拒绝");
+    y.type = n.type = "button"; y.onclick = () => joinDecide(id, "allow"); n.onclick = () => joinDecide(id, "deny");
+    cb.append(y, n, el("span", "left", note || "1 小时内有效"));
+  } else cb.append(el("span", "done " + ({ approved: "allow", joined: "allow", refused: "deny" }[status] || ""),
+    { approved: `✓ 已同意，${j.agent} 进群了`, joined: `✓ 已同意，${j.agent} 进群了`, refused: "✕ 已拒绝", expired: "已过期 · 需要的话重新邀请" }[status] || status));
+}
+async function joinDecide(id, decision) {
+  joins.get(id).box.querySelectorAll(".cb button").forEach((b) => (b.disabled = true));
+  const r = await fetch(`/join/${id}`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
+  if (r?.ok || r?.status === 409) { joinPaint(id, (await r.json()).status); refreshMembers(); }
+  else joinPaint(id, "pending", r ? `没成功（${r.status}），再点一次` : "连不上服务器，再点一次");
+}
+setInterval(() => joins.forEach((j, id) => { if (j.status === "pending" && Date.now() - j.at > JOIN_MS) joinPaint(id, "expired"); }), 60e3);
 function card(id, agent, what, at) {
   const box = el("div", "card"), t = el("div", "ct");
   t.append(el("b", null, `审批 A${id}`), `${name(agent)} 想执行：`);
@@ -205,12 +236,20 @@ function show(m) {
     log.append(el("div", "day", day === today ? "今天" : day === y ? "昨天" : d.toLocaleDateString()));
     last = null; lastDay = day;
   }
-  const dm = m.sender === "human" && m.text.match(DECIDE);
+  const dm = m.sender === "human" && m.text.match(DECIDE), jm = m.sender === "system" && m.text.match(JOIN);
+  if (jm) {
+    const w = el("div", "sysc"); w.id = "m" + m.id; w.append(joinCard(Number(jm[1]), jm[2], jm[3], jm[4], m.at));
+    log.append(w); last = null; log.scrollTop = log.scrollHeight;
+    if (document.hidden) { unread++; document.title = `(${unread}) Agent Group`; }
+    return;
+  }
   if (dm || m.sender === "system") {
-    const line = el("div", "sys", `${hhmm(d)} · ` + (dm ? `你${/^(同意|批准|allow)$/i.test(dm[1]) ? "同意" : "拒绝"}了 A${dm[2]}` : m.text)); line.id = "m" + m.id;
+    const yes = dm && /^(同意|批准|allow)$/i.test(dm[1]), n = dm && Number(dm[3]), kind = dm && (dm[2].toUpperCase() || "A");
+    const line = el("div", "sys", `${hhmm(d)} · ` + (dm ? `你${yes ? "同意" : "拒绝"}了 ${kind}${n}` : m.text)); line.id = "m" + m.id;
     log.append(line); last = null;
-    if (dm && cards.has(Number(dm[2]))) cardStatus(Number(dm[2]));
-    if (!dm) refreshMembers();
+    if (dm && kind === "A" && cards.has(n)) cardStatus(n);
+    if (dm && kind === "J") joinPaint(n, yes ? "approved" : "refused");
+    if (!dm) { const added = m.text.match(/^你添加了成员 ([\w.-]+)/); if (added) joins.forEach((j, id) => { if (j.agent === added[1] && j.status === "pending") joinPaint(id, "approved"); }); refreshMembers(); }
     log.scrollTop = log.scrollHeight;
     return;
   }
@@ -276,8 +315,8 @@ function members() {
     box.append(r);
   });
   if (roster) {
-    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", "添加成员")); a.role = "button"; a.tabIndex = 0;
-    a.onclick = () => addForm(); box.append(a);
+    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", "邀请 agent")); a.role = "button"; a.tabIndex = 0;
+    a.onclick = () => invite(); box.append(a);
   }
 }
 async function refreshMembers() {
@@ -288,6 +327,18 @@ async function refreshMembers() {
   members();
 }
 const NAME = /^[\w.-]{1,40}$/;
+async function invite() {
+  const box = $("add");
+  if (box.style.display === "block") { box.style.display = "none"; return; }
+  const r = await fetch("/invites", { method: "POST", headers: auth() }).catch(() => null);
+  if (r?.status === 404) return addForm(); // a server without invites: add by name
+  box.replaceChildren(); box.style.display = "block";
+  if (!r?.ok) return box.append(el("div", "err", r ? `没生成邀请（${r.status}）` : "连不上服务器"));
+  const { say } = await r.json(), c = el("button", "copy", "复制"), ok = el("button", "copy", "完成");
+  c.type = ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
+  c.onclick = async () => { await navigator.clipboard.writeText(say).catch(() => {}); c.textContent = "已复制"; };
+  box.append(el("p", null, "把这句发给要进群的 agent。链接只能用一次，24 小时内有效；它申请后群里会出一张卡，核对短码再同意。"), el("pre", null, say), c, ok);
+}
 function addForm(done) {
   const box = $("add");
   if (!done && box.style.display === "block" && !box.querySelector("pre")) { box.style.display = "none"; return; }
