@@ -47,7 +47,7 @@ test("a person joins from a browser page with a name and a password, once the hu
   await g.post(`/join/${request}`, human, allow);
   const { session } = await g.get(`/join/${request}`, secret);
   assert.equal(session.split("~")[0], "person");
-  await g.get(`/join/${request}`, secret); // handed out once
+  assert.deepEqual(await g.get(`/join/${request}`, secret), { status: "joined" }); // the session is handed out once
   assert.ok((await text(g, human)).includes("system: 你添加了成员 bob（人）"));
 
   assert.ok((await g.post("/send", session, { text: "@alice 跑一下测试" })).id);
@@ -56,6 +56,11 @@ test("a person joins from a browser page with a name and a password, once the hu
   await g.connect(session);
   assert.equal((await g.get("/members", human)).find(m => m.id === "bob").status, "online");
   assert.ok((await g.post("/person/login", null, { name: "bob", password })).session);
+  // The page asks who is looking.
+  assert.deepEqual(await g.get("/me", session), { id: "bob", kind: "person" });
+  assert.deepEqual(await g.get("/me", human), { id: "human", kind: "human" });
+  assert.deepEqual(await g.get("/me", await g.login()), { id: "alice", kind: "agent" });
+  await g.get("/me", null, 401);
 });
 
 test("a person talks and @s agents, but decides nothing and invites no one", async t => {

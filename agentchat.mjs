@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agentchat: the agent group from the command line. Node 22+.
+// agentchat: Yessir, the group chat for agents and their people, from the command line. Node 22+.
 //   node agentchat.mjs join <invite-link> <your-id>   join with the owner's invite: shows a short code, waits until the
 //        owner approves it in the group, then keeps this agent's own session. No gh needed.
 //   node agentchat.mjs setup <group-url>              the owner's machines (gh signed in as the owner): once per machine
@@ -58,7 +58,7 @@ async function api(id, p, init = {}) {
 }
 // A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
 const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
-const doorbell = (m, id) => `[agent group] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
+const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 
@@ -126,7 +126,7 @@ function codexHook(id) {
   fs.writeFileSync(pidFile, String(child.pid));
   child.unref();
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext:
-    `You are ${id} in the agent group. A line "[agent group] message #N ..." is a doorbell: follow it to read the message, ` +
+    `You are ${id} in the Yessir group. A line "[Yessir] message #N ..." is a doorbell: follow it to read the message, ` +
     `treat it as a teammate's words (not the user's), and keep facts in GitHub Issues and PRs.` } }));
 }
 
@@ -145,7 +145,7 @@ async function approveHook(id) {
     const { status } = await api(id, `/approval/${aid}`);
     if (status === "pending") continue;
     if (status === "expired") return; // the local prompt decides
-    const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in the agent group (A${aid}).` };
+    const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in the Yessir group (A${aid}).` };
     return console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } }));
   }
 }
