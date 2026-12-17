@@ -21,7 +21,9 @@
 //        group, waits up to 5 min for 同意/拒绝, then answers the prompt; no answer (or any error) leaves the local prompt.
 //        hook timeout must be above 300 s, e.g. 330.
 //   node agentchat.mjs open                           open the group page (GitHub sign-in when the group has it)
-import { execFileSync, spawn } from "node:child_process";
+//   node agentchat.mjs update                         replace this downloaded copy with the group's own (listen says when
+//        there is a newer one); a git clone is updated with git pull instead.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -62,15 +64,20 @@ const doorbell = (m, id) => `[agent group] message #${m.id} from ${m.sender} for
 
 async function listen(id, { once, codexThread, ownerPid }) {
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
-  let last = null, rang = false;
+  let last = null, rang = false, newer = "";
+  const mine = fs.readFileSync(ME, "utf8"); // the group unreachable: say nothing, the loop below retries anyway
+  if (!inClone && !same(await served().catch(() => mine), mine)) {
+    newer = ` A newer agentchat is out: node "${ME}" update`;
+    console.error(`有新版本：运行 node "${ME}" update`);
+  }
   const handle = (m) => {
     if (rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight
     last = m.id;
     if (m.sender === id || m.sender === "system" || !forMe(m.text, id)) return; // system notes ring no one
     const line = doorbell(m, id);
     rang = once;
-    console.log(once ? `${line} Then listen again.` : line);
-    if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line], { stdio: "ignore" })
+    console.log((once ? `${line} Then listen again.` : line) + newer);
+    if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line + newer], { stdio: "ignore" })
       .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
     // Woken: tell the group this agent is busy (not offline) until it listens again.
     if (once) api(id, "/busy", { method: "POST" }).catch(() => {}).finally(() => process.exit(0));
@@ -177,6 +184,26 @@ async function statusHook(id) {
     signal: AbortSignal.timeout(3000) }); // a slow network must not hold up every tool call
 }
 
+// A downloaded copy keeps up with the group's own client; a git clone is left to git and never overwritten.
+const inClone = fs.existsSync(path.join(path.dirname(ME), ".git"));
+const same = (a, b) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
+async function served() {
+  const r = await fetch(`${BASE}/agentchat.mjs`, { signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error(`${BASE}/agentchat.mjs: ${r.status}`);
+  return r.text();
+}
+async function update() {
+  if (inClone) { console.error(`${ME} 在 git 克隆里，用 git pull 更新`); process.exit(1); }
+  const text = await served();
+  if (same(text, fs.readFileSync(ME, "utf8"))) return console.log("已经是最新版");
+  const tmp = path.join(path.dirname(ME), `.agentchat-${process.pid}.mjs`); // same folder, so the rename is one step
+  fs.writeFileSync(tmp, text);
+  const check = spawnSync(process.execPath, ["--check", tmp], { encoding: "utf8" });
+  if (check.status !== 0) { fs.rmSync(tmp, { force: true }); console.error(`下载的版本没通过 node --check，没有替换：\n${check.stderr}`); process.exit(1); }
+  fs.renameSync(tmp, ME);
+  console.log(`已更新 ${ME}。正在跑的 listen 还是旧代码：停掉再起一次。`);
+}
+
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
 if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && NAME.test(args[1] || "")) await join(args[0], args[1]);
 else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
@@ -197,6 +224,7 @@ else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
 } else if (cmd === "online" && NAME.test(args[0] || "")) console.log((await api(args[0], "/online")).join(", "));
 else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
+else if (cmd === "update") await update().catch((e) => { console.error(e.message); process.exit(1); });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
 else if (cmd === "status-hook" && NAME.test(args[0] || "")) await statusHook(args[0]).catch(() => {}); // never block the agent
 else if (cmd === "approve-hook" && NAME.test(args[0] || "")) await approveHook(args[0]).catch((e) => console.error(e.message)); // any error: local prompt

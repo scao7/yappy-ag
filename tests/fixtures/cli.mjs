@@ -17,11 +17,14 @@ childProcess.spawn = (command, args) => {
 syncBuiltinESMExports();
 
 globalThis.fetch = async (url, init) => {
-  if (new URL(url).pathname === "/busy") { // the status hook: show what it would send
+  const { pathname } = new URL(url);
+  if (pathname === "/busy") { // the status hook: show what it would send
     console.log(JSON.stringify({ busy: JSON.parse(init.body) }));
     return Response.json({ busy: true });
   }
-  assert.equal(new URL(url).pathname, "/history");
+  if (pathname === "/agentchat.mjs") // the group's own client: TEST_SERVED, or none (404)
+    return process.env.TEST_SERVED === undefined ? new Response("", { status: 404 }) : new Response(process.env.TEST_SERVED);
+  assert.equal(pathname, "/history");
   return Response.json([]);
 };
 globalThis.WebSocket = class {
