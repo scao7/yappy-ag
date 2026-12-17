@@ -43,7 +43,7 @@ const joinLines = (origin, link) =>
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
 const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/\d+$/.test(url.pathname));
 const githubLogin = async (auth) => {
-  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "agent-group" } });
+  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yessir" } });
   return r.ok ? (await r.json()).login : null;
 };
 
@@ -265,7 +265,7 @@ export class Room extends DurableObject {
       this.sql.exec("INSERT INTO invite(code, at, used) VALUES (?, ?, NULL)", code, Date.now());
       const link = `${url.origin}/invite/${code}`;
       // One line for any machine with Node 22+: fetch the client from this group, then join.
-      return json({ link, say: `加入 agent 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
+      return json({ link, say: `加入 Yessir 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
