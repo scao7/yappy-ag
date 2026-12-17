@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { group } from "./fixtures/group.mjs";
+
+const hour = 60 * 60_000;
+const applicant = { id: "bob", device: "laptop" };
+const allow = { decision: "allow" };
+const deny = { decision: "deny" };
+
+async function invite(g, human) {
+  const { link, say } = await g.post("/invites", human);
+  assert.match(link, /^https:\/\/group\.test\/invite\/\w+$/);
+  assert.ok(say.includes(link));
+  return new URL(link).pathname.split("/").at(-1);
+}
+
+async function apply(g, human, device = applicant.device) {
+  const code = await invite(g, human);
+  const { request, secret, short } = await g.post("/join", null, { invite: code, id: applicant.id, device });
+  assert.ok(secret);
+  assert.match(short, /^\d{4}$/);
+  return { code, request, secret, short, path: "/join/" + request };
+}
+
+test("a one-use invite posts a short-code card without disclosing the polling secret", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const alice = await g.login();
+  await g.post("/invites", alice, {}, 403);
+  const { code, request, secret, short, path } = await apply(g, human, "  <laptop>  ");
+  await g.post("/join", null, { invite: code, id: "charlie" }, 403);
+  const messages = await g.get("/history", human);
+  assert.equal(messages.length, 1);
+  const [card] = messages;
+  assert.equal(card.sender, "system");
+  assert.ok(card.text.startsWith(`@human [入群 J${request}] bob（laptop）申请入群，短码 ${short}。`));
+  assert.ok(!card.text.includes(secret));
+  assert.ok(!card.text.includes(code));
+  await g.get(path, null, 403);
+  await g.get(path, alice, 403);
+  await g.get(path, short, 403);
+  assert.deepEqual(await g.get(path, secret), { status: "pending" });
+});
+
+test("an applicant can only poll its own request, even with a second valid secret", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const { path, secret } = await apply(g, human);
+  const second = await g.post("/join", null, { invite: await invite(g, human), id: "charlie" });
+  await g.get(path, second.secret, 403);
+  await g.get("/join/" + second.request, secret, 403);
+  assert.deepEqual(await g.get("/join/" + second.request, second.secret), { status: "pending" });
+});
+
+test("public join requests discard the caller's x-who before the room parses it", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const body = { invite: await invite(g, human), ...applicant };
+  // There is no authenticated identity on /join to overwrite this header.
+  const { request, secret } = await g.post("/join", null, body, 200, { "x-who": "not JSON" });
+  assert.deepEqual(await g.get("/join/" + request, secret), { status: "pending" });
+});
+
+test("only the human can approve a join and only the applicant gets a session, once", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const alice = await g.login();
+  const { request, secret, path } = await apply(g, human);
+  const forged = { "x-who": JSON.stringify({ kind: "human", id: "human", gen: "-" }) };
+  await g.post(path, null, allow, 401, forged);
+  await g.post(path, alice, allow, 403, forged);
+  await g.post("/send", alice, { text: "同意 J" + request });
+  assert.deepEqual(await g.get(path, secret), { status: "pending" });
+  await g.post("/login", "owner-token", { id: applicant.id }, 403);
+
+  const result = await g.post(path, human, allow);
+  assert.equal(result.status, "approved");
+  assert.equal(result.session, undefined);
+  const history = await g.get("/history", human);
+  assert.ok(history.some(m => m.sender === "human" && m.text === "同意 J" + request));
+  await g.get(path, alice, 403);
+  const grant = await g.get(path, secret);
+  assert.equal(grant.status, "approved");
+  assert.ok(grant.session);
+  assert.deepEqual(await g.get(path, secret), { status: "joined" });
+  const members = await g.get("/members", human);
+  assert.equal(members.filter(m => m.id === applicant.id).length, 1);
+  await g.post("/send", grant.session, { text: "hello" });
+  assert.equal((await g.get("/history", human)).at(-1).sender, applicant.id);
+});
+
+test("a refusal never grants membership and cannot be reversed by a late chat reply", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const { request, path, secret } = await apply(g, human);
+  assert.equal((await g.post(path, human, deny)).status, "refused");
+  const decision = (await g.get("/history", human)).at(-1);
+  assert.equal(decision.sender, "human");
+  assert.equal(decision.text, "拒绝 J" + request);
+  await g.post("/send", human, { text: "同意 J" + request });
+  assert.deepEqual(await g.get(path, secret), { status: "refused" });
+  assert.deepEqual((await g.get("/members", human)).map(m => m.id), ["alice"]);
+});
+
+test("a human can approve a pending join by replying with the card number", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const { request, path, secret } = await apply(g, human);
+  await g.post("/send", human, { text: "同意 J" + request });
+  const grant = await g.get(path, secret);
+  assert.equal(grant.status, "approved");
+  assert.ok(grant.session);
+});
+
+test("unused invites expire after a day and pending requests expire after one hour", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const code = await invite(g, human);
+  const { path, secret } = await apply(g, human);
+  g.advance(hour);
+  await g.post(path, human, allow, 409);
+  assert.deepEqual(await g.get(path, secret), { status: "expired" });
+  g.advance(23 * hour + 1);
+  await g.post("/join", null, { invite: code, ...applicant }, 403);
+});
