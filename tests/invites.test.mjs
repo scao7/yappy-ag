@@ -133,7 +133,8 @@ test("a machine with only Node joins from the invite: the group serves the clien
   const { readFileSync } = await import("node:fs");
   assert.equal(await script.text(), readFileSync(new URL("../agentchat.mjs", import.meta.url), "utf8"));
   assert.ok(say.includes("https://group.test/agentchat.mjs"), say);
-  assert.ok(say.includes(`node ~/agentchat.mjs join ${link}`), say);
+  assert.ok(say.includes(`node ~/agentchat.mjs join ${link}`), say); // Mac / Linux
+  assert.ok(say.includes(`curl.exe -fsSL https://group.test/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`), say); // PowerShell
   const browser = await (await g.page(new URL(link).pathname)).text(); // the link opened in a browser
   assert.ok(browser.includes("https://group.test/agentchat.mjs") && browser.includes(`join ${link}`), browser);
 });
