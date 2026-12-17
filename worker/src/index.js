@@ -200,13 +200,15 @@ export class Room extends DurableObject {
       if (who.kind !== "human") return json({ error: "only the human adds members" }, 403);
       const { id } = await req.json().catch(() => ({}));
       if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
-      this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
+      if (this.isMember(id)) return json({ error: `${id} is already a member` }, 409);
+      this.sql.exec("INSERT INTO member(id, added) VALUES (?, ?)", id, Date.now());
       this.post({ kind: "agent", id: "system" }, `你添加了成员 ${id}`);
       return json({ id });
     }
     const del = url.pathname.match(/^\/members\/([\w.-]+)$/);
     if (del && req.method === "DELETE") {
       if (who.kind !== "human") return json({ error: "only the human removes members" }, 403);
+      if (!this.isMember(del[1])) return json({ error: `${del[1]} is not a member` }, 404);
       this.sql.exec("DELETE FROM member WHERE id = ?", del[1]);
       for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who?.id === del[1]) try { ws.close(1008, "removed"); } catch {}
       this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
