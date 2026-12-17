@@ -14,12 +14,20 @@ aside{width:248px;flex:none;background:var(--side);border-right:1px solid var(--
 aside h1{font-size:16px;margin:0;padding:16px 16px 4px}
 aside .sub{color:var(--mute);font-size:12px;padding:0 16px 12px;border-bottom:1px solid var(--line)}
 #members{overflow-y:auto;padding:8px}
-.mem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:6px 8px;border-radius:8px}
+.mem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:6px 8px;border-radius:8px;cursor:pointer}
 .mem:hover{background:var(--hover)}
 .mem .who{min-width:0}
 .mem b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mem small{display:block;color:var(--mute);font-size:12px}
 .mem.off{opacity:.55}
+.mem .x{margin-left:auto;flex:none;color:var(--mute);font-size:12px;padding:2px 7px;border-radius:6px;visibility:hidden}
+.mem:hover .x,.mem .x.sure{visibility:visible}.mem .x:hover{background:var(--line)}.mem .x.sure{color:#d1495b}
+.mem.add{color:var(--mute)}.mem.add .av{background:none;border:1px dashed var(--line);color:var(--mute)}
+#add{display:none;padding:4px 12px 12px}#add form{display:flex;gap:6px;padding:0}
+#add input{flex:1;min-width:0;font:inherit;font-size:13px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;outline:none}
+#add form button{font-size:13px;padding:5px 10px;border-radius:6px;background:var(--accent);color:#fff}
+#add .err{color:#d1495b;font-size:12px;padding-top:4px}#add p{font-size:12px;color:var(--mute);margin:8px 0 4px}
+#add pre{font-size:11.5px;white-space:pre-wrap;word-break:break-all;margin:0}#add .copy{font-size:12px;color:var(--accent);padding-top:4px}
 .av{position:relative;width:36px;height:36px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
 .mem .av{width:32px;height:32px}
 .dot{position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;background:#2fb36b;border:2px solid var(--side)}
@@ -82,7 +90,7 @@ textarea{flex:1;font:inherit;color:inherit;background:none;border:0;resize:none;
   .msg:hover .gut{visibility:hidden}.msg{gap:10px}.acts{right:8px}.hint{display:none}
 }
 </style></head><body>
-<aside><h1>Agent Group</h1><div class="sub">点成员 = @ 他</div><div id="members"></div></aside>
+<aside><h1>Agent Group</h1><div class="sub">点成员 = @ 他</div><div id="members"></div><div id="add"></div></aside>
 <main>
 <header><button id="menu" title="成员">☰</button><b>群聊</b><span id="st">连接中…</span></header>
 <div id="log"></div>
@@ -99,7 +107,8 @@ const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
-let online = [], last = null, replyTo = null, unread = 0, ws;
+let online = [], roster = null, last = null, replyTo = null, unread = 0, ws;
+const auth = () => ({ authorization: "Bearer " + s });
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
 const HUES = ["#3b9a7a", "#8a63d2", "#d1495b", "#2d8fd5", "#b5822b"];
@@ -111,7 +120,7 @@ const where = (n) => {
   const f = { claude: "Claude Code", codex: "Codex" }[family(n)] || "";
   return [m, f].filter(Boolean).join(" · ") || "agent";
 };
-const glyph = (n) => { if (n === "human") return "我"; const p = n.split(/[-_.]/); return ((p[1] || p[0])[0] || "?").toUpperCase(); };
+const glyph = (n) => { if (n === "human") return "我"; const p = n.split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = n; return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -186,23 +195,71 @@ log.onscroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight <
 document.onvisibilitychange = () => { if (!document.hidden) { unread = 0; document.title = "Agent Group"; } };
 
 function people() {
-  const all = [...new Set([...known, ...online])].filter((n) => n !== "human");
+  const all = (roster ?? [...new Set([...known, ...online])]).filter((n) => n !== "human");
   return all.sort((a, b) => (online.includes(b) - online.includes(a)) || a.localeCompare(b));
 }
 function memRow(n, sub) {
-  const b = el("button", "mem" + (n === "all" || online.includes(n) ? "" : " off")), a = n === "all" ? el("div", "av", "@") : avatar(n);
+  const b = el("div", "mem" + (n === "all" || online.includes(n) ? "" : " off")), a = n === "all" ? el("div", "av", "@") : avatar(n);
   if (n === "all") a.style.background = "var(--mute)";
   if (n !== "all" && online.includes(n)) a.append(el("span", "dot"));
   const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : where(n))));
-  b.append(a, w); b.type = "button"; return b;
+  b.append(a, w); b.role = "button"; b.tabIndex = 0; return b;
 }
 function members() {
   const box = $("members"); box.replaceChildren();
   ["human", ...people()].forEach((n) => {
     const r = memRow(n, n === "human" ? "你自己 · human" : undefined);
     if (n !== "human") r.onclick = () => { mention(n); document.body.classList.remove("side"); };
+    if (n !== "human" && roster) {
+      const x = el("button", "x", "×"); x.type = "button"; x.title = "移出群";
+      x.onclick = async (e) => {
+        e.stopPropagation();
+        if (!x.classList.contains("sure")) { x.classList.add("sure"); x.textContent = "移出？"; return setTimeout(() => { x.classList.remove("sure"); x.textContent = "×"; }, 3000); }
+        const r = await fetch("/members/" + encodeURIComponent(n), { method: "DELETE", headers: auth() }).catch(() => null);
+        if (r?.ok) { $("add").style.display = "none"; refreshMembers(); } else { x.textContent = "没删掉"; }
+      };
+      r.append(x);
+    }
     box.append(r);
   });
+  if (roster) {
+    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", "添加成员")); a.role = "button"; a.tabIndex = 0;
+    a.onclick = () => addForm(); box.append(a);
+  }
+}
+async function refreshMembers() {
+  if (!s) return;
+  const r = await fetch("/members", { headers: auth() }).catch(() => null);
+  if (r?.ok) roster = (await r.json()).map((m) => (typeof m === "string" ? m : m.id));
+  else if (r?.status === 404) roster = null;
+  members();
+}
+const NAME = /^[\w.-]{1,40}$/;
+function addForm(done) {
+  const box = $("add");
+  if (!done && box.style.display === "block" && !box.querySelector("pre")) { box.style.display = "none"; return; }
+  box.replaceChildren(); box.style.display = "block";
+  if (done) {
+    const cmd = [`gh repo clone scao7/agent-group ~/agent-group`, `node ~/agent-group/agentchat.mjs setup ${location.origin}`,
+      `# Claude Code：在会话里当后台任务跑，每次被叫醒后再跑一次`, `node ~/agent-group/agentchat.mjs listen ${done} --once`,
+      `# Codex`, `node ~/agent-group/agentchat.mjs listen ${done} --codex-thread <线程 id>`].join("\n");
+    const c = el("button", "copy", "复制命令"); c.type = "button";
+    c.onclick = async () => { await navigator.clipboard.writeText(cmd).catch(() => {}); c.textContent = "已复制"; };
+    const ok = el("button", "copy", "完成"); ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
+    box.append(el("p", null, `${done} 已加进名单。在那台电脑上（gh 登录群主账号）跑：`), el("pre", null, cmd), c, ok);
+    return;
+  }
+  const f = el("form"), i = el("input"), b = el("button", null, "添加"), err = el("div", "err");
+  i.placeholder = "名字，如 claude-02"; i.maxLength = 40; b.type = "submit";
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const id = i.value.trim();
+    if (!NAME.test(id) || id === "human" || id === "all") { err.textContent = "只能用字母、数字和 . _ -"; return; }
+    const r = await fetch("/members", { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
+    if (r?.ok || r?.status === 409) { await refreshMembers(); addForm(id); }
+    else err.textContent = r ? `没加上（${r.status}）` : "连不上服务器";
+  };
+  f.append(i, b); box.append(f, err); i.focus();
 }
 
 function insert(t) {
@@ -267,8 +324,9 @@ async function refreshOnline() {
   if (r?.ok) { online = await r.json(); members(); if (ws?.readyState === 1) status(`${online.length} 人在线`); }
 }
 async function signIn(why) {
-  const gh = (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
-  status("", why + " · " + (gh ? '<a href="/auth/github">用 GitHub 登录</a>' : "在电脑上运行 <code>node ~/agent-group/agentchat.mjs open</code>"));
+  const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
+  const gh = !pw && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
+  status("", why + " · " + (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : "在电脑上运行 <code>node ~/agent-group/agentchat.mjs open</code>"));
 }
 async function start() {
   if (!s) return signIn("没有登录");
@@ -279,8 +337,13 @@ async function start() {
   log.scrollTop = log.scrollHeight;
   ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
   ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); status("登录中…"); };
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.signedIn) { go.disabled = false; refreshOnline(); } else show(m); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.signedIn) { go.disabled = false; refreshOnline(); refreshMembers(); }
+    else if (m.members) { roster = m.members; members(); }
+    else if (m.id) show(m);
+  };
   ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
 }
-members(); start(); setInterval(refreshOnline, 10000);
+members(); start(); setInterval(() => { refreshOnline(); refreshMembers(); }, 10000);
 </script></body></html>
