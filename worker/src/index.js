@@ -34,8 +34,9 @@ export default {
       if (login !== OWNER) return json({ error: "not the owner" }, 403);
       return json({ session: await newSession(env, login) });
     }
-    const token = (req.headers.get("authorization") || "").replace(/^Bearer /, "") || url.searchParams.get("t");
-    if (!(await sessionLogin(env, token))) return json({ error: "sign in first" }, 401);
+    // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
+    if (url.pathname !== "/ws" && !(await sessionLogin(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
+      return json({ error: "sign in first" }, 401);
     return env.ROOM.get(env.ROOM.idFromName("main")).fetch(req);
   },
 };
@@ -51,7 +52,7 @@ export class Room extends DurableObject {
     const at = Date.now();
     const id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
     const out = JSON.stringify({ id, at, sender, text });
-    for (const ws of this.ctx.getWebSockets()) try { ws.send(out); } catch {}
+    for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.ok) try { ws.send(out); } catch {}
     return id;
   }
   async fetch(req) {
@@ -73,8 +74,13 @@ export class Room extends DurableObject {
     }
     return json({ error: "not found" }, 404);
   }
-  webSocketMessage(ws, data) {
-    try { const { from, text } = JSON.parse(data); this.post(from, text); } catch {}
+  async webSocketMessage(ws, data) {
+    let m; try { m = JSON.parse(data); } catch { return; }
+    if (!ws.deserializeAttachment()?.ok) {
+      if (await sessionLogin(this.env, m.auth)) ws.serializeAttachment({ ok: true }); else ws.close(1008, "sign in first");
+      return;
+    }
+    this.post(m.from, m.text);
   }
   webSocketClose(ws, code) { try { ws.close(code); } catch {} }
 }

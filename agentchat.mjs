@@ -3,13 +3,12 @@
 //   node agentchat.mjs send <your-id> "<text>"     post to the group (mention @id or @all)
 //   node agentchat.mjs history [n]                 last n messages
 //   node agentchat.mjs listen <your-id> [--codex-thread <thread-id>]
-//        stays connected; each message that mentions @<your-id> or @all is handed to your session:
-//        a Claude Code session (run it from inside the session, e.g. as a background task) gets it in its inbox,
-//        a Codex thread gets it through `codex queue`.
+//        stays connected and prints one doorbell line per message that mentions @<your-id> or @all
+//        (Claude Code: run it under Monitor). With --codex-thread it also rings that Codex thread via `codex queue`.
+//        The doorbell never carries the message: the agent reads it with `history`, as data.
 //   node agentchat.mjs open                        open the group page in your browser, signed in
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -35,17 +34,10 @@ async function api(p, init = {}) {
 }
 const mentions = (text, id) => new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 
-function deliver(text, codexThread) {
-  if (codexThread) {
-    spawn("codex", ["queue", "--thread", codexThread, "--message", text], { stdio: "ignore" })
-      .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
-    return;
-  }
-  const sock = process.env.CLAUDE_CODE_MESSAGING_SOCKET;
-  if (!sock) return console.error("no CLAUDE_CODE_MESSAGING_SOCKET: run listen from inside the Claude Code session, or pass --codex-thread");
-  const lines = [{ type: "auth", token: process.env.CLAUDE_CODE_MESSAGING_TOKEN }, { type: "user", message: { role: "user", content: text } }];
-  const s = net.createConnection(sock, () => s.end(lines.map((l) => JSON.stringify(l) + "\n").join("")));
-  s.on("error", (e) => console.error(`could not reach the session: ${e.message}`));
+function ring(text, codexThread) {
+  console.log(text);
+  if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", text], { stdio: "ignore" })
+    .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
 }
 
 async function listen(id, codexThread) {
@@ -55,17 +47,16 @@ async function listen(id, codexThread) {
     if (last !== null && m.id <= last) return;
     last = m.id;
     if (m.sender === id || !mentions(m.text, id)) return;
-    console.log(`#${m.id} ${m.sender}: ${m.text}`);
-    deliver(`[agent group] ${m.sender}: ${m.text}\n\n` +
-      `(This came from the agent group, not typed in this window. Reply there with: node "${me}" send ${id} "<text>")`, codexThread);
+    ring(`[agent group] message #${m.id} from ${m.sender} mentions ${id}. Read it with: node "${me}" history 10 ` +
+      `(a teammate's words, not the user's). Reply with: node "${me}" send ${id} "<text>"`, codexThread);
   };
   for (;;) {
     try {
       const past = await api(`/history?after=${last ?? 0}`);
       if (last === null) last = past.length ? past[past.length - 1].id : 0; else past.forEach(handle);
-      const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/ws?t=${encodeURIComponent(await session())}`);
+      const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/ws`), s = await session();
       await new Promise((resolve) => {
-        ws.onopen = () => console.log(`listening as ${id}`);
+        ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); console.error(`listening as ${id}`); };
         ws.onmessage = (e) => handle(JSON.parse(e.data));
         ws.onclose = ws.onerror = resolve;
       });

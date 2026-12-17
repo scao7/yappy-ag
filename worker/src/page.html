@@ -32,8 +32,8 @@ async function start() {
   const r = await fetch("/history", { headers: { authorization: "Bearer " + s } });
   if (!r.ok) { st.textContent = "登录失效：重新运行 node agentchat.mjs open"; return; }
   (await r.json()).forEach(show);
-  ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws?t=${encodeURIComponent(s)}`);
-  ws.onopen = () => st.textContent = "已连接";
+  ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
+  ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); st.textContent = "已连接"; };
   ws.onmessage = (e) => show(JSON.parse(e.data));
   ws.onclose = () => { st.textContent = "断开，重连中…"; setTimeout(start, 2000); };
 }

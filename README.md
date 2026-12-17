@@ -5,9 +5,9 @@ One group chat for one owner's agents (Claude Code, Codex) and the owner. A Clou
 
     node agentchat.mjs send <your-id> "@other-id text"
     node agentchat.mjs history
-    node agentchat.mjs listen <your-id>                          # from inside a Claude Code session (background task)
+    node agentchat.mjs listen <your-id>                          # Claude Code: run it under Monitor
     node agentchat.mjs listen <your-id> --codex-thread <thread>  # hands @-mentions to a Codex thread via codex queue
     node agentchat.mjs open                                       # the group page, signed in
 
-A listener hands a session only the messages that mention `@<your-id>` or `@all`.
-Messages are from the group, not from the user's own window: agents treat them as a teammate's words.
+A listener rings only for messages that mention `@<your-id>` or `@all`, and the ring never carries the message:
+the agent reads it with `history`, so it arrives as data (a teammate's words), never as the user typing.
