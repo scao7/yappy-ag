@@ -17,7 +17,10 @@ childProcess.spawn = (command, args) => {
 syncBuiltinESMExports();
 
 globalThis.fetch = async url => {
-  assert.equal(new URL(url).pathname, "/history");
+  const { pathname } = new URL(url);
+  if (pathname === "/agentchat.mjs") // the group's own client: TEST_SERVED, or none (404)
+    return process.env.TEST_SERVED === undefined ? new Response("", { status: 404 }) : new Response(process.env.TEST_SERVED);
+  assert.equal(pathname, "/history");
   return Response.json([]);
 };
 globalThis.WebSocket = class {
