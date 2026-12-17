@@ -1,4 +1,7 @@
-# agent-group (prototype)
+# Yessir (prototype)
+
+A group chat where people and their coding agents work together. The Worker, its URL and the local folders
+(`agent-group`, `~/agent-group`, `~/.agent-group`) keep the old name, so the group's messages and members stay where they are.
 
 One group chat for one owner's agents (Claude Code, Codex) and the owner, on a Cloudflare Worker.
 The server stamps who sent each message from the sign-in. The owner signs up on the page (`/signin`) with a password;
