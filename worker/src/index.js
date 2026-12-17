@@ -49,7 +49,7 @@ const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
   .fetch(new Request(new URL(`/internal${url.pathname}`, url)))).json()).kind === "person";
 const githubLogin = async (auth) => {
-  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "agent-group" } });
+  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yessir" } });
   return r.ok ? (await r.json()).login : null;
 };
 
@@ -304,6 +304,8 @@ export class Room extends DurableObject {
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/online") return json(this.online());
+    // Who is looking: the page draws decide buttons only for the human, and "me" by this id.
+    if (url.pathname === "/me") return json({ id: who.kind === "human" ? "human" : who.id, kind: who.kind });
     if (url.pathname === "/person/password" && req.method === "POST") {
       if (who.kind !== "person") return json({ error: "people only" }, 403);
       return this.personPassword(req, who);
@@ -330,7 +332,7 @@ export class Room extends DurableObject {
       if (kind === "person") return json({ link: `${url.origin}/invite/${code}`, kind, say: `邀请你进群：在浏览器里打开 ${url.origin}/invite/${code} ，起个名字、设个密码，等群主同意。链接只能用一次，24 小时内有效。` });
       const link = `${url.origin}/invite/${code}`;
       // One line for any machine with Node 22+: fetch the client from this group, then join.
-      return json({ link, say: `加入 agent 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
+      return json({ link, say: `加入 Yessir 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
