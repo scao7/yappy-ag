@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<title>Agent Group</title>
+<title>Yessir</title>
 <style>
 :root{--accent:#3390ec;--bg:#fff;--side:#fff;--line:#e4e7ea;--text:#0f1419;--mute:#707579;--hover:#f4f4f5;
   --chat:linear-gradient(165deg,#dbe8c8 0%,#bfd7a9 45%,#a9cdb9 100%);--in:#fff;--out:#e3fcd6;--out-mute:#55a84f;
@@ -125,7 +125,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 </style></head><body>
 <aside><h1>成员</h1><div class="sub">点成员 = @ 他</div><div id="members"></div><div id="add"></div></aside>
 <main>
-<header><button id="menu" title="成员">☰</button><div class="gav">AG</div><div class="t"><b>Agent Group</b><span id="st">连接中…</span></div></header>
+<header><button id="menu" title="成员">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div></header>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
 <form id="f"><div id="pick"></div><div class="box">
@@ -322,7 +322,7 @@ function show(m) {
     const [box, kb] = joinCard(Number(jm[1]), jm[2], jm[3], jm[4], m.at);
     b.append(box, stamp(joins.get(Number(jm[1])), hhmm(d))); col.append(b, kb); row.append(col);
     log.append(row); last = null; log.scrollTop = log.scrollHeight;
-    if (document.hidden) { unread++; document.title = `(${unread}) Agent Group`; }
+    if (document.hidden) { unread++; document.title = `(${unread}) Yessir`; }
     return;
   }
   if (dm || m.sender === "system") {
@@ -369,12 +369,12 @@ function show(m) {
   last = m; lastRow = row;
   if (near || own) log.scrollTop = log.scrollHeight;
   else if (msgs.size > 1) { const nb = $("newer"); nb.dataset.n = (Number(nb.dataset.n) || 0) + 1; nb.style.display = "block"; }
-  if (document.hidden && m.sender !== me) { unread++; document.title = `(${unread}) Agent Group`; }
+  if (document.hidden && m.sender !== me) { unread++; document.title = `(${unread}) Yessir`; }
   members();
 }
 $("newer").onclick = () => { log.scrollTop = log.scrollHeight; };
 log.onscroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 80) { $("newer").style.display = "none"; $("newer").dataset.n = ""; } };
-document.onvisibilitychange = () => { if (!document.hidden) { unread = 0; document.title = "Agent Group"; } };
+document.onvisibilitychange = () => { if (!document.hidden) { unread = 0; document.title = "Yessir"; } };
 
 function people() {
   const all = [...new Set([...(owner() ? [] : ["human"]), ...(roster ?? [...known, ...online])])].filter((n) => n !== me);
@@ -437,7 +437,7 @@ function addForm(done) {
   if (!done && box.style.display === "block" && !box.querySelector("pre")) { box.style.display = "none"; return; }
   box.replaceChildren(); box.style.display = "block";
   if (done) {
-    const cmd = [`gh repo clone scao7/agent-group ~/agent-group`, `node ~/agent-group/agentchat.mjs setup ${location.origin}`,
+    const cmd = [`gh repo clone scao7/yessir ~/agent-group`, `node ~/agent-group/agentchat.mjs setup ${location.origin}`,
       `# Claude Code：在会话里当后台任务跑，每次被叫醒后再跑一次`, `node ~/agent-group/agentchat.mjs listen ${done} --once`,
       `# Codex`, `node ~/agent-group/agentchat.mjs listen ${done} --codex-thread <线程 id>`].join("\n");
     const c = el("button", "copy", "复制命令"); c.type = "button";
