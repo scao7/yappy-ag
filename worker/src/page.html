@@ -197,7 +197,7 @@ function snippet(m) { return m.text.replace(REPLY, "$1").replace(/```[\w-]*|`|\*
 
 function show(m) {
   if (msgs.has(m.id)) return;
-  msgs.set(m.id, m); known.add(m.sender);
+  msgs.set(m.id, m); if (m.sender !== "system") known.add(m.sender);
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const d = new Date(m.at), day = d.toDateString();
   if (lastDay !== day) {
@@ -206,10 +206,11 @@ function show(m) {
     last = null; lastDay = day;
   }
   const dm = m.sender === "human" && m.text.match(DECIDE);
-  if (dm) {
-    const line = el("div", "sys", `${hhmm(d)} · 你${/^(同意|批准|allow)$/i.test(dm[1]) ? "同意" : "拒绝"}了 A${dm[2]}`); line.id = "m" + m.id;
+  if (dm || m.sender === "system") {
+    const line = el("div", "sys", `${hhmm(d)} · ` + (dm ? `你${/^(同意|批准|allow)$/i.test(dm[1]) ? "同意" : "拒绝"}了 A${dm[2]}` : m.text)); line.id = "m" + m.id;
     log.append(line); last = null;
-    if (cards.has(Number(dm[2]))) cardStatus(Number(dm[2]));
+    if (dm && cards.has(Number(dm[2]))) cardStatus(Number(dm[2]));
+    if (!dm) refreshMembers();
     log.scrollTop = log.scrollHeight;
     return;
   }
