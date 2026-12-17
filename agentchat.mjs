@@ -56,16 +56,18 @@ const doorbell = (m, id) => `[agent group] message #${m.id} from ${m.sender} for
 
 async function listen(id, { once, codexThread, ownerPid }) {
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
-  let last = null;
+  let last = null, rang = false;
   const handle = (m) => {
-    if (last !== null && m.id <= last) return;
+    if (rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight
     last = m.id;
-    if (m.sender === id || !forMe(m.text, id)) return;
+    if (m.sender === id || m.sender === "system" || !forMe(m.text, id)) return; // system notes ring no one
     const line = doorbell(m, id);
+    rang = once;
     console.log(once ? `${line} Then listen again.` : line);
     if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line], { stdio: "ignore" })
       .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
-    if (once) process.exit(0);
+    // Woken: tell the group this agent is busy (not offline) until it listens again.
+    if (once) api(id, "/busy", { method: "POST" }).catch(() => {}).finally(() => process.exit(0));
   };
   for (;;) {
     try {
