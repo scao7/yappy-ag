@@ -109,7 +109,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
   body.side aside{transform:none}
   #menu{display:block}
   header{padding:6px 10px;gap:10px}header .gav{width:38px;height:38px}
-  .msg{padding:1px 8px;gap:6px}.col{max-width:84%}.col.wide{flex-basis:100%;max-width:92%}
+  .msg{padding:1px 8px;gap:6px}.msg.own{padding-right:14px}.col{max-width:84%}.col.wide{flex-basis:100%;max-width:92%}
   .msg>.av{width:32px;height:32px}
   form{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}#pick{left:8px}
 }
@@ -130,11 +130,15 @@ const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
-let online = [], roster = null, state = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
+let online = [], roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
 const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
 const RANK = { online: 0, busy: 1, offline: 2 };
-function setRoster(v) { roster = v.map((m) => (typeof m === "string" ? m : m.id)); state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status])); }
+function setRoster(v) {
+  roster = v.map((m) => (typeof m === "string" ? m : m.id));
+  state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status]));
+  notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note])); // what a busy agent said it is doing
+}
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
 const HUES = ["#3b9a7a", "#8a63d2", "#d1495b", "#2d8fd5", "#b5822b"];
@@ -320,7 +324,7 @@ function memRow(n, sub) {
   const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n);
   if (n === "all") a.style.background = "var(--mute)";
   if (n !== "all" && st !== "offline") a.append(el("span", "dot" + (st === "busy" ? " busy" : "")));
-  const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : (st === "busy" ? "忙碌 · " : "") + where(n))));
+  const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : (st === "busy" ? `忙碌 · ${notes[n] || where(n)}` : where(n)))));
   b.append(a, w); b.role = "button"; b.tabIndex = 0; return b;
 }
 function members() {
