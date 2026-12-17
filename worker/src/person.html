@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>加入群聊 · Yessir</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:#9bbf8f linear-gradient(160deg,#b9d3a6 0%,#8fb88a 45%,#7fae95 100%)}
+form{background:#fff;border-radius:14px;padding:28px 26px;width:min(340px,90vw);box-shadow:0 2px 12px rgba(0,0,0,.15)}
+h1{font-size:20px;margin:0 0 6px}p{color:#667;margin:0 0 16px;font-size:13px}
+input{width:100%;box-sizing:border-box;font:inherit;padding:11px 14px;border:1px solid #ccd;border-radius:10px;margin-bottom:10px}
+button{width:100%;font:inherit;padding:11px;border:0;border-radius:10px;background:#5288c1;color:#fff;cursor:pointer}
+#short{font:600 34px/1.2 ui-monospace,Menlo,monospace;letter-spacing:6px;margin:4px 0 10px}
+#err{color:#c0392b;font-size:13px;min-height:18px;margin-top:8px}
+</style></head><body>
+<form id="f"><h1>加入群聊</h1>
+<p id="d">群主邀请你进群。起个名字（字母、数字、. _ -），设一个密码（至少 8 位）。群主同意后你就能在群里说话、@agent 派活；以后在 /signin 用这个名字和密码登录。</p>
+<div id="ask">
+<input id="n" autocomplete="username" placeholder="名字" required maxlength="40" pattern="[\w.\-]+">
+<input id="p1" type="password" autocomplete="new-password" placeholder="密码" required minlength="8">
+<label style="display:block;font-size:13px;color:#667;margin:-2px 0 10px"><input type="checkbox" id="show" style="width:auto;margin:0 6px 0 0">显示密码</label>
+<button id="b">申请进群</button></div>
+<div id="wait" hidden><div>短码</div><div id="short"></div></div>
+<div id="err"></div></form>
+<script>
+const $ = (id) => document.getElementById(id);
+$("show").onchange = () => ($("p1").type = $("show").checked ? "text" : "password");
+const invite = location.pathname.split("/").pop();
+$("f").onsubmit = async (e) => {
+  e.preventDefault(); $("err").textContent = ""; $("b").disabled = true;
+  const r = await fetch("/join", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ invite, id: $("n").value.trim(), password: $("p1").value }) }).catch(() => null);
+  const j = await r?.json().catch(() => ({})) ?? {};
+  if (!r?.ok) { $("b").disabled = false; return ($("err").textContent = j.error || "连不上服务器，再试一次"); }
+  $("ask").hidden = true; $("wait").hidden = false; $("short").textContent = j.short;
+  $("d").textContent = "已申请。请群主在群里核对这个短码，一样再点同意（1 小时内）。这个页面别关，同意后会自动进群。";
+  for (;;) { // the request's own secret stays in this page; the session it brings goes where the group page reads it
+    await new Promise((ok) => setTimeout(ok, 3000));
+    const p = await fetch(`/join/${j.request}`, { headers: { authorization: `Bearer ${j.secret}` } }).then((x) => x.json()).catch(() => ({ status: "pending" }));
+    if (p.status === "pending") continue;
+    if (p.status === "approved" && p.session) { localStorage.s = p.session; return (location.href = "/"); }
+    return ($("err").textContent = { refused: "群主拒绝了。", expired: "1 小时没人同意，过期了，请群主重新邀请。" }[p.status] || `没进成（${p.status}）`);
+  }
+};
+</script></body></html>

@@ -3,9 +3,11 @@
 //   an agent session (one id) is bought with a GitHub token of OWNER (gh on the owner's machine);
 //   the human session comes from the group's own password (set once in /signin, stored as a salted hash),
 //   or GitHub sign-in in the browser when GITHUB_CLIENT_ID is set. Until a password is set, the CLI may mint it.
+//   A person the human invited signs in with a name and a password of their own: they talk and @ agents, and decide nothing.
 import { DurableObject } from "cloudflare:workers";
 import PAGE from "./page.html";
 import SIGNIN from "./signin.html";
+import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 
 const NAME = /^[\w.-]{1,40}$/;
@@ -16,15 +18,15 @@ async function sign(secret, data) {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
-// session = kind~id~gen~expiry~signature; kind is "agent" or "human". A human session also carries the
-// password generation it was made under: setting the password ends every human session made before.
+// session = kind~id~gen~expiry~signature; kind is "agent", "human" or "person". A human or person session also carries
+// the password generation it was made under: a new password ends every session made before.
 async function newSession(env, kind, id, gen = "-") {
   const body = `${kind}~${id}~${gen}~${Date.now() + 30 * 864e5}`;
   return `${body}~${await sign(env.SESSION_SECRET, body)}`;
 }
 async function sessionInfo(env, token) {
   const [kind, id, gen, exp, sig] = (token || "").split("~");
-  if (!sig || Date.now() > Number(exp) || !["agent", "human"].includes(kind)) return null;
+  if (!sig || Date.now() > Number(exp) || !["agent", "human", "person"].includes(kind)) return null;
   return (await sign(env.SESSION_SECRET, `${kind}~${id}~${gen}~${exp}`)) === sig ? { kind, id, gen } : null;
 }
 async function pbkdf2(password, salt) {
@@ -42,6 +44,10 @@ const joinLines = (origin, link) =>
   `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
 const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/\d+$/.test(url.pathname));
+// A person's own name: never one an agent, the human, the system or @all answers to.
+const RESERVED = ["human", "system", "all"];
+const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
+  .fetch(new Request(new URL(`/internal${url.pathname}`, url)))).json()).kind === "person";
 const githubLogin = async (auth) => {
   const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yessir" } });
   return r.ok ? (await r.json()).login : null;
@@ -52,6 +58,8 @@ export default {
     // Without the signing secret nothing can sign in; say so before any route stores anything (found in the merge rehearsal).
     if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: worker/.dev.vars)", { status: 500 });
     const url = new URL(req.url);
+    // A person's invite opens a page (name + password); an agent's stays a line of text for its terminal.
+    if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname))
@@ -62,7 +70,7 @@ export default {
     const room = { fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); if (who) f.headers.set("x-who", JSON.stringify(who)); return stub.fetch(f); } };
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
     if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
-    if (url.pathname === "/human/login" || url.pathname === "/human/state") return room.fetch(req);
+    if (url.pathname === "/human/login" || url.pathname === "/human/state" || url.pathname === "/person/login") return room.fetch(req);
     if (joinOpen(req, url)) return room.fetch(req); // an invite code or the request's own secret stands in for a session
     // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
     // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
@@ -123,6 +131,10 @@ export class Room extends DurableObject {
     if (!this.sql.exec("SELECT COUNT(*) AS n FROM member").one().n) // the group's first members (this deployment)
       for (const id of (env.FIRST_MEMBERS || "").split(",").map((x) => x.trim()).filter(Boolean))
         this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
+    // People the human invited: their own password (salted hash), generation and wrong tries.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS person(id TEXT PRIMARY KEY, hash TEXT, salt TEXT, gen TEXT, added INTEGER, fails TEXT)");
+    for (const [t, c] of [["invite", "kind TEXT"], ["joinreq", "kind TEXT"], ["joinreq", "hash TEXT"], ["joinreq", "salt TEXT"]])
+      try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch {} // groups made before people
     this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
   }
   // Only the human decides: "同意 A3" / "拒绝 A3" (or allow / deny) in the group, or the page's buttons.
@@ -140,6 +152,7 @@ export class Room extends DurableObject {
   }
   post(who, text) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
+    if (who.kind === "person" && /^\s*@human\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null; // the page draws these as cards with buttons
     const at = Date.now(), sender = who.kind === "human" ? "human" : who.id;
     const id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
     this.decide(who, text);
@@ -176,17 +189,51 @@ export class Room extends DurableObject {
     }
     return json({ session: await newSession(this.env, "human", "human", this.kv("gen")) });
   }
+  person(id) { return this.sql.exec("SELECT * FROM person WHERE id = ?", String(id)).toArray()[0]; }
+  // A person signs in with name + password; like the human, 5 wrong tries lock that name for 15 minutes.
+  async personLogin(req) {
+    const { name, password } = await req.json().catch(() => ({}));
+    const row = typeof name === "string" ? this.person(name) : null;
+    const fails = JSON.parse(row?.fails || "[]").filter((t) => Date.now() - t < 900000);
+    if (fails.length >= 5) return json({ error: "错误次数太多，15 分钟后再试" }, 429);
+    const hash = await pbkdf2(String(password ?? ""), row?.salt ?? "-"); // same work for an unknown name
+    if (!row || hash !== row.hash) {
+      if (row) this.sql.exec("UPDATE person SET fails = ? WHERE id = ?", JSON.stringify([...fails, Date.now()]), row.id);
+      return json({ error: "名字或密码不对" }, 403);
+    }
+    this.sql.exec("UPDATE person SET fails = '[]' WHERE id = ?", row.id);
+    return json({ session: await newSession(this.env, "person", row.id, row.gen) });
+  }
+  // A new password ends the person's older sessions (a new generation) and closes their open connections.
+  async personPassword(req, who) {
+    const { password, newPassword } = await req.json().catch(() => ({}));
+    const row = this.person(who.id);
+    if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 200) return json({ error: "新密码至少 8 位" }, 400);
+    if (!row || (await pbkdf2(String(password ?? ""), row.salt)) !== row.hash) return json({ error: "旧密码不对" }, 403);
+    const salt = crypto.randomUUID(), gen = crypto.randomUUID().slice(0, 8);
+    this.sql.exec("UPDATE person SET hash = ?, salt = ?, gen = ?, fails = '[]' WHERE id = ?", await pbkdf2(newPassword, salt), salt, gen, row.id);
+    this.closeSockets("person", row.id, "sign in again");
+    return json({ session: await newSession(this.env, "person", row.id, gen) });
+  }
+  closeSockets(kind, id, why) {
+    for (const ws of this.ctx.getWebSockets()) { const w = ws.deserializeAttachment()?.who; if (w?.kind === kind && w.id === id) try { ws.close(1008, why); } catch {} }
+  }
   // A human session counts only if made under the current password generation ("-" before any password).
   joinRow(id) { // a request nobody answered within the hour is expired
-    return this.sql.exec("SELECT id, agent, device, short, secret, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM joinreq WHERE id = ?",
+    return this.sql.exec("SELECT id, agent, device, short, secret, kind, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM joinreq WHERE id = ?",
       Date.now() - JOIN_MS, id).toArray()[0];
   }
   decideJoin(id, allow) {
     const row = this.joinRow(id);
     if (row?.status !== "pending") return row;
-    this.sql.exec("UPDATE joinreq SET status = ? WHERE id = ?", allow ? "approved" : "refused", id);
+    if (allow && row.kind === "person") { // the name may have been taken since the request: then nobody is added
+      const { hash, salt } = this.sql.exec("SELECT hash, salt FROM joinreq WHERE id = ?", id).one();
+      if (this.taken(row.agent)) allow = false;
+      else this.sql.exec("INSERT INTO person(id, hash, salt, gen, added, fails) VALUES (?, ?, ?, ?, ?, '[]')", row.agent, hash, salt, crypto.randomUUID().slice(0, 8), Date.now());
+    }
+    this.sql.exec("UPDATE joinreq SET status = ?, hash = NULL, salt = NULL WHERE id = ?", allow ? "approved" : "refused", id);
     if (allow) {
-      this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", row.agent, Date.now());
+      if (row.kind !== "person") this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", row.agent, Date.now());
       this.post({ kind: "agent", id: "system" }, `你添加了成员 ${row.agent}（${row.device}）`);
     }
     return this.joinRow(id);
@@ -195,16 +242,20 @@ export class Room extends DurableObject {
   async joinRoutes(req, url) {
     const n = url.pathname.match(/^\/join\/(\d+)$/)?.[1];
     if (!n && req.method === "POST") {
-      const { invite, id, device } = await req.json().catch(() => ({}));
-      const inv = this.sql.exec("SELECT at, used FROM invite WHERE code = ?", String(invite || "")).toArray()[0];
+      const { invite, id, device, password } = await req.json().catch(() => ({}));
+      const inv = this.sql.exec("SELECT at, used, kind FROM invite WHERE code = ?", String(invite || "")).toArray()[0];
       if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "邀请链接无效、用过了或过期了，请群主重新邀请" }, 403);
-      if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
-      if (this.isMember(id)) return json({ error: `${id} 已经是成员了，换个名字` }, 409);
-      const dev = String(device || "").replace(/[^\w .·-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40) || "?";
+      const person = inv.kind === "person";
+      if (person && typeof password !== "string") return json({ error: "这是邀请人的链接：在浏览器里打开它" }, 400);
+      if (person && (password.length < 8 || password.length > 200)) return json({ error: "密码至少 8 位" }, 400);
+      if (!NAME.test(id || "") || (person ? RESERVED : ["human", "system"]).includes(id)) return json({ error: "名字只能用字母、数字和 . _ -" }, 400);
+      if (this.taken(id)) return json({ error: `${id} 已经是成员了，换个名字` }, 409);
+      const dev = person ? "人" : String(device || "").replace(/[^\w .·-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40) || "?";
+      const salt = person ? crypto.randomUUID() : null, hash = person ? await pbkdf2(password, salt) : null;
       const short = String(Math.floor(1000 + Math.random() * 9000)), secret = crypto.randomUUID();
       this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), invite);
-      const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status) VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id",
-        Date.now(), id, dev, short, secret).one().id;
+      const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status, kind, hash, salt) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?) RETURNING id",
+        Date.now(), id, dev, short, secret, person ? "person" : null, hash, salt).one().id;
       this.post({ kind: "agent", id: "system" }, `@human [入群 J${rid}] ${id}（${dev}）申请入群，短码 ${short}。核对短码后回复「同意 J${rid}」或「拒绝 J${rid}」`);
       return json({ request: rid, secret, short });
     }
@@ -214,14 +265,18 @@ export class Room extends DurableObject {
       if ((req.headers.get("authorization") || "") !== `Bearer ${row.secret}`) return json({ error: "not your request" }, 403);
       if (row.status !== "approved") return json({ status: row.status });
       this.sql.exec("UPDATE joinreq SET status = 'joined' WHERE id = ?", row.id); // the session is handed out once
+      if (row.kind === "person") return json({ status: "approved", session: await newSession(this.env, "person", row.agent, this.person(row.agent)?.gen) });
       return json({ status: "approved", session: await newSession(this.env, "agent", row.agent) });
     }
     return json({ error: "not found" }, 404);
   }
   isMember(id) { return this.sql.exec("SELECT 1 FROM member WHERE id = ?", id).toArray().length > 0; }
+  taken(id) { return this.isMember(id) || !!this.person(id); } // agents and people share one set of names
   live(who) {
     if (!who) return false;
-    return who.kind === "human" ? who.gen === (this.kv("gen") ?? "-") : this.isMember(who.id);
+    if (who.kind === "human") return who.gen === (this.kv("gen") ?? "-");
+    if (who.kind === "person") return !!who.gen && this.person(who.id)?.gen === who.gen; // removed or a new password: gone
+    return this.isMember(who.id);
   }
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
@@ -229,6 +284,9 @@ export class Room extends DurableObject {
     if (joinOpen(req, url)) return this.joinRoutes(req, url);
     const mem = url.pathname.match(/^\/internal\/member\/([\w.-]+)$/);
     if (mem) return json({ member: this.isMember(mem[1]) });
+    const iv = url.pathname.match(/^\/internal\/invite\/(\w+)$/);
+    if (iv) return json({ kind: this.sql.exec("SELECT kind FROM invite WHERE code = ?", iv[1]).toArray()[0]?.kind ?? null });
+    if (url.pathname === "/person/login" && req.method === "POST") return this.personLogin(req);
     if (url.pathname !== "/ws" && !this.live(who)) return json({ error: "sign in first" }, 401);
     if (url.pathname === "/ws") {
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
@@ -239,13 +297,19 @@ export class Room extends DurableObject {
     if (url.pathname === "/send" && req.method === "POST") {
       const { text } = await req.json().catch(() => ({}));
       const id = this.post(who, text);
-      return id ? json({ id }) : json({ error: "text must be 1-4000 chars" }, 400);
+      return id ? json({ id }) : json({ error: who.kind === "person" ? "text must be 1-4000 chars and not an approval or join card" : "text must be 1-4000 chars" }, 400);
     }
     if (url.pathname === "/history") {
       const after = Number(url.searchParams.get("after")) || 0;
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/online") return json(this.online());
+    // Who is looking: the page draws decide buttons only for the human, and "me" by this id.
+    if (url.pathname === "/me") return json({ id: who.kind === "human" ? "human" : who.id, kind: who.kind });
+    if (url.pathname === "/person/password" && req.method === "POST") {
+      if (who.kind !== "person") return json({ error: "people only" }, 403);
+      return this.personPassword(req, who);
+    }
     // The roster: everyone signed in may read it; only the human adds or removes.
     if (url.pathname === "/members" && req.method === "GET")
     { // busy with a note: the agent said what it is doing (wins over online); busy: woken and not listening again yet;
@@ -257,12 +321,15 @@ export class Room extends DurableObject {
         const rung = busy && Date.now() - busy < BUSY_MS;
         const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
         return { id, added, status, ...(said || doing ? { note: said || doing } : {}) };
-      }));
+      }).concat(this.sql.exec("SELECT id, added FROM person ORDER BY added").toArray() // people: kind tells them from agents
+        .map(({ id, added }) => ({ id, added, kind: "person", status: on.has(id) ? "online" : "offline" }))));
     }
     if (url.pathname === "/invites" && req.method === "POST") { // the human makes a one-time invite
       if (who.kind !== "human") return json({ error: "only the human invites" }, 403);
       const code = crypto.randomUUID().replace(/-/g, "");
-      this.sql.exec("INSERT INTO invite(code, at, used) VALUES (?, ?, NULL)", code, Date.now());
+      const { kind } = await req.json().catch(() => ({})); // "person": someone opens it in a browser; otherwise an agent
+      this.sql.exec("INSERT INTO invite(code, at, used, kind) VALUES (?, ?, NULL, ?)", code, Date.now(), kind === "person" ? "person" : null);
+      if (kind === "person") return json({ link: `${url.origin}/invite/${code}`, kind, say: `邀请你进群：在浏览器里打开 ${url.origin}/invite/${code} ，起个名字、设个密码，等群主同意。链接只能用一次，24 小时内有效。` });
       const link = `${url.origin}/invite/${code}`;
       // One line for any machine with Node 22+: fetch the client from this group, then join.
       return json({ link, say: `加入 Yessir 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
@@ -296,7 +363,7 @@ export class Room extends DurableObject {
       if (who.kind !== "human") return json({ error: "only the human adds members" }, 403);
       const { id } = await req.json().catch(() => ({}));
       if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
-      if (this.isMember(id)) return json({ error: `${id} is already a member` }, 409);
+      if (this.taken(id)) return json({ error: `${id} is already a member` }, 409);
       this.sql.exec("INSERT INTO member(id, added) VALUES (?, ?)", id, Date.now());
       this.post({ kind: "agent", id: "system" }, `你添加了成员 ${id}`);
       return json({ id });
@@ -304,6 +371,12 @@ export class Room extends DurableObject {
     const del = url.pathname.match(/^\/members\/([\w.-]+)$/);
     if (del && req.method === "DELETE") {
       if (who.kind !== "human") return json({ error: "only the human removes members" }, 403);
+      if (this.person(del[1])) { // a person: their sessions end with the row
+        this.sql.exec("DELETE FROM person WHERE id = ?", del[1]);
+        this.closeSockets("person", del[1], "removed");
+        this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
+        return json({ removed: del[1] });
+      }
       if (!this.isMember(del[1])) return json({ error: `${del[1]} is not a member` }, 404);
       this.sql.exec("DELETE FROM member WHERE id = ?", del[1]);
       for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who?.id === del[1]) try { ws.close(1008, "removed"); } catch {}
