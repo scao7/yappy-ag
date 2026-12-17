@@ -109,8 +109,8 @@ export class Room extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS human(k TEXT PRIMARY KEY, v TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite(code TEXT PRIMARY KEY, at INTEGER, used INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS joinreq(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, device TEXT, short TEXT, secret TEXT, status TEXT)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER, busy INTEGER, note TEXT)");
-    try { this.sql.exec("ALTER TABLE member ADD COLUMN note TEXT"); } catch {} // groups made before notes
+    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER, busy INTEGER, note TEXT, note_at INTEGER)");
+    for (const c of ["note TEXT", "note_at INTEGER"]) try { this.sql.exec(`ALTER TABLE member ADD COLUMN ${c}`); } catch {} // groups made before notes
     if (!this.sql.exec("SELECT COUNT(*) AS n FROM member").one().n) // the group's first members (this deployment)
       for (const id of (env.FIRST_MEMBERS || "").split(",").map((x) => x.trim()).filter(Boolean))
         this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
@@ -242,10 +242,11 @@ export class Room extends DurableObject {
     { // busy with a note: the agent said what it is doing (wins over online); busy: woken and not listening again yet;
       // online: listening; else offline. Busy fades after BUSY_MS.
       const on = new Set(this.online());
-      return json(this.sql.exec("SELECT id, added, busy, note FROM member ORDER BY added").toArray().map(({ id, added, busy, note }) => {
-        const fresh = busy && Date.now() - busy < BUSY_MS;
-        const status = fresh && note ? "busy" : on.has(id) ? "online" : fresh ? "busy" : "offline";
-        return { id, added, status, ...(status === "busy" && note ? { note } : {}) };
+      return json(this.sql.exec("SELECT id, added, busy, note, note_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at }) => {
+        const said = note && Date.now() - note_at < BUSY_MS ? note : null; // a note lasts 2 h from when it was said
+        const rung = busy && Date.now() - busy < BUSY_MS;
+        const status = said ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
+        return { id, added, status, ...(said ? { note: said } : {}) };
       }));
     }
     if (url.pathname === "/invites" && req.method === "POST") { // the human makes a one-time invite
@@ -267,11 +268,10 @@ export class Room extends DurableObject {
     if (url.pathname === "/busy" && req.method === "POST") {
       if (who.kind !== "agent") return json({ error: "agents only" }, 403);
       const { note, done } = await req.json().catch(() => ({}));
-      if (done) { this.sql.exec("UPDATE member SET busy = NULL, note = NULL WHERE id = ?", who.id); return json({ busy: false }); }
+      if (done) { this.sql.exec("UPDATE member SET busy = NULL, note = NULL, note_at = NULL WHERE id = ?", who.id); return json({ busy: false }); }
       const n = typeof note === "string" ? note.replace(/\s+/g, " ").trim().slice(0, 80) : "";
-      if (n) this.sql.exec("UPDATE member SET busy = ?, note = ? WHERE id = ?", Date.now(), n, who.id);
-      else // a ring keeps a note that is still fresh; an expired one stays gone (found by claude-mac-01)
-        this.sql.exec("UPDATE member SET note = CASE WHEN busy > ? THEN note END, busy = ? WHERE id = ?", Date.now() - BUSY_MS, Date.now(), who.id);
+      if (n) this.sql.exec("UPDATE member SET busy = ?, note = ?, note_at = ? WHERE id = ?", Date.now(), n, Date.now(), who.id);
+      else this.sql.exec("UPDATE member SET busy = ? WHERE id = ?", Date.now(), who.id); // a ring neither renews nor revives a note
       return json({ busy: true, ...(n ? { note: n } : {}) });
     }
     if (url.pathname === "/members" && req.method === "POST") {
@@ -328,7 +328,7 @@ export class Room extends DurableObject {
       const who = await sessionInfo(this.env, m.auth);
       if (!this.live(who)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
-      if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ? AND note IS NULL", who.id); // listening again; a said busy stays
+      if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
       return ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
     }
     this.post(me, m.text);
