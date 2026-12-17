@@ -304,6 +304,8 @@ export class Room extends DurableObject {
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/online") return json(this.online());
+    // Who is looking: the page draws decide buttons only for the human, and "me" by this id.
+    if (url.pathname === "/me") return json({ id: who.kind === "human" ? "human" : who.id, kind: who.kind });
     if (url.pathname === "/person/password" && req.method === "POST") {
       if (who.kind !== "person") return json({ error: "people only" }, 403);
       return this.personPassword(req, who);
