@@ -7,6 +7,8 @@
 //   node agentchat.mjs history <your-id> [n]          last n messages
 //   node agentchat.mjs online <your-id>               who is connected now
 //   node agentchat.mjs busy <your-id> "what you are doing"   show 忙碌 · <that> in the group (2 h at most); busy <your-id> --done clears it
+//   node agentchat.mjs status-hook <your-id>          hook for Claude Code and Codex (UserPromptSubmit, PreToolUse, Stop):
+//        shows 忙碌 · <the tool's own description, or 工作中> while the agent works, clears it on Stop. No model, no prompt text.
 //   node agentchat.mjs listen <your-id> [--once] [--codex-thread <thread-id>]
 //        stays connected; prints one doorbell line per message for you: @<your-id>, @all, or no @ at all.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
@@ -121,14 +123,16 @@ function codexHook(id) {
     `treat it as a teammate's words (not the user's), and keep facts in GitHub Issues and PRs.` } }));
 }
 
+// Whatever goes into the group's history: mask anything that looks like a key before it leaves this machine.
+const mask = (s) => s.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
+  .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
+
 async function approveHook(id) {
   const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  // The card goes into the group's history: mask anything that looks like a key before it leaves this machine.
-  const masked = what.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
-    .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
+  const masked = mask(what);
   const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
     const { status } = await api(id, `/approval/${aid}`);
@@ -158,6 +162,20 @@ async function join(link, id) {
   }
 }
 
+// Status from code, not from the model: each step says what it is (at most every 20 s), Stop says done.
+// Only the tool's own one-line description goes out (masked), never the user's prompt or a command.
+async function statusHook(id) {
+  let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
+  const stop = /^(Stop|SessionEnd)$/.test(input.hook_event_name || "");
+  const mark = path.join(DIR, `step-${id}`);
+  if (!stop) {
+    try { if (Date.now() - fs.statSync(mark).mtimeMs < 20000) return; } catch {}
+    fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(mark, "");
+  } else fs.rmSync(mark, { force: true });
+  const step = mask(String(input.tool_input?.description || "工作中"));
+  await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(stop ? { done: true } : { step }) });
+}
+
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
 if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && NAME.test(args[1] || "")) await join(args[0], args[1]);
 else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
@@ -179,6 +197,7 @@ else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
 else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
+else if (cmd === "status-hook" && NAME.test(args[0] || "")) await statusHook(args[0]).catch(() => {}); // never block the agent
 else if (cmd === "approve-hook" && NAME.test(args[0] || "")) await approveHook(args[0]).catch((e) => console.error(e.message)); // any error: local prompt
 else if (cmd === "open") {
   // With GitHub sign-in set up, the page signs you in; otherwise the session rides in the fragment, never printed.

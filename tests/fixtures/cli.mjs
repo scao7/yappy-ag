@@ -16,7 +16,11 @@ childProcess.spawn = (command, args) => {
 };
 syncBuiltinESMExports();
 
-globalThis.fetch = async url => {
+globalThis.fetch = async (url, init) => {
+  if (new URL(url).pathname === "/busy") { // the status hook: show what it would send
+    console.log(JSON.stringify({ busy: JSON.parse(init.body) }));
+    return Response.json({ busy: true });
+  }
   assert.equal(new URL(url).pathname, "/history");
   return Response.json([]);
 };

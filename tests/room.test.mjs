@@ -153,6 +153,25 @@ test("reconnecting clears busy state, which otherwise expires in two hours", asy
   assert.equal(await status(), "offline");
 });
 
+test("the status hook shows the step while working, what the agent said first, and fades if Stop never comes", async t => {
+  const { get, post, login, connect, advance } = group(t);
+  const alice = await login();
+  const me = async () => { const m = (await get("/members", alice))[0]; return [m.status, m.note]; };
+  await connect(alice); // listening and working at once: the step wins over online
+  await post("/busy", alice, { step: "运行测试" });
+  assert.deepEqual(await me(), ["busy", "运行测试"]);
+  await post("/busy", alice, { step: "" });
+  assert.deepEqual(await me(), ["busy", "工作中"]);
+  await post("/busy", alice, { note: "#22" });
+  await post("/busy", alice, { step: "改代码" });
+  assert.deepEqual(await me(), ["busy", "#22"]);
+  await post("/busy", alice, { done: true }); // Stop
+  assert.deepEqual(await me(), ["online", undefined]);
+  await post("/busy", alice, { step: "跑一半崩了" });
+  advance(10 * 60_000); // no Stop came
+  assert.deepEqual(await me(), ["online", undefined]);
+});
+
 test("a said busy note wins over online, survives re-listening, and clears with done", async t => {
   const { get, post, login, connect, advance } = group(t);
   const alice = await login();

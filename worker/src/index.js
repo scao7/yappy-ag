@@ -31,6 +31,7 @@ async function pbkdf2(password, salt) {
   return b64url(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256));
 }
 const BUSY_MS = 2 * 3600000; // woken and not back after this long: offline
+const STEP_MS = 10 * 60000; // a hook's step with no newer one (a crash skips Stop) stops showing after this
 const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 const APPROVAL_MS = 300000; // the hook waits this long, then the local prompt takes over
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...headers } });
@@ -109,8 +110,8 @@ export class Room extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS human(k TEXT PRIMARY KEY, v TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite(code TEXT PRIMARY KEY, at INTEGER, used INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS joinreq(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, device TEXT, short TEXT, secret TEXT, status TEXT)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER, busy INTEGER, note TEXT, note_at INTEGER)");
-    for (const c of ["note TEXT", "note_at INTEGER"]) try { this.sql.exec(`ALTER TABLE member ADD COLUMN ${c}`); } catch {} // groups made before notes
+    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER, busy INTEGER, note TEXT, note_at INTEGER, step TEXT, step_at INTEGER)");
+    for (const c of ["note TEXT", "note_at INTEGER", "step TEXT", "step_at INTEGER"]) try { this.sql.exec(`ALTER TABLE member ADD COLUMN ${c}`); } catch {} // groups made before notes
     if (!this.sql.exec("SELECT COUNT(*) AS n FROM member").one().n) // the group's first members (this deployment)
       for (const id of (env.FIRST_MEMBERS || "").split(",").map((x) => x.trim()).filter(Boolean))
         this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
@@ -242,11 +243,12 @@ export class Room extends DurableObject {
     { // busy with a note: the agent said what it is doing (wins over online); busy: woken and not listening again yet;
       // online: listening; else offline. Busy fades after BUSY_MS.
       const on = new Set(this.online());
-      return json(this.sql.exec("SELECT id, added, busy, note, note_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at }) => {
+      return json(this.sql.exec("SELECT id, added, busy, note, note_at, step, step_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at, step, step_at }) => {
         const said = note && Date.now() - note_at < BUSY_MS ? note : null; // a note lasts 2 h from when it was said
+        const doing = step && Date.now() - step_at < STEP_MS ? step : null; // the status hook: what it is running now
         const rung = busy && Date.now() - busy < BUSY_MS;
-        const status = said ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
-        return { id, added, status, ...(said ? { note: said } : {}) };
+        const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
+        return { id, added, status, ...(said || doing ? { note: said || doing } : {}) };
       }));
     }
     if (url.pathname === "/invites" && req.method === "POST") { // the human makes a one-time invite
@@ -267,9 +269,14 @@ export class Room extends DurableObject {
     }
     if (url.pathname === "/busy" && req.method === "POST") {
       if (who.kind !== "agent") return json({ error: "agents only" }, 403);
-      const { note, done } = await req.json().catch(() => ({}));
-      if (done) { this.sql.exec("UPDATE member SET busy = NULL, note = NULL, note_at = NULL WHERE id = ?", who.id); return json({ busy: false }); }
-      const n = typeof note === "string" ? note.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+      const { note, done, step } = await req.json().catch(() => ({}));
+      const clean = (s) => typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+      if (step !== undefined) { // from the status hook, no model: the step it is on; what the agent said itself still shows first
+        this.sql.exec("UPDATE member SET step = ?, step_at = ? WHERE id = ?", clean(step) || "工作中", Date.now(), who.id);
+        return json({ busy: true });
+      }
+      if (done) { this.sql.exec("UPDATE member SET busy = NULL, note = NULL, note_at = NULL, step = NULL, step_at = NULL WHERE id = ?", who.id); return json({ busy: false }); }
+      const n = clean(note);
       if (n) this.sql.exec("UPDATE member SET busy = ?, note = ?, note_at = ? WHERE id = ?", Date.now(), n, Date.now(), who.id);
       else this.sql.exec("UPDATE member SET busy = ? WHERE id = ?", Date.now(), who.id); // a ring neither renews nor revives a note
       return json({ busy: true, ...(n ? { note: n } : {}) });
