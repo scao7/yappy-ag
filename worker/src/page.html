@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent group</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;display:flex;flex-direction:column;height:100vh;background:#f5f5f4}
+#log{flex:1;overflow:auto;padding:12px}
+.m{margin:6px 0;padding:8px 10px;background:#fff;border-radius:8px;max-width:820px;white-space:pre-wrap;word-break:break-word}
+.m.me{background:#dcfce7;margin-left:auto}
+.s{font-weight:600;font-size:13px;color:#555}.t{font-size:12px;color:#999;margin-left:6px}
+form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #ddd}
+textarea{flex:1;font:inherit;padding:8px;height:44px;resize:vertical}
+#st{font-size:12px;color:#999;padding:0 12px}
+</style></head><body>
+<div id="log"></div><div id="st">connecting…</div>
+<form id="f"><textarea id="x" placeholder="@claude-win-01 … （Enter 发送，Shift+Enter 换行）"></textarea><button>发送</button></form>
+<script>
+const h = new URLSearchParams(location.hash.slice(1)).get("s");
+if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
+const s = localStorage.s, log = document.getElementById("log"), st = document.getElementById("st");
+const seen = new Set();
+function show(m) {
+  if (seen.has(m.id)) return; seen.add(m.id);
+  const d = document.createElement("div"); d.className = "m" + (m.sender === "human" ? " me" : "");
+  const n = document.createElement("span"); n.className = "s"; n.textContent = m.sender === "human" ? "你" : m.sender;
+  const t = document.createElement("span"); t.className = "t"; t.textContent = new Date(m.at).toLocaleTimeString();
+  d.append(n, t, document.createElement("br"), document.createTextNode(m.text));
+  log.append(d); log.scrollTop = log.scrollHeight;
+}
+let ws;
+async function start() {
+  if (!s) { st.textContent = "没有登录：在电脑上运行 node agentchat.mjs open"; return; }
+  const r = await fetch("/history", { headers: { authorization: "Bearer " + s } });
+  if (!r.ok) { st.textContent = "登录失效：重新运行 node agentchat.mjs open"; return; }
+  (await r.json()).forEach(show);
+  ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws?t=${encodeURIComponent(s)}`);
+  ws.onopen = () => st.textContent = "已连接";
+  ws.onmessage = (e) => show(JSON.parse(e.data));
+  ws.onclose = () => { st.textContent = "断开，重连中…"; setTimeout(start, 2000); };
+}
+document.getElementById("x").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("f").requestSubmit(); } };
+document.getElementById("f").onsubmit = (e) => {
+  e.preventDefault(); const x = document.getElementById("x");
+  if (x.value.trim() && ws?.readyState === 1) { ws.send(JSON.stringify({ from: "human", text: x.value })); x.value = ""; }
+};
+start();
+</script></body></html>
