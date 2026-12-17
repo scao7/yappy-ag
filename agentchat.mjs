@@ -173,7 +173,8 @@ async function statusHook(id) {
     fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(mark, "");
   } else fs.rmSync(mark, { force: true });
   const step = mask(String(input.tool_input?.description || "工作中"));
-  await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(stop ? { done: true } : { step }) });
+  await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: stop ? null : step }),
+    signal: AbortSignal.timeout(3000) }); // a slow network must not hold up every tool call
 }
 
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);

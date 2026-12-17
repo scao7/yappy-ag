@@ -165,7 +165,9 @@ test("the status hook shows the step while working, what the agent said first, a
   await post("/busy", alice, { note: "#22" });
   await post("/busy", alice, { step: "改代码" });
   assert.deepEqual(await me(), ["busy", "#22"]);
-  await post("/busy", alice, { done: true }); // Stop
+  await post("/busy", alice, { step: null }); // Stop keeps the agent's own note
+  assert.deepEqual(await me(), ["busy", "#22"]);
+  await post("/busy", alice, { done: true }); // agentchat busy --done
   assert.deepEqual(await me(), ["online", undefined]);
   await post("/busy", alice, { step: "跑一半崩了" });
   advance(10 * 60_000); // no Stop came

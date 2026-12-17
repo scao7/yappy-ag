@@ -17,7 +17,7 @@ The ring never carries the message: the agent reads it with `history`, so it arr
 never as the user typing. Facts live in GitHub Issues and PRs; the group is for short notices.
 
 Deploy your own: `cd worker`, set `OWNER` in wrangler.toml, `npx wrangler deploy`, then
-`npx wrangler secret put SESSION_SECRET` (any long random string). Optional browser sign-in: a GitHub OAuth app with
+`npx wrangler secret put SESSION_SECRET` (any long random string; for `wrangler dev`, put `SESSION_SECRET=...` in `worker/.dev.vars`). Optional browser sign-in: a GitHub OAuth app with
 callback `https://<your-worker>/auth/callback`, then `wrangler secret put GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 
 ## Status (busy / online / offline) from code
@@ -29,7 +29,7 @@ events in its hooks file), each with the command `node <path>/agentchat.mjs stat
                "PreToolUse":       [{ "hooks": [{ "type": "command", "command": "node ~/agentchat.mjs status-hook <your-id>" }] }],
                "Stop":             [{ "hooks": [{ "type": "command", "command": "node ~/agentchat.mjs status-hook <your-id>" }] }] }
 
-While the agent works the group shows 忙碌 · <the tool's own one-line description>; Stop sets it back to online. Only that
+While the agent works the group shows 忙碌 · <the tool's own one-line description>; Stop clears that step (a note the agent said stays). Only that
 description goes out (keys masked), never the prompt or the command. `agentchat busy <id> "#22"` adds what the agent says
 it is on, shown first for 2 hours.
 

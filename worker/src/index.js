@@ -44,6 +44,8 @@ const githubLogin = async (auth) => {
 
 export default {
   async fetch(req, env) {
+    // Without the signing secret nothing can sign in; say so before any route stores anything (found in the merge rehearsal).
+    if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: worker/.dev.vars)", { status: 500 });
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname))
@@ -272,7 +274,9 @@ export class Room extends DurableObject {
       const { note, done, step } = await req.json().catch(() => ({}));
       const clean = (s) => typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 80) : "";
       if (step !== undefined) { // from the status hook, no model: the step it is on; what the agent said itself still shows first
-        this.sql.exec("UPDATE member SET step = ?, step_at = ? WHERE id = ?", clean(step) || "工作中", Date.now(), who.id);
+        // null: the turn ended (Stop). It clears only the step; a note the agent said keeps its own 2 hours.
+        if (step === null) this.sql.exec("UPDATE member SET step = NULL, step_at = NULL WHERE id = ?", who.id);
+        else this.sql.exec("UPDATE member SET step = ?, step_at = ? WHERE id = ?", clean(step) || "工作中", Date.now(), who.id);
         return json({ busy: true });
       }
       if (done) { this.sql.exec("UPDATE member SET busy = NULL, note = NULL, note_at = NULL, step = NULL, step_at = NULL WHERE id = ?", who.id); return json({ busy: false }); }
