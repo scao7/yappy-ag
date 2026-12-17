@@ -11,6 +11,7 @@ form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #ddd
 textarea{flex:1;font:inherit;padding:8px;height:44px;resize:vertical}
 #st{font-size:12px;color:#999;padding:0 12px}
 </style></head><body>
+<div id="on" style="font-size:12px;color:#666;padding:6px 12px;background:#fff;border-bottom:1px solid #ddd">在线：…</div>
 <div id="log"></div><div id="st">connecting…</div>
 <form id="f"><textarea id="x" placeholder="@claude-win-01 … （Enter 发送，Shift+Enter 换行）"></textarea><button>发送</button></form>
 <script>
@@ -28,9 +29,9 @@ function show(m) {
 }
 let ws;
 async function start() {
-  if (!s) { st.textContent = "没有登录：在电脑上运行 node agentchat.mjs open"; return; }
+  if (!s) { st.innerHTML = '没有登录：<a href="/auth/github">用 GitHub 登录</a>（或在电脑上运行 node agentchat.mjs open）'; return; }
   const r = await fetch("/history", { headers: { authorization: "Bearer " + s } });
-  if (!r.ok) { st.textContent = "登录失效：重新运行 node agentchat.mjs open"; return; }
+  if (!r.ok) { delete localStorage.s; st.innerHTML = '登录失效：<a href="/auth/github">用 GitHub 重新登录</a>'; return; }
   (await r.json()).forEach(show);
   ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
   ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); st.textContent = "登录中…"; };
@@ -41,7 +42,12 @@ document.getElementById("x").onkeydown = (e) => { if (e.key === "Enter" && !e.sh
 document.getElementById("f").onsubmit = (e) => {
   e.preventDefault(); const x = document.getElementById("x");
   if (st.textContent !== "已连接") { alert("还没连上，稍等再发"); return; }
-  if (x.value.trim() && ws?.readyState === 1) { ws.send(JSON.stringify({ from: "human", text: x.value })); x.value = ""; }
+  if (x.value.trim() && ws?.readyState === 1) { ws.send(JSON.stringify({ text: x.value })); x.value = ""; }
 };
-start();
+async function online() {
+  if (!s) return;
+  const r = await fetch("/online", { headers: { authorization: "Bearer " + s } }).catch(() => null);
+  if (r?.ok) document.getElementById("on").textContent = "在线：" + (await r.json()).map((n) => (n === "human" ? "你" : n)).join("、");
+}
+start(); online(); setInterval(online, 10000);
 </script></body></html>
