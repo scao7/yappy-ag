@@ -10,7 +10,7 @@ const hooks = registerHooks({
       format: "module", shortCircuit: true,
       source: "export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
     };
-    if (url.endsWith(".html")) return { format: "module", shortCircuit: true, source: 'export default "";' };
+    if (url.endsWith(".html") || url.endsWith("/agentchat.mjs")) return { format: "module", shortCircuit: true, source: 'export default "";' };
     return nextLoad(url, context);
   },
 });

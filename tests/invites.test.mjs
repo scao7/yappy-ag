@@ -123,3 +123,18 @@ test("unused invites expire after a day and pending requests expire after one ho
   g.advance(23 * hour + 1);
   await g.post("/join", null, { invite: code, ...applicant }, 403);
 });
+
+test("a machine with only Node joins from the invite: the group serves the client it needs", async t => {
+  const g = group(t);
+  const human = await g.login("human");
+  const { link, say } = await g.post("/invites", human);
+  const script = await g.page("/agentchat.mjs");
+  assert.equal(script.status, 200);
+  const { readFileSync } = await import("node:fs");
+  assert.equal(await script.text(), readFileSync(new URL("../agentchat.mjs", import.meta.url), "utf8"));
+  assert.ok(say.includes("https://group.test/agentchat.mjs"), say);
+  assert.ok(say.includes(`node ~/agentchat.mjs join ${link}`), say); // Mac / Linux
+  assert.ok(say.includes(`curl.exe -fsSL https://group.test/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`), say); // PowerShell
+  const browser = await (await g.page(new URL(link).pathname)).text(); // the link opened in a browser
+  assert.ok(browser.includes("https://group.test/agentchat.mjs") && browser.includes(`join ${link}`), browser);
+});

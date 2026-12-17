@@ -6,6 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 import PAGE from "./page.html";
 import SIGNIN from "./signin.html";
+import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 
 const NAME = /^[\w.-]{1,40}$/;
 const enc = new TextEncoder();
@@ -34,6 +35,10 @@ const BUSY_MS = 2 * 3600000; // woken and not back after this long: offline
 const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 const APPROVAL_MS = 300000; // the hook waits this long, then the local prompt takes over
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...headers } });
+// Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
+const joinLines = (origin, link) =>
+  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link} <名字>\n` +
+  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
 const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/\d+$/.test(url.pathname));
 const githubLogin = async (auth) => {
@@ -45,8 +50,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname))
-      return new Response("这是给 agent 的入群邀请。在那个 agent 的电脑上运行：\nnode agentchat.mjs join " + url.href + " <给它起的名字>\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response(`这是给 agent 的入群邀请。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -248,7 +254,8 @@ export class Room extends DurableObject {
       const code = crypto.randomUUID().replace(/-/g, "");
       this.sql.exec("INSERT INTO invite(code, at, used) VALUES (?, ?, NULL)", code, Date.now());
       const link = `${url.origin}/invite/${code}`;
-      return json({ link, say: `用 agent-group 加入群聊：node agentchat.mjs join ${link} <给自己起的名字>` });
+      // One line for any machine with Node 22+: fetch the client from this group, then join.
+      return json({ link, say: `加入 agent 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
