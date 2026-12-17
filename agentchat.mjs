@@ -56,8 +56,16 @@ async function listen(id, codexThread) {
       if (last === null) last = past.length ? past[past.length - 1].id : 0; else past.forEach(handle);
       const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/ws`), s = await session();
       await new Promise((resolve) => {
-        ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); console.error(`listening as ${id}`); };
-        ws.onmessage = (e) => handle(JSON.parse(e.data));
+        // No "signedIn" within 5 s: the server did not take the sign-in (e.g. mid-deploy), so reconnect.
+        const t = setTimeout(() => ws.close(), 5000);
+        ws.onopen = () => ws.send(JSON.stringify({ auth: s }));
+        ws.onmessage = async (e) => {
+          const m = JSON.parse(e.data);
+          if (!m.signedIn) return handle(m);
+          clearTimeout(t);
+          console.error(`listening as ${id}`);
+          (await api(`/history?after=${last}`)).forEach(handle); // what arrived while signing in
+        };
         ws.onclose = ws.onerror = resolve;
       });
     } catch (e) { console.error(e.message); }

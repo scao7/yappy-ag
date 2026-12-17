@@ -33,13 +33,14 @@ async function start() {
   if (!r.ok) { st.textContent = "登录失效：重新运行 node agentchat.mjs open"; return; }
   (await r.json()).forEach(show);
   ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
-  ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); st.textContent = "已连接"; };
-  ws.onmessage = (e) => show(JSON.parse(e.data));
+  ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); st.textContent = "登录中…"; };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.signedIn) st.textContent = "已连接"; else show(m); };
   ws.onclose = () => { st.textContent = "断开，重连中…"; setTimeout(start, 2000); };
 }
 document.getElementById("x").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("f").requestSubmit(); } };
 document.getElementById("f").onsubmit = (e) => {
   e.preventDefault(); const x = document.getElementById("x");
+  if (st.textContent !== "已连接") { alert("还没连上，稍等再发"); return; }
   if (x.value.trim() && ws?.readyState === 1) { ws.send(JSON.stringify({ from: "human", text: x.value })); x.value = ""; }
 };
 start();

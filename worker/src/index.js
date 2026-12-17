@@ -77,7 +77,7 @@ export class Room extends DurableObject {
   async webSocketMessage(ws, data) {
     let m; try { m = JSON.parse(data); } catch { return; }
     if (!ws.deserializeAttachment()?.ok) {
-      if (await sessionLogin(this.env, m.auth)) ws.serializeAttachment({ ok: true }); else ws.close(1008, "sign in first");
+      if (await sessionLogin(this.env, m.auth)) { ws.serializeAttachment({ ok: true }); ws.send('{"signedIn":true}'); } else ws.close(1008, "sign in first");
       return;
     }
     this.post(m.from, m.text);
