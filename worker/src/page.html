@@ -266,11 +266,15 @@ async function refreshOnline() {
   const r = await fetch("/online", { headers: { authorization: "Bearer " + s } }).catch(() => null);
   if (r?.ok) { online = await r.json(); members(); if (ws?.readyState === 1) status(`${online.length} 人在线`); }
 }
+async function signIn(why) {
+  const gh = (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
+  status("", why + " · " + (gh ? '<a href="/auth/github">用 GitHub 登录</a>' : "在电脑上运行 <code>node ~/agent-group/agentchat.mjs open</code>"));
+}
 async function start() {
-  if (!s) { status("", '没有登录 · <a href="/auth/github">用 GitHub 登录</a>'); return; }
+  if (!s) return signIn("没有登录");
   const r = await fetch("/history", { headers: { authorization: "Bearer " + s } }).catch(() => null);
   if (!r) { status("连不上，重试中…"); return setTimeout(start, 3000); }
-  if (!r.ok) { delete localStorage.s; status("", '登录失效 · <a href="/auth/github">用 GitHub 重新登录</a>'); return; }
+  if (!r.ok) { delete localStorage.s; return signIn("登录失效"); }
   (await r.json()).forEach(show);
   log.scrollTop = log.scrollHeight;
   ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
