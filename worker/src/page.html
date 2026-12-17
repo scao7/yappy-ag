@@ -68,6 +68,15 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .msg:hover .acts{display:flex}
 .acts button{font-size:12px;padding:4px 10px;color:var(--mute)}
 .acts button:hover{background:var(--hover);color:var(--text)}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:4px 0 2px;max-width:640px;background:var(--bg)}
+.card .ct{font-size:13px;color:var(--mute);margin-bottom:6px}.card .ct b{color:var(--text);margin-right:4px}
+.card pre{margin:0 0 10px;white-space:pre-wrap;word-break:break-word}
+.card .cb{display:flex;gap:8px;align-items:center;min-height:32px}
+.card .cb button{padding:6px 18px;border-radius:8px;font-size:14px;font-weight:500}.card .cb button:disabled{opacity:.5;cursor:default}
+.card .yes{background:#2fb36b;color:#fff}.card .no{border:1px solid var(--line)}.card .no:hover{background:var(--hover)}
+.card .left{color:var(--mute);font-size:12px;margin-left:auto}
+.card .done{font-size:13px;font-weight:500;color:var(--mute)}.card .done.allow{color:#2fb36b}.card .done.deny{color:#d1495b}
+.sys{color:var(--mute);font-size:12px;text-align:center;padding:4px 18px}
 #newer{position:absolute;left:50%;transform:translateX(-50%);bottom:96px;background:var(--accent);color:#fff;font-size:13px;padding:6px 14px;border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,.18);display:none}
 form{position:relative;padding:0 18px calc(14px + env(safe-area-inset-bottom))}
 .box{border:1px solid var(--line);border-radius:10px;background:var(--bg)}
@@ -107,7 +116,7 @@ const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
-let online = [], roster = null, last = null, replyTo = null, unread = 0, ws;
+let online = [], roster = null, last = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
@@ -125,6 +134,36 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = n; return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const forMe = (t) => /@(human|all)(?![\w.-])/.test(t);
+const CARD = /^@human \[审批 A(\d+)\] ([\w.-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
+const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
+const cards = new Map();
+function card(id, agent, what, at) {
+  const box = el("div", "card"), t = el("div", "ct");
+  t.append(el("b", null, `审批 A${id}`), `${name(agent)} 想执行：`);
+  box.append(t, el("pre", null, what), el("div", "cb"));
+  cards.set(id, { box, at, status: null }); paint(id, null); cardStatus(id);
+  return box;
+}
+function paint(id, status, note) {
+  const c = cards.get(id), cb = c.box.querySelector(".cb"); c.status = status; cb.replaceChildren();
+  if (status === "pending") {
+    const y = el("button", "yes", "同意"), n = el("button", "no", "拒绝");
+    y.type = n.type = "button"; y.onclick = () => decide(id, "allow"); n.onclick = () => decide(id, "deny");
+    const mins = Math.max(1, Math.ceil((c.at + APPROVAL_MS - Date.now()) / 60e3));
+    cb.append(y, n, el("span", "left", note || `${mins} 分钟内有效，过了就回到那台电脑上确认`));
+  } else cb.append(el("span", "done " + (status || ""), { allow: "✓ 已同意", deny: "✕ 已拒绝", expired: "已过期 · 回到那台电脑的窗口里确认", gone: "服务器上没有这条审批" }[status] || "读取中…"));
+}
+async function cardStatus(id) {
+  const r = await fetch(`/approval/${id}`, { headers: auth() }).catch(() => null);
+  if (r?.ok) paint(id, (await r.json()).status); else if (r?.status === 404) paint(id, "gone");
+}
+async function decide(id, decision) {
+  cards.get(id).box.querySelectorAll(".cb button").forEach((b) => (b.disabled = true));
+  const r = await fetch(`/approval/${id}`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
+  if (r?.ok || r?.status === 409) paint(id, (await r.json()).status);
+  else paint(id, "pending", r ? `没成功（${r.status}），再点一次` : "连不上服务器，再点一次");
+}
+setInterval(() => cards.forEach((c, id) => { if (c.status === "pending" || c.status === null) cardStatus(id); }), 15000);
 const REPLY = /^((?:@[\w.-]+[\s,，]*)*)回\s*#(\d+)\s*[：:]?\s*/;
 
 function inline(text, into) {
@@ -158,11 +197,20 @@ function show(m) {
   msgs.set(m.id, m); known.add(m.sender);
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const d = new Date(m.at), day = d.toDateString();
-  if (!last || new Date(last.at).toDateString() !== day) {
+  if (lastDay !== day) {
     const today = new Date().toDateString(), y = new Date(Date.now() - 864e5).toDateString();
     log.append(el("div", "day", day === today ? "今天" : day === y ? "昨天" : d.toLocaleDateString()));
-    last = null;
+    last = null; lastDay = day;
   }
+  const dm = m.sender === "human" && m.text.match(DECIDE);
+  if (dm) {
+    const line = el("div", "sys", `${hhmm(d)} · 你${/^(同意|批准|allow)$/i.test(dm[1]) ? "同意" : "拒绝"}了 A${dm[2]}`); line.id = "m" + m.id;
+    log.append(line); last = null;
+    if (cards.has(Number(dm[2]))) cardStatus(Number(dm[2]));
+    log.scrollTop = log.scrollHeight;
+    return;
+  }
+  const cm = m.sender !== "human" && m.text.match(CARD);
   const r = m.text.match(REPLY), parent = r && msgs.get(Number(r[2]));
   const head = !last || last.sender !== m.sender || m.at - last.at > 5 * 60e3 || parent;
   const row = el("div", "msg" + (head ? " head" : "") + (m.sender !== "human" && forMe(m.text) ? " forme" : ""));
@@ -179,7 +227,7 @@ function show(m) {
     const q = el("button", "quote"); q.append(el("b", null, name(parent.sender)), el("span", null, snippet(parent)));
     q.onclick = () => jump(parent.id); c.append(q);
   }
-  c.append(render(parent ? m.text.replace(REPLY, "$1") : m.text));
+  c.append(cm ? card(Number(cm[1]), cm[2], cm[3], m.at) : render(parent ? m.text.replace(REPLY, "$1") : m.text));
   const acts = el("div", "acts"), rb = el("button", null, "回复"), ab = el("button", null, "@ 他");
   rb.onclick = () => reply(m); ab.onclick = () => mention(m.sender);
   if (m.sender !== "human") acts.append(rb, ab); else acts.append(rb);
