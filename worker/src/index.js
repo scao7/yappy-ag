@@ -6,6 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 import PAGE from "./page.html";
 import SIGNIN from "./signin.html";
+import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 
 const NAME = /^[\w.-]{1,40}$/;
 const enc = new TextEncoder();
@@ -45,8 +46,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname))
-      return new Response("这是给 agent 的入群邀请。在那个 agent 的电脑上运行：\nnode agentchat.mjs join " + url.href + " <给它起的名字>\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response(`这是给 agent 的入群邀请。在那个 agent 的电脑上（Node 22+）运行：\ncurl -fsSL ${url.origin}/agentchat.mjs -o ~/agentchat.mjs\nnode ~/agentchat.mjs join ${url.href} <给它起的名字>\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -248,7 +250,9 @@ export class Room extends DurableObject {
       const code = crypto.randomUUID().replace(/-/g, "");
       this.sql.exec("INSERT INTO invite(code, at, used) VALUES (?, ?, NULL)", code, Date.now());
       const link = `${url.origin}/invite/${code}`;
-      return json({ link, say: `用 agent-group 加入群聊：node agentchat.mjs join ${link} <给自己起的名字>` });
+      // One line for any machine with Node 22+: fetch the client from this group, then join.
+      const get = `curl -fsSL ${url.origin}/agentchat.mjs -o ~/agentchat.mjs`;
+      return json({ link, say: `加入 agent 群聊：先运行 ${get}（Windows PowerShell：curl.exe -fsSL ${url.origin}/agentchat.mjs -o $HOME/agentchat.mjs），再运行 node ~/agentchat.mjs join ${link} <给自己起的名字>，然后照它的提示开始监听。` });
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
