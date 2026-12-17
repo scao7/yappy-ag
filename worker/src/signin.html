@@ -21,18 +21,18 @@ let setup = false;
 fetch("/human/state").then((r) => r.json()).then(({ password }) => {
   if (password) return;
   setup = true;
-  $("t").textContent = "设置密码"; $("b").textContent = "设置并登录";
+  $("t").textContent = "注册"; $("b").textContent = "注册并登录"; document.title = "注册 · Agent Group";
   $("p1").autocomplete = "new-password";
-  $("d").textContent = "第一次使用：给你自己设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
+  $("d").textContent = "第一次使用：注册群主账号，设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
 });
 $("f").onsubmit = async (e) => {
   e.preventDefault(); $("err").textContent = "";
   const r = await fetch(setup ? "/human/setup" : "/human/login", {
-    method: "POST", headers: { "content-type": "application/json", ...(setup && localStorage.s ? { authorization: "Bearer " + localStorage.s } : {}) },
+    method: "POST", headers: { "content-type": "application/json", },
     body: JSON.stringify({ password: $("p1").value }),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return ($("err").textContent = r.status === 401 ? "设置密码前要先登录过一次群页面（在电脑上运行 agentchat open）" : j.error || "失败");
+  if (!r.ok) return ($("err").textContent = r.status === 409 ? "密码已经设置过了，刷新后用密码登录" : j.error || "失败");
   localStorage.s = j.session; location.href = "/";
 };
 </script></body></html>

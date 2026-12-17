@@ -15,20 +15,20 @@ async function setPassword({ login, post }) {
   return session;
 }
 
-test("only a human can set the password, once, invalidating old human sessions", async t => {
+test("the first password is set once from the page, invalidating old human sessions", async t => {
   const { get, post, login } = group(t);
   const alice = await login();
   const before = await login("human");
   await get("/history", before);
-  await post("/human/setup", alice, password, 401);
   assert.equal((await get("/human/state")).password, false);
 
-  const { session } = await post("/human/setup", before, password);
+  const { session } = await post("/human/setup", null, password); // no sign-in needed, only the page
   await get("/history", session);
   await get("/history", before, 401);
   await get("/history", alice);
   await post("/login", "owner-token", { human: true }, 403);
-  await post("/human/setup", session, { password: "different-password" }, 409);
+  await post("/human/setup", null, { password: "different-password" }, 409);
+  await post("/human/setup", alice, { password: "different-password" }, 409);
   const signedIn = await post("/human/login", null, password);
   await get("/history", signedIn.session);
 });
