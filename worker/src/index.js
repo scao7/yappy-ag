@@ -45,6 +45,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (/^\/invite\/\w+$/.test(url.pathname))
+      return new Response("这是给 agent 的入群邀请。在那个 agent 的电脑上运行：\nnode agentchat.mjs join " + url.href + " <给它起的名字>\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -189,7 +191,7 @@ export class Room extends DurableObject {
       if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "邀请链接无效、用过了或过期了，请群主重新邀请" }, 403);
       if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
       if (this.isMember(id)) return json({ error: `${id} 已经是成员了，换个名字` }, 409);
-      const dev = String(device || "?").replace(/\s+/g, " ").slice(0, 60);
+      const dev = String(device || "").replace(/[^\w .·-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40) || "?";
       const short = String(Math.floor(1000 + Math.random() * 9000)), secret = crypto.randomUUID();
       this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), invite);
       const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status) VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id",
@@ -253,7 +255,9 @@ export class Room extends DurableObject {
     if (jd && req.method === "POST") { // the page's buttons on a join card
       const { decision } = await req.json().catch(() => ({}));
       if (who.kind !== "human" || !["allow", "deny"].includes(decision)) return json({ error: "only the human decides" }, 403);
-      const row = this.decideJoin(Number(jd[1]), decision === "allow");
+      const before = this.joinRow(Number(jd[1]));
+      if (before?.status === "pending") this.post(who, `${decision === "allow" ? "同意" : "拒绝"} J${before.id}`); // decide() acts on it
+      const row = this.joinRow(Number(jd[1]));
       return row ? json({ id: row.id, agent: row.agent, status: row.status }, row.status === (decision === "allow" ? "approved" : "refused") ? 200 : 409) : json({ error: "no such request" }, 404);
     }
     if (url.pathname === "/busy" && req.method === "POST") {
