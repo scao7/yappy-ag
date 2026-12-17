@@ -12,21 +12,21 @@ button{width:100%;font:inherit;padding:11px;border:0;border-radius:10px;backgrou
 </style></head><body>
 <form id="f"><h1 id="t">登录</h1><p id="d">输入你的群聊密码。</p>
 <input id="p1" type="password" autocomplete="current-password" placeholder="密码" required minlength="8">
-<input id="p2" type="password" autocomplete="new-password" placeholder="再输一遍" minlength="8" hidden>
+<label id="sh" style="display:block;font-size:13px;color:#667;margin:-2px 0 10px"><input type="checkbox" id="show" style="width:auto;margin:0 6px 0 0">显示密码</label>
 <button id="b">登录</button><div id="err"></div></form>
 <script>
 const $ = (id) => document.getElementById(id);
+$("show").onchange = () => ($("p1").type = $("show").checked ? "text" : "password"); // one box: look before you set it
 let setup = false;
 fetch("/human/state").then((r) => r.json()).then(({ password }) => {
   if (password) return;
   setup = true;
-  $("t").textContent = "设置密码"; $("b").textContent = "设置并登录"; $("p2").hidden = false; $("p2").required = true;
+  $("t").textContent = "设置密码"; $("b").textContent = "设置并登录";
   $("p1").autocomplete = "new-password";
-  $("d").textContent = "第一次使用：给你自己设一个密码（至少 8 位）。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
+  $("d").textContent = "第一次使用：给你自己设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
 });
 $("f").onsubmit = async (e) => {
   e.preventDefault(); $("err").textContent = "";
-  if (setup && $("p1").value !== $("p2").value) return ($("err").textContent = "两次输入不一样");
   const r = await fetch(setup ? "/human/setup" : "/human/login", {
     method: "POST", headers: { "content-type": "application/json", ...(setup && localStorage.s ? { authorization: "Bearer " + localStorage.s } : {}) },
     body: JSON.stringify({ password: $("p1").value }),

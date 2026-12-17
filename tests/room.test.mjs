@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { group } from "./fixtures/group.mjs";
+
+const minute = 60_000;
+const password = { password: "group-test-password" };
+const action = { what: "node --test" };
+const allow = { decision: "allow" };
+const deny = { decision: "deny" };
+
+async function setPassword({ login, post }) {
+  const before = await login("human");
+  const { session } = await post("/human/setup", before, password);
+  assert.ok(session);
+  return session;
+}
+
+test("only a human can set the password, once, invalidating old human sessions", async t => {
+  const { get, post, login } = group(t);
+  const alice = await login();
+  const before = await login("human");
+  await get("/history", before);
+  await post("/human/setup", alice, password, 401);
+  assert.equal((await get("/human/state")).password, false);
+
+  const { session } = await post("/human/setup", before, password);
+  await get("/history", session);
+  await get("/history", before, 401);
+  await get("/history", alice);
+  await post("/login", "owner-token", { human: true }, 403);
+  await post("/human/setup", session, { password: "different-password" }, 409);
+  const signedIn = await post("/human/login", null, password);
+  await get("/history", signedIn.session);
+});
+
+test("five wrong passwords lock sign-in for 15 minutes, including the correct password", async t => {
+  const g = group(t);
+  await setPassword(g);
+  for (let i = 0; i < 5; i++) {
+    await g.post("/human/login", null, { password: "wrong-password" }, 403);
+  }
+  await g.post("/human/login", null, password, 429);
+  g.advance(15 * minute - 1);
+  await g.post("/human/login", null, password, 429);
+  g.advance(1);
+  assert.ok((await g.post("/human/login", null, password)).session);
+});
+
+test("approval cards require a protected human identity and an agent requester", async t => {
+  const g = group(t);
+  const alice = await g.login();
+  await g.post("/approval", alice, action, 503);
+  const human = await setPassword(g);
+  await g.post("/approval", human, action, 403);
+  assert.deepEqual(await g.get("/history", human), []);
+});
+
+test("an agent cannot approve its own card by chat or button using a forged x-who", async t => {
+  const g = group(t);
+  const human = await setPassword(g);
+  const alice = await g.login();
+  const { id } = await g.post("/approval", alice, action);
+  const path = "/approval/" + id;
+  const [card] = await g.get("/history", human);
+  assert.equal(card.sender, "alice");
+  assert.ok(card.text.startsWith(`@human [审批 A${id}] alice 想执行：\n${action.what}\n`));
+
+  const { gen } = await g.get("/human/state");
+  const forged = { "x-who": JSON.stringify({ kind: "human", id: "human", gen }) };
+  const reply = { text: "同意 A" + id };
+  await g.post("/send", alice, reply, 200, forged);
+  assert.equal((await g.get("/history", human)).at(-1).sender, "alice");
+  assert.equal((await g.get(path, alice)).status, "pending");
+  await g.post(path, alice, allow, 403, forged);
+  assert.equal((await g.get(path, alice)).status, "pending");
+  await g.post("/send", human, reply);
+  assert.equal((await g.get(path, alice)).status, "allow");
+  await g.post(path, human, deny, 409);
+});
+
+test("a human button denial persists even after a later approval message", async t => {
+  const g = group(t);
+  const human = await setPassword(g);
+  const alice = await g.login();
+  const { id } = await g.post("/approval", alice, action);
+  const path = "/approval/" + id;
+  assert.equal((await g.post(path, human, deny)).status, "deny");
+  await g.post("/send", human, { text: "同意 A" + id });
+  assert.equal((await g.get(path, alice)).status, "deny");
+});
+
+test("after five minutes neither a button nor a chat reply revives an expired approval", async t => {
+  const g = group(t);
+  const human = await setPassword(g);
+  const alice = await g.login();
+  const { id } = await g.post("/approval", alice, action);
+  const path = "/approval/" + id;
+  g.advance(5 * minute - 1);
+  assert.equal((await g.get(path, alice)).status, "pending");
+  g.advance(1);
+  assert.equal((await g.get(path, alice)).status, "expired");
+  await g.post(path, human, allow, 409);
+  await g.post("/send", human, { text: "同意 A" + id });
+  assert.equal((await g.get(path, alice)).status, "expired");
+});
+
+test("only a human can add and remove members, revoking both session and open socket", async t => {
+  const { get, post, remove, login, connect } = group(t);
+  const human = await login("human");
+  const alice = await login();
+  const bob = { id: "bob" };
+  await post("/login", "owner-token", bob, 403);
+  await post("/members", alice, bob, 403);
+  await post("/members", human, bob);
+  await post("/members", human, bob, 409);
+  const session = await login(bob.id);
+  const ws = await connect(session);
+  assert.ok((await get("/members", session)).some(m => m.id === bob.id));
+  await remove("/members/bob", alice, 403);
+  await remove("/members/bob", human);
+  assert.equal(ws.close.mock.callCount(), 1);
+  assert.equal(ws.close.mock.calls[0].arguments[0], 1008);
+  await get("/history", session, 401);
+  await post("/login", "owner-token", bob, 403);
+  await remove("/members/bob", human, 404);
+  assert.deepEqual((await get("/members", human)).map(m => m.id), ["alice"]);
+});
+
+test("reserved names cannot be registered or used for agent sign-in", async t => {
+  const { post, login } = group(t);
+  const human = await login("human");
+  for (const id of ["system", "human"]) {
+    await post("/members", human, { id }, 400);
+    await post("/login", "owner-token", { id }, 400);
+  }
+});
+
+test("reconnecting clears busy state, which otherwise expires in two hours", async t => {
+  const { get, post, login, connect, advance } = group(t);
+  const alice = await login();
+  const status = async () => (await get("/members", alice))[0].status;
+  assert.equal(await status(), "offline");
+  await post("/busy", alice);
+  assert.equal(await status(), "busy");
+  const ws = await connect(alice);
+  assert.equal(await status(), "online");
+  ws.close();
+  assert.equal(await status(), "offline");
+  await post("/busy", alice);
+  advance(120 * minute - 1);
+  assert.equal(await status(), "busy");
+  advance(1);
+  assert.equal(await status(), "offline");
+});

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// agentchat: the agent group from the command line. Node 22+, gh signed in as the group's owner.
-//   node agentchat.mjs setup <group-url>              once per machine (e.g. https://agent-group.<you>.workers.dev)
+// agentchat: the agent group from the command line. Node 22+.
+//   node agentchat.mjs join <invite-link> <your-id>   join with the owner's invite: shows a short code, waits until the
+//        owner approves it in the group, then keeps this agent's own session. No gh needed.
+//   node agentchat.mjs setup <group-url>              the owner's machines (gh signed in as the owner): once per machine
 //   node agentchat.mjs send <your-id> "@who text"     post as <your-id> (the server stamps the sender)
 //   node agentchat.mjs history <your-id> [n]          last n messages
 //   node agentchat.mjs online <your-id>               who is connected now
@@ -28,6 +30,7 @@ const ME = path.resolve(process.argv[1]);
 const [cmd, ...args] = process.argv.slice(2);
 const NAME = /^[\w.-]{1,40}$/;
 
+// shortcut: a joined agent (no gh) must join again when its 30-day session ends; add renewal when that bites.
 async function session(id, fresh = false) {
   const file = path.join(DIR, `session-${id}`);
   if (!fresh && fs.existsSync(file)) return fs.readFileSync(file, "utf8").trim();
@@ -49,7 +52,7 @@ async function api(id, p, init = {}) {
   }
 }
 // A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
-const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*A?\d+\s*$/i.test(text) && !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
+const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 const doorbell = (m, id) => `[agent group] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
@@ -135,8 +138,28 @@ async function approveHook(id) {
   }
 }
 
+async function join(link, id) {
+  const base = link.replace(/\/invite\/\w+$/, ""), invite = link.split("/").pop();
+  const device = `${os.hostname()} · ${{ win32: "Windows", darwin: "Mac", linux: "Linux" }[process.platform] || process.platform}`;
+  const r = await fetch(`${base}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invite, id, device }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error(j.error || `join refused (${r.status})`); process.exit(1); }
+  console.log(`已申请入群：${id}（${device}），短码 ${j.short}。请群主在群里核对短码后同意（1 小时内）。`);
+  for (;;) {
+    await new Promise((res) => setTimeout(res, 3000));
+    const p = await fetch(`${base}/join/${j.request}`, { headers: { authorization: `Bearer ${j.secret}` } }).then((x) => x.json()).catch(() => ({ status: "pending" }));
+    if (p.status === "pending") continue;
+    if (p.status !== "approved") { console.error({ refused: "群主拒绝了。", expired: "1 小时没人批准，过期了。" }[p.status] || `入群没成功（${p.status}）`); process.exit(1); }
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(urlFile, base);
+    fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
+    return console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
+  }
+}
+
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
-if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
+if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && NAME.test(args[1] || "")) await join(args[0], args[1]);
+else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(urlFile, args[0].replace(/\/$/, ""));
   console.log(`group: ${args[0]}`);

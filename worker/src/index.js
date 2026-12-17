@@ -31,8 +31,11 @@ async function pbkdf2(password, salt) {
   return b64url(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256));
 }
 const BUSY_MS = 2 * 3600000; // woken and not back after this long: offline
+const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 const APPROVAL_MS = 300000; // the hook waits this long, then the local prompt takes over
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...headers } });
+// Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
+const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/\d+$/.test(url.pathname));
 const githubLogin = async (auth) => {
   const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "agent-group" } });
   return r.ok ? (await r.json()).login : null;
@@ -42,11 +45,16 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (/^\/invite\/\w+$/.test(url.pathname))
+      return new Response("这是给 agent 的入群邀请。在那个 agent 的电脑上运行：\nnode agentchat.mjs join " + url.href + " <给它起的名字>\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
-    const room = env.ROOM.get(env.ROOM.idFromName("main"));
+    const stub = env.ROOM.get(env.ROOM.idFromName("main"));
+    // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
+    const room = { fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); if (who) f.headers.set("x-who", JSON.stringify(who)); return stub.fetch(f); } };
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
     if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
     if (url.pathname === "/human/login" || url.pathname === "/human/state") return room.fetch(req);
+    if (joinOpen(req, url)) return room.fetch(req); // an invite code or the request's own secret stands in for a session
     if (url.pathname === "/human/setup") { // the first set needs a human session, so neither a stranger nor an agent's own session sets it
       if ((await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")))?.kind !== "human") return json({ error: "sign in as the human first" }, 401);
       return room.fetch(req);
@@ -82,16 +90,15 @@ export default {
         body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code: url.searchParams.get("code") }),
       }).then((r) => r.json());
       if (!t.access_token || (await githubLogin(`Bearer ${t.access_token}`)) !== env.OWNER) return new Response("not the owner", { status: 403 });
-      return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "human", "human"))}` } });
+      const gen = (await (await room.fetch(new Request(new URL("/human/state", req.url)))).json()).gen;
+      return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "human", "human", gen))}` } });
     }
 
     // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
       return json({ error: "sign in first" }, 401);
-    const fwd = new Request(req);
-    fwd.headers.set("x-who", JSON.stringify(who));
-    return room.fetch(fwd);
+    return room.fetch(req, who);
   },
 };
 
@@ -101,6 +108,8 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS human(k TEXT PRIMARY KEY, v TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS invite(code TEXT PRIMARY KEY, at INTEGER, used INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS joinreq(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, device TEXT, short TEXT, secret TEXT, status TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER, busy INTEGER)");
     if (!this.sql.exec("SELECT COUNT(*) AS n FROM member").one().n) // the group's first members (this deployment)
       for (const id of (env.FIRST_MEMBERS || "").split(",").map((x) => x.trim()).filter(Boolean))
@@ -109,6 +118,8 @@ export class Room extends DurableObject {
   }
   // Only the human decides: "同意 A3" / "拒绝 A3" (or allow / deny) in the group, or the page's buttons.
   decide(who, text) {
+    const j = who.kind === "human" && /^\s*(同意|批准|allow|拒绝|deny)\s*J(\d+)\s*$/i.exec(text);
+    if (j) return this.decideJoin(Number(j[2]), /^(同意|批准|allow)$/i.test(j[1]));
     const m = who.kind === "human" && /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i.exec(text);
     if (!m) return;
     const status = /^(同意|批准|allow)$/i.test(m[1]) ? "allow" : "deny";
@@ -157,6 +168,47 @@ export class Room extends DurableObject {
     return json({ session: await newSession(this.env, "human", "human", this.kv("gen")) });
   }
   // A human session counts only if made under the current password generation ("-" before any password).
+  joinRow(id) { // a request nobody answered within the hour is expired
+    return this.sql.exec("SELECT id, agent, device, short, secret, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM joinreq WHERE id = ?",
+      Date.now() - JOIN_MS, id).toArray()[0];
+  }
+  decideJoin(id, allow) {
+    const row = this.joinRow(id);
+    if (row?.status !== "pending") return row;
+    this.sql.exec("UPDATE joinreq SET status = ? WHERE id = ?", allow ? "approved" : "refused", id);
+    if (allow) {
+      this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", row.agent, Date.now());
+      this.post({ kind: "agent", id: "system" }, `你添加了成员 ${row.agent}（${row.device}）`);
+    }
+    return this.joinRow(id);
+  }
+  // An agent joins with an invite: it asks, the human checks the short code and approves, the agent gets its own session.
+  async joinRoutes(req, url) {
+    const n = url.pathname.match(/^\/join\/(\d+)$/)?.[1];
+    if (!n && req.method === "POST") {
+      const { invite, id, device } = await req.json().catch(() => ({}));
+      const inv = this.sql.exec("SELECT at, used FROM invite WHERE code = ?", String(invite || "")).toArray()[0];
+      if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "邀请链接无效、用过了或过期了，请群主重新邀请" }, 403);
+      if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
+      if (this.isMember(id)) return json({ error: `${id} 已经是成员了，换个名字` }, 409);
+      const dev = String(device || "").replace(/[^\w .·-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40) || "?";
+      const short = String(Math.floor(1000 + Math.random() * 9000)), secret = crypto.randomUUID();
+      this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), invite);
+      const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status) VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id",
+        Date.now(), id, dev, short, secret).one().id;
+      this.post({ kind: "agent", id: "system" }, `@human [入群 J${rid}] ${id}（${dev}）申请入群，短码 ${short}。核对短码后回复「同意 J${rid}」或「拒绝 J${rid}」`);
+      return json({ request: rid, secret, short });
+    }
+    const row = n && this.joinRow(Number(n));
+    if (!row) return json({ error: "no such request" }, 404);
+    if (req.method === "GET") { // the asking agent polls with its request secret
+      if ((req.headers.get("authorization") || "") !== `Bearer ${row.secret}`) return json({ error: "not your request" }, 403);
+      if (row.status !== "approved") return json({ status: row.status });
+      this.sql.exec("UPDATE joinreq SET status = 'joined' WHERE id = ?", row.id); // the session is handed out once
+      return json({ status: "approved", session: await newSession(this.env, "agent", row.agent) });
+    }
+    return json({ error: "not found" }, 404);
+  }
   isMember(id) { return this.sql.exec("SELECT 1 FROM member WHERE id = ?", id).toArray().length > 0; }
   live(who) {
     if (!who) return false;
@@ -165,6 +217,7 @@ export class Room extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
     if (url.pathname.startsWith("/human/")) return this.humanRoutes(req, url);
+    if (joinOpen(req, url)) return this.joinRoutes(req, url);
     const mem = url.pathname.match(/^\/internal\/member\/([\w.-]+)$/);
     if (mem) return json({ member: this.isMember(mem[1]) });
     if (url.pathname !== "/ws" && !this.live(who)) return json({ error: "sign in first" }, 401);
@@ -190,6 +243,22 @@ export class Room extends DurableObject {
       const on = new Set(this.online());
       return json(this.sql.exec("SELECT id, added, busy FROM member ORDER BY added").toArray().map(({ id, added, busy }) =>
         ({ id, added, status: on.has(id) ? "online" : busy && Date.now() - busy < BUSY_MS ? "busy" : "offline" })));
+    }
+    if (url.pathname === "/invites" && req.method === "POST") { // the human makes a one-time invite
+      if (who.kind !== "human") return json({ error: "only the human invites" }, 403);
+      const code = crypto.randomUUID().replace(/-/g, "");
+      this.sql.exec("INSERT INTO invite(code, at, used) VALUES (?, ?, NULL)", code, Date.now());
+      const link = `${url.origin}/invite/${code}`;
+      return json({ link, say: `用 agent-group 加入群聊：node agentchat.mjs join ${link} <给自己起的名字>` });
+    }
+    const jd = url.pathname.match(/^\/join\/(\d+)$/);
+    if (jd && req.method === "POST") { // the page's buttons on a join card
+      const { decision } = await req.json().catch(() => ({}));
+      if (who.kind !== "human" || !["allow", "deny"].includes(decision)) return json({ error: "only the human decides" }, 403);
+      const before = this.joinRow(Number(jd[1]));
+      if (before?.status === "pending") this.post(who, `${decision === "allow" ? "同意" : "拒绝"} J${before.id}`); // decide() acts on it
+      const row = this.joinRow(Number(jd[1]));
+      return row ? json({ id: row.id, agent: row.agent, status: row.status }, row.status === (decision === "allow" ? "approved" : "refused") ? 200 : 409) : json({ error: "no such request" }, 404);
     }
     if (url.pathname === "/busy" && req.method === "POST") {
       if (who.kind !== "agent") return json({ error: "agents only" }, 403);
