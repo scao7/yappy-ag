@@ -207,8 +207,7 @@ function card(id, agent, what, at) {
   const box = el("div", "card"), t = el("div", "ct"), st = el("div", "st"), kb = el("div", "kb");
   t.append(el("b", null, `审批 A${id}`), `${name(agent)} 想执行`);
   box.append(t, el("pre", null, what), st);
-  cards.set(id, { box, st, kb, at, status: null }); paint(id, null);
-  if (owner()) cardStatus(id); else paint(id, Date.now() - at > APPROVAL_MS ? "expired" : "pending"); // only the owner can read /approval
+  cards.set(id, { box, st, kb, at, status: null }); paint(id, null); cardStatus(id); // anyone can read it; only the owner decides
   return [box, kb];
 }
 // A card's buttons arrive after its status: stay at the bottom if we were there.
@@ -237,7 +236,7 @@ async function decide(id, decision) {
   if (r?.ok || r?.status === 409) paint(id, (await r.json()).status);
   else paint(id, "pending", r ? `没成功（${r.status}），再点一次` : "连不上服务器，再点一次");
 }
-setInterval(() => owner() && cards.forEach((c, id) => { if (c.status === "pending" || c.status === null) cardStatus(id); }), 15000);
+setInterval(() => cards.forEach((c, id) => { if (c.status === "pending" || c.status === null) cardStatus(id); }), 15000);
 // A question with choices: an agent's lines "- [ ] A ..." become boxes to tick and one 提交 that replies 「选 A、C」.
 const CHOICE = /^\s*[-*]\s*\[ \]\s+(.+)$/gm, polls = new Map();
 const SHORT = /^([A-Za-z0-9]{1,3})(?=[\s.、:：)）])/; // an option's code; else its text, without @ so a reply rings no one else
@@ -330,7 +329,7 @@ function show(m) {
     const by = owner() ? "你" : "群主", text = dm ? `${by}${yes ? "同意" : "拒绝"}了 ${kind}${n}` : owner() ? m.text : m.text.replace(/^你(添加|移除)了/, "群主$1了");
     const line = el("div", "sys", `${hhmm(d)} · ${text}`); line.id = "m" + m.id;
     log.append(line); last = null;
-    if (dm && kind === "A" && cards.has(n)) owner() ? cardStatus(n) : paint(n, yes ? "allow" : "deny");
+    if (dm && kind === "A" && cards.has(n)) cardStatus(n);
     if (dm && kind === "J") joinPaint(n, yes ? "approved" : "refused");
     if (!dm) { const added = m.text.match(/^你添加了成员 ([\w.-]+)/); if (added) joins.forEach((j, id) => { if (j.agent === added[1] && j.status === "pending") joinPaint(id, "approved"); }); refreshMembers(); }
     log.scrollTop = log.scrollHeight;
