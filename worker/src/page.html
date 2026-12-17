@@ -435,7 +435,7 @@ function head() {
 async function signIn(why) {
   const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
   const gh = !pw && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
-  status("", why + " · " + (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">设置密码并登录</a>'));
+  status("", why + " · " + (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">注册</a>'));
 }
 async function start() {
   if (!s) return signIn("没有登录");

@@ -21,9 +21,9 @@ let setup = false;
 fetch("/human/state").then((r) => r.json()).then(({ password }) => {
   if (password) return;
   setup = true;
-  $("t").textContent = "设置密码"; $("b").textContent = "设置并登录";
+  $("t").textContent = "注册"; $("b").textContent = "注册并登录"; document.title = "注册 · Agent Group";
   $("p1").autocomplete = "new-password";
-  $("d").textContent = "第一次使用：给你自己设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
+  $("d").textContent = "第一次使用：注册群主账号，设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
 });
 $("f").onsubmit = async (e) => {
   e.preventDefault(); $("err").textContent = "";
