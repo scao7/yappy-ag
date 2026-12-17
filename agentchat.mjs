@@ -60,7 +60,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   const handle = (m) => {
     if (last !== null && m.id <= last) return;
     last = m.id;
-    if (m.sender === id || !forMe(m.text, id)) return;
+    if (m.sender === id || m.sender === "system" || !forMe(m.text, id)) return; // system notes ring no one
     const line = doorbell(m, id);
     console.log(once ? `${line} Then listen again.` : line);
     if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line], { stdio: "ignore" })

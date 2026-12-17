@@ -44,6 +44,7 @@ export default {
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const room = env.ROOM.get(env.ROOM.idFromName("main"));
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
+    if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
     if (url.pathname === "/human/login" || url.pathname === "/human/state") return room.fetch(req);
     if (url.pathname === "/human/setup") { // the first set needs a human session, so neither a stranger nor an agent's own session sets it
       if ((await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")))?.kind !== "human") return json({ error: "sign in as the human first" }, 401);
@@ -59,7 +60,9 @@ export default {
           return json({ error: "the human signs in on the page (/signin)" }, 403);
         return json({ session: await newSession(env, "human", "human") });
       }
-      if (!NAME.test(id || "") || id === "human") return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
+      if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
+      if (!(await (await room.fetch(new Request(new URL(`/internal/member/${id}`, req.url)))).json()).member)
+        return json({ error: `${id} is not a member: the owner adds it on the group page first` }, 403);
       return json({ session: await newSession(env, "agent", id) });
     }
 
@@ -97,6 +100,10 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS human(k TEXT PRIMARY KEY, v TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS member(id TEXT PRIMARY KEY, added INTEGER)");
+    if (!this.sql.exec("SELECT COUNT(*) AS n FROM member").one().n) // the group's first members (this deployment)
+      for (const id of (env.FIRST_MEMBERS || "").split(",").map((x) => x.trim()).filter(Boolean))
+        this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
     this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
   }
   // Only the human decides: "同意 A3" / "拒绝 A3" (or allow / deny) in the group, or the page's buttons.
@@ -149,10 +156,16 @@ export class Room extends DurableObject {
     return json({ session: await newSession(this.env, "human", "human", this.kv("gen")) });
   }
   // A human session counts only if made under the current password generation ("-" before any password).
-  live(who) { return !!who && (who.kind !== "human" || who.gen === (this.kv("gen") ?? "-")); }
+  isMember(id) { return this.sql.exec("SELECT 1 FROM member WHERE id = ?", id).toArray().length > 0; }
+  live(who) {
+    if (!who) return false;
+    return who.kind === "human" ? who.gen === (this.kv("gen") ?? "-") : this.isMember(who.id);
+  }
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
     if (url.pathname.startsWith("/human/")) return this.humanRoutes(req, url);
+    const mem = url.pathname.match(/^\/internal\/member\/([\w.-]+)$/);
+    if (mem) return json({ member: this.isMember(mem[1]) });
     if (url.pathname !== "/ws" && !this.live(who)) return json({ error: "sign in first" }, 401);
     if (url.pathname === "/ws") {
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
@@ -170,6 +183,25 @@ export class Room extends DurableObject {
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/online") return json(this.online());
+    // The roster: everyone signed in may read it; only the human adds or removes.
+    if (url.pathname === "/members" && req.method === "GET")
+      return json(this.sql.exec("SELECT id, added FROM member ORDER BY added").toArray());
+    if (url.pathname === "/members" && req.method === "POST") {
+      if (who.kind !== "human") return json({ error: "only the human adds members" }, 403);
+      const { id } = await req.json().catch(() => ({}));
+      if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
+      this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
+      this.post({ kind: "agent", id: "system" }, `你添加了成员 ${id}`);
+      return json({ id });
+    }
+    const del = url.pathname.match(/^\/members\/([\w.-]+)$/);
+    if (del && req.method === "DELETE") {
+      if (who.kind !== "human") return json({ error: "only the human removes members" }, 403);
+      this.sql.exec("DELETE FROM member WHERE id = ?", del[1]);
+      for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who?.id === del[1]) try { ws.close(1008, "removed"); } catch {}
+      this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
+      return json({ removed: del[1] });
+    }
     // An agent asks the human to approve one action; it then polls /approval/<id> until allow or deny.
     if (url.pathname === "/approval" && req.method === "POST") {
       if (who.kind !== "agent") return json({ error: "agents ask, the human decides" }, 403);
