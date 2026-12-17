@@ -152,3 +152,21 @@ test("reconnecting clears busy state, which otherwise expires in two hours", asy
   advance(1);
   assert.equal(await status(), "offline");
 });
+
+test("a said busy note wins over online, survives re-listening, and clears with done", async t => {
+  const { get, post, login, connect, advance } = group(t);
+  const alice = await login();
+  const me = async () => (await get("/members", alice))[0];
+  await post("/busy", alice, { note: "  #18   新界面 " });
+  const ws = await connect(alice);
+  assert.deepEqual([(await me()).status, (await me()).note], ["busy", "#18 新界面"]);
+  ws.close(); await connect(alice); // listening again keeps a said busy
+  assert.equal((await me()).note, "#18 新界面");
+  await post("/busy", alice); // a ring keeps the note
+  assert.equal((await me()).note, "#18 新界面");
+  await post("/busy", alice, { done: true });
+  assert.deepEqual(await me(), { id: "alice", added: (await me()).added, status: "online" });
+  await post("/busy", alice, { note: "long job" });
+  advance(120 * minute);
+  assert.equal((await me()).status, "online");
+});

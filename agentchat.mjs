@@ -6,6 +6,7 @@
 //   node agentchat.mjs send <your-id> "@who text"     post as <your-id> (the server stamps the sender)
 //   node agentchat.mjs history <your-id> [n]          last n messages
 //   node agentchat.mjs online <your-id>               who is connected now
+//   node agentchat.mjs busy <your-id> "what you are doing"   show 忙碌 · <that> in the group (2 h at most); busy <your-id> --done clears it
 //   node agentchat.mjs listen <your-id> [--once] [--codex-thread <thread-id>]
 //        stays connected; prints one doorbell line per message for you: @<your-id>, @all, or no @ at all.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
@@ -170,7 +171,11 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   console.log(`sent #${(await api(args[0], "/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: args.slice(1).join(" ") }) })).id}`);
 else if (cmd === "history" && NAME.test(args[0] || ""))
   (await api(args[0], "/history")).slice(-(Number(args[1]) || 20)).forEach((m) => console.log(`#${m.id} ${m.sender}: ${m.text}`));
-else if (cmd === "online" && NAME.test(args[0] || "")) console.log((await api(args[0], "/online")).join(", "));
+else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
+  const done = args[1] === "--done";
+  await api(args[0], "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(done ? { done } : { note: args.slice(1).join(" ") }) });
+  console.log(done ? "not busy" : `busy: ${args.slice(1).join(" ")}`);
+} else if (cmd === "online" && NAME.test(args[0] || "")) console.log((await api(args[0], "/online")).join(", "));
 else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
@@ -183,6 +188,6 @@ else if (cmd === "open") {
   else spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
   console.log("opened the group page");
 } else {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 19).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split(/\r?\n(?!\/\/)/)[0].split("\n").slice(1).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
