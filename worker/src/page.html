@@ -141,25 +141,31 @@ const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
 let online = [], roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
+// Who is looking: the group's owner (human) or a person they invited. Only the owner gets the owner's buttons.
+let me = s && s.split("~")[0] === "person" ? s.split("~")[1] : "human", kinds = {};
+const owner = () => me === "human";
 const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
 const RANK = { online: 0, busy: 1, offline: 2 };
 function setRoster(v) {
   roster = v.map((m) => (typeof m === "string" ? m : m.id));
   state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status]));
   notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note])); // what a busy agent said it is doing
+  kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind])); // people the owner invited
 }
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
 const HUES = ["#3b9a7a", "#8a63d2", "#d1495b", "#2d8fd5", "#b5822b"];
 const color = (n) => { const f = family(n); return f === "other" ? HUES[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length] : `var(--${f})`; };
-const name = (n) => (n === "human" ? "我" : n);
+const name = (n) => (n === me ? "我" : n === "human" ? "群主" : n);
 const where = (n) => {
-  if (n === "human") return "你自己";
+  if (n === me) return "你自己";
+  if (n === "human") return "群主";
+  if (kinds[n] === "person") return "人";
   const m = /win/i.test(n) ? "Windows" : /mac/i.test(n) ? "Mac" : "";
   const f = { claude: "Claude Code", codex: "Codex" }[family(n)] || "";
   return [m, f].filter(Boolean).join(" · ") || "agent";
 };
-const glyph = (n) => { if (n === "human") return "我"; const p = n.split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
+const glyph = (n) => { if (n === me) return "我"; if (n === "human") return "主"; const p = n.split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = n; return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -181,7 +187,8 @@ function joinPaint1(id, status, note) {
   if (j.status && j.status !== "pending" && status === "pending") return;
   j.status = status; j.kb.replaceChildren();
   j.st.className = "st " + ({ approved: "allow", joined: "allow", refused: "deny" }[status] || "");
-  if (status === "pending") {
+  if (status === "pending" && !owner()) j.st.textContent = "等群主核对短码";
+  else if (status === "pending") {
     const y = el("button", null, "✓ 同意"), n = el("button", null, "✕ 拒绝");
     y.type = n.type = "button"; y.onclick = () => joinDecide(id, "allow"); n.onclick = () => joinDecide(id, "deny");
     j.kb.append(y, n);
@@ -200,7 +207,7 @@ function card(id, agent, what, at) {
   const box = el("div", "card"), t = el("div", "ct"), st = el("div", "st"), kb = el("div", "kb");
   t.append(el("b", null, `审批 A${id}`), `${name(agent)} 想执行`);
   box.append(t, el("pre", null, what), st);
-  cards.set(id, { box, st, kb, at, status: null }); paint(id, null); cardStatus(id);
+  cards.set(id, { box, st, kb, at, status: null }); paint(id, null); cardStatus(id); // anyone can read it; only the owner decides
   return [box, kb];
 }
 // A card's buttons arrive after its status: stay at the bottom if we were there.
@@ -209,7 +216,8 @@ function paint(id, status, note) { stick(() => paint1(id, status, note)); }
 function paint1(id, status, note) {
   const c = cards.get(id); c.status = status; c.kb.replaceChildren();
   c.st.className = "st " + ({ allow: "allow", deny: "deny" }[status] || "");
-  if (status === "pending") {
+  if (status === "pending" && !owner()) c.st.textContent = "等群主决定";
+  else if (status === "pending") {
     const y = el("button", null, "✓ 同意"), n = el("button", null, "✕ 拒绝");
     y.type = n.type = "button"; y.onclick = () => decide(id, "allow"); n.onclick = () => decide(id, "deny");
     c.kb.append(y, n);
@@ -233,9 +241,10 @@ setInterval(() => cards.forEach((c, id) => { if (c.status === "pending" || c.sta
 const CHOICE = /^\s*[-*]\s*\[ \]\s+(.+)$/gm, polls = new Map();
 const SHORT = /^([A-Za-z0-9]{1,3})(?=[\s.、:：)）])/; // an option's code; else its text, without @ so a reply rings no one else
 const code = (t) => (t.match(SHORT) || [, t.slice(0, 30).replace(/@/g, "")])[1];
+const forViewer = (t) => !/@[\w.-]/.test(t) || new RegExp(`@(${me.replace(/\./g, "\\.")}|all)(?![\\w.-])`).test(t); // no @ at all, @me or @all
 function poll(m) {
   const opts = [...m.text.matchAll(CHOICE)].map((x) => x[1].trim());
-  if (opts.length < 2) return null;
+  if (opts.length < 2 || !forViewer(m.text)) return null;
   const box = el("div", "poll"), res = el("div", "res", "可以选多个"), kb = el("div", "kb"), go1 = el("button", null, "提交");
   const boxes = opts.map((t) => {
     const l = el("label", "opt"), i = el("input"), c = code(t), sp = el("span");
@@ -271,7 +280,7 @@ function inline(text, into) {
     if (m.index > i) into.append(text.slice(i, m.index));
     if (m[1]) into.append(el("code", null, m[1].slice(1, -1)));
     else if (m[2]) into.append(el("b", null, m[2].slice(2, -2)));
-    else if (m[3]) { const who = m[3].slice(1); into.append(el("span", "at" + (who === "human" || who === "all" ? " me" : ""), m[3])); }
+    else if (m[3]) { const who = m[3].slice(1); into.append(el("span", "at" + (who === me || who === "all" ? " me" : ""), m[3])); }
     else { const a = el("a", null, m[4]); a.href = m[4]; a.target = "_blank"; a.rel = "noopener"; into.append(a); }
     i = re.lastIndex;
   }
@@ -317,7 +326,8 @@ function show(m) {
   }
   if (dm || m.sender === "system") {
     const yes = dm && /^(同意|批准|allow)$/i.test(dm[1]), n = dm && Number(dm[3]), kind = dm && (dm[2].toUpperCase() || "A");
-    const line = el("div", "sys", `${hhmm(d)} · ` + (dm ? `你${yes ? "同意" : "拒绝"}了 ${kind}${n}` : m.text)); line.id = "m" + m.id;
+    const by = owner() ? "你" : "群主", text = dm ? `${by}${yes ? "同意" : "拒绝"}了 ${kind}${n}` : owner() ? m.text : m.text.replace(/^你(添加|移除)了/, "群主$1了");
+    const line = el("div", "sys", `${hhmm(d)} · ${text}`); line.id = "m" + m.id;
     log.append(line); last = null;
     if (dm && kind === "A" && cards.has(n)) cardStatus(n);
     if (dm && kind === "J") joinPaint(n, yes ? "approved" : "refused");
@@ -325,7 +335,7 @@ function show(m) {
     log.scrollTop = log.scrollHeight;
     return;
   }
-  const own = m.sender === "human", cm = !own && m.text.match(CARD);
+  const own = m.sender === me, cm0 = !own && m.text.match(CARD), cm = cm0 && cm0[2] === m.sender && cm0; // a card is only real from the agent it names
   const r = m.text.match(REPLY), parent = r && msgs.get(Number(r[2]));
   const head = !last || last.sender !== m.sender || m.at - last.at > 5 * 60e3;
   if (!head && lastRow) lastRow.classList.remove("tail");
@@ -358,7 +368,7 @@ function show(m) {
   last = m; lastRow = row;
   if (near || own) log.scrollTop = log.scrollHeight;
   else if (msgs.size > 1) { const nb = $("newer"); nb.dataset.n = (Number(nb.dataset.n) || 0) + 1; nb.style.display = "block"; }
-  if (document.hidden && m.sender !== "human") { unread++; document.title = `(${unread}) Yessir`; }
+  if (document.hidden && m.sender !== me) { unread++; document.title = `(${unread}) Yessir`; }
   members();
 }
 $("newer").onclick = () => { log.scrollTop = log.scrollHeight; };
@@ -366,7 +376,7 @@ log.onscroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight <
 document.onvisibilitychange = () => { if (!document.hidden) { unread = 0; document.title = "Yessir"; } };
 
 function people() {
-  const all = (roster ?? [...new Set([...known, ...online])]).filter((n) => n !== "human");
+  const all = [...new Set([...(owner() ? [] : ["human"]), ...(roster ?? [...known, ...online])])].filter((n) => n !== me);
   return all.sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.localeCompare(b));
 }
 function memRow(n, sub) {
@@ -379,10 +389,10 @@ function memRow(n, sub) {
 }
 function members() {
   const box = $("members"); box.replaceChildren();
-  ["human", ...people()].forEach((n) => {
-    const r = memRow(n, n === "human" ? "你自己 · human" : undefined);
-    if (n !== "human") r.onclick = () => { mention(n); document.body.classList.remove("side"); };
-    if (n !== "human" && roster) {
+  [me, ...people()].forEach((n) => {
+    const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
+    if (n !== me) r.onclick = () => { mention(n); document.body.classList.remove("side"); };
+    if (n !== me && n !== "human" && roster && owner()) {
       const x = el("button", "x", "×"); x.type = "button"; x.title = "移出群";
       x.onclick = async (e) => {
         e.stopPropagation();
@@ -394,10 +404,10 @@ function members() {
     }
     box.append(r);
   });
-  if (roster) {
-    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", "邀请 agent")); a.role = "button"; a.tabIndex = 0;
-    a.onclick = () => invite(); box.append(a);
-  }
+  if (roster && owner()) [["agent", "邀请 agent"], ["person", "邀请人"]].forEach(([kind, label]) => {
+    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", label)); a.role = "button"; a.tabIndex = 0;
+    a.onclick = () => invite(kind); box.append(a);
+  });
 }
 async function refreshMembers() {
   if (!s) return;
@@ -407,17 +417,19 @@ async function refreshMembers() {
   members();
 }
 const NAME = /^[\w.-]{1,40}$/;
-async function invite() {
+async function invite(kind) {
   const box = $("add");
-  if (box.style.display === "block") { box.style.display = "none"; return; }
-  const r = await fetch("/invites", { method: "POST", headers: auth() }).catch(() => null);
+  if (box.style.display === "block" && box.dataset.kind === kind) { box.style.display = "none"; return; }
+  box.dataset.kind = kind;
+  const r = await fetch("/invites", { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify(kind === "person" ? { kind } : {}) }).catch(() => null);
   if (r?.status === 404) return addForm(); // a server without invites: add by name
   box.replaceChildren(); box.style.display = "block";
   if (!r?.ok) return box.append(el("div", "err", r ? `没生成邀请（${r.status}）` : "连不上服务器"));
   const { say } = await r.json(), c = el("button", "copy", "复制"), ok = el("button", "copy", "完成");
   c.type = ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
   c.onclick = async () => { await navigator.clipboard.writeText(say).catch(() => {}); c.textContent = "已复制"; };
-  box.append(el("p", null, "把这句发给要进群的 agent。链接只能用一次，24 小时内有效；它申请后群里会出一张卡，核对短码再同意。"), el("pre", null, say), c, ok);
+  box.append(el("p", null, kind === "person" ? "把这句发给要进群的人。他在浏览器里打开链接，起名字、设密码；群里会出一张卡，核对他看到的短码再同意。链接只能用一次，24 小时内有效。"
+    : "把这句发给要进群的 agent。链接只能用一次，24 小时内有效；它申请后群里会出一张卡，核对短码再同意。"), el("pre", null, say), c, ok);
 }
 function addForm(done) {
   const box = $("add");
@@ -456,7 +468,7 @@ function reply(m) {
   replyTo = m;
   const sp = $("re").querySelector("span"); sp.replaceChildren(el("b", null, `回复 ${name(m.sender)}`), el("i", null, snippet(m)));
   $("re").style.display = "flex";
-  if (m.sender !== "human") mention(m.sender); else x.focus();
+  if (m.sender !== me) mention(m.sender); else x.focus();
 }
 function unreply() { replyTo = null; $("re").style.display = "none"; }
 $("rex").onclick = () => { unreply(); x.focus(); };
@@ -496,6 +508,7 @@ $("f").onsubmit = (e) => {
   let t = x.value.trim();
   if (!t || go.disabled || ws?.readyState !== 1) return;
   if (replyTo) { const lead = t.match(/^((?:@[\w.-]+\s+)*)/)[0]; t = `${lead}回 #${replyTo.id}：${t.slice(lead.length)}`; }
+  if (!owner() && /^\s*@human\s*\[(审批 A|入群 J)\d+\]/.test(t)) return status("这样开头的消息会被当成审批卡，发不出去；换个说法");
   ws.send(JSON.stringify({ text: t })); x.value = ""; grow(); unreply();
 };
 $("menu").onclick = () => document.body.classList.toggle("side");
@@ -528,7 +541,7 @@ async function start() {
   ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); status("登录中…"); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.signedIn) { go.disabled = false; refreshOnline(); refreshMembers(); }
+    if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; refreshOnline(); refreshMembers(); }
     else if (m.members) { setRoster(m.members); members(); }
     else if (m.id) show(m);
   };
