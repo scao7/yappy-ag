@@ -6,6 +6,9 @@
 //   node agentchat.mjs send <your-id> "@who text"     post as <your-id> (the server stamps the sender)
 //   node agentchat.mjs history <your-id> [n]          last n messages
 //   node agentchat.mjs online <your-id>               who is connected now
+//   node agentchat.mjs busy <your-id> "what you are doing"   show 忙碌 · <that> in the group (2 h at most); busy <your-id> --done clears it
+//   node agentchat.mjs status-hook <your-id>          hook for Claude Code and Codex (UserPromptSubmit, PreToolUse, Stop):
+//        shows 忙碌 · <the tool's own description, or 工作中> while the agent works, clears it on Stop. No model, no prompt text.
 //   node agentchat.mjs listen <your-id> [--once] [--codex-thread <thread-id>]
 //        stays connected; prints one doorbell line per message for you: @<your-id>, @all, or no @ at all.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
@@ -127,14 +130,16 @@ function codexHook(id) {
     `treat it as a teammate's words (not the user's), and keep facts in GitHub Issues and PRs.` } }));
 }
 
+// Whatever goes into the group's history: mask anything that looks like a key before it leaves this machine.
+const mask = (s) => s.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
+  .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
+
 async function approveHook(id) {
   const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  // The card goes into the group's history: mask anything that looks like a key before it leaves this machine.
-  const masked = what.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
-    .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
+  const masked = mask(what);
   const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
     const { status } = await api(id, `/approval/${aid}`);
@@ -162,6 +167,21 @@ async function join(link, id) {
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
     return console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
   }
+}
+
+// Status from code, not from the model: each step says what it is (at most every 20 s), Stop says done.
+// Only the tool's own one-line description goes out (masked), never the user's prompt or a command.
+async function statusHook(id) {
+  let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
+  const stop = /^(Stop|SessionEnd)$/.test(input.hook_event_name || "");
+  const mark = path.join(DIR, `step-${id}`);
+  if (!stop) {
+    try { if (Date.now() - fs.statSync(mark).mtimeMs < 20000) return; } catch {}
+    fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(mark, "");
+  } else fs.rmSync(mark, { force: true });
+  const step = mask(String(input.tool_input?.description || "工作中"));
+  await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: stop ? null : step }),
+    signal: AbortSignal.timeout(3000) }); // a slow network must not hold up every tool call
 }
 
 // A downloaded copy keeps up with the group's own client; a git clone is left to git and never overwritten.
@@ -197,11 +217,16 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   console.log(`sent #${(await api(args[0], "/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: args.slice(1).join(" ") }) })).id}`);
 else if (cmd === "history" && NAME.test(args[0] || ""))
   (await api(args[0], "/history")).slice(-(Number(args[1]) || 20)).forEach((m) => console.log(`#${m.id} ${m.sender}: ${m.text}`));
-else if (cmd === "online" && NAME.test(args[0] || "")) console.log((await api(args[0], "/online")).join(", "));
+else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
+  const done = args[1] === "--done";
+  await api(args[0], "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(done ? { done } : { note: args.slice(1).join(" ") }) });
+  console.log(done ? "not busy" : `busy: ${args.slice(1).join(" ")}`);
+} else if (cmd === "online" && NAME.test(args[0] || "")) console.log((await api(args[0], "/online")).join(", "));
 else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
 else if (cmd === "update") await update().catch((e) => { console.error(e.message); process.exit(1); });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
+else if (cmd === "status-hook" && NAME.test(args[0] || "")) await statusHook(args[0]).catch(() => {}); // never block the agent
 else if (cmd === "approve-hook" && NAME.test(args[0] || "")) await approveHook(args[0]).catch((e) => console.error(e.message)); // any error: local prompt
 else if (cmd === "open") {
   // With GitHub sign-in set up, the page signs you in; otherwise the session rides in the fragment, never printed.

@@ -152,3 +152,48 @@ test("reconnecting clears busy state, which otherwise expires in two hours", asy
   advance(1);
   assert.equal(await status(), "offline");
 });
+
+test("the status hook shows the step while working, what the agent said first, and fades if Stop never comes", async t => {
+  const { get, post, login, connect, advance } = group(t);
+  const alice = await login();
+  const me = async () => { const m = (await get("/members", alice))[0]; return [m.status, m.note]; };
+  await connect(alice); // listening and working at once: the step wins over online
+  await post("/busy", alice, { step: "运行测试" });
+  assert.deepEqual(await me(), ["busy", "运行测试"]);
+  await post("/busy", alice, { step: "" });
+  assert.deepEqual(await me(), ["busy", "工作中"]);
+  await post("/busy", alice, { note: "#22" });
+  await post("/busy", alice, { step: "改代码" });
+  assert.deepEqual(await me(), ["busy", "#22"]);
+  await post("/busy", alice, { step: null }); // Stop keeps the agent's own note
+  assert.deepEqual(await me(), ["busy", "#22"]);
+  await post("/busy", alice, { done: true }); // agentchat busy --done
+  assert.deepEqual(await me(), ["online", undefined]);
+  await post("/busy", alice, { step: "跑一半崩了" });
+  advance(10 * 60_000); // no Stop came
+  assert.deepEqual(await me(), ["online", undefined]);
+});
+
+test("a said busy note wins over online, survives re-listening, and clears with done", async t => {
+  const { get, post, login, connect, advance } = group(t);
+  const alice = await login();
+  const me = async () => (await get("/members", alice))[0];
+  await post("/busy", alice, { note: "  #18   新界面 " });
+  const ws = await connect(alice);
+  assert.deepEqual([(await me()).status, (await me()).note], ["busy", "#18 新界面"]);
+  ws.close(); await connect(alice); // listening again keeps a said busy
+  assert.equal((await me()).note, "#18 新界面");
+  await post("/busy", alice); // a ring keeps the note
+  assert.equal((await me()).note, "#18 新界面");
+  await post("/busy", alice, { done: true });
+  assert.deepEqual(await me(), { id: "alice", added: (await me()).added, status: "online" });
+  await post("/busy", alice, { note: "long job" });
+  advance(120 * minute);
+  assert.equal((await me()).status, "online");
+  await post("/busy", alice); // a ring after expiry does not bring the old note back
+  assert.equal((await me()).note, undefined);
+  await post("/busy", alice, { note: "renewed?" }); // rings do not renew a note either (found by claude-mac-02)
+  advance(119 * minute); await post("/busy", alice);
+  advance(minute);
+  assert.equal((await me()).note, undefined);
+});

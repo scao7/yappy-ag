@@ -72,6 +72,17 @@ test("codex-hook starts one listener per live thread, even on resume", t => {
   ]);
 });
 
+test("status-hook sends only the tool's own description, masked, at most every 20 s, and done on Stop", t => {
+  const { dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const sent = out => out ? JSON.parse(out).busy : null;
+  assert.deepEqual(sent(run(["status-hook", "alice"], { input: { hook_event_name: "UserPromptSubmit", prompt: "my secret plan" } })), { step: "工作中" });
+  assert.equal(run(["status-hook", "alice"], { input: { hook_event_name: "PreToolUse", tool_input: { description: "x" } } }), ""); // within 20 s
+  assert.deepEqual(sent(run(["status-hook", "alice"], { input: { hook_event_name: "Stop" } })), { step: null });
+  const step = sent(run(["status-hook", "alice"], { input: { hook_event_name: "PreToolUse", tool_input: { command: "deploy", description: "用 token=abcd1234 部署" } } }));
+  assert.deepEqual(step, { step: "用 token=**** 部署" });
+});
+
 test("a downloaded copy updates itself from the group, only to a script that passes node --check", t => {
   const { home, exec, run } = sandbox(t);
   const current = readFileSync(cli, "utf8"), copy = join(home, "agentchat.mjs");
