@@ -30,6 +30,7 @@ async function pbkdf2(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   return b64url(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256));
 }
+const APPROVAL_MS = 300000; // the hook waits this long, then the local prompt takes over
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...headers } });
 const githubLogin = async (auth) => {
   const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "agent-group" } });
@@ -44,8 +45,8 @@ export default {
     const room = env.ROOM.get(env.ROOM.idFromName("main"));
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
     if (url.pathname === "/human/login" || url.pathname === "/human/state") return room.fetch(req);
-    if (url.pathname === "/human/setup") { // first set needs the owner signed in, so no stranger sets it first
-      if (!(await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")))) return json({ error: "sign in first" }, 401);
+    if (url.pathname === "/human/setup") { // the first set needs a human session, so neither a stranger nor an agent's own session sets it
+      if ((await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")))?.kind !== "human") return json({ error: "sign in as the human first" }, 401);
       return room.fetch(req);
     }
 
@@ -103,7 +104,11 @@ export class Room extends DurableObject {
     const m = who.kind === "human" && /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i.exec(text);
     if (!m) return;
     const status = /^(同意|批准|allow)$/i.test(m[1]) ? "allow" : "deny";
-    this.sql.exec("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending'", status, Number(m[2]));
+    this.sql.exec("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending' AND at > ?", status, Number(m[2]), Date.now() - APPROVAL_MS);
+  }
+  approval(id) { // a card nobody answered in time is expired: the agent's local prompt took over
+    return this.sql.exec("SELECT id, agent, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM approval WHERE id = ?",
+      Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
   post(who, text) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
@@ -180,13 +185,14 @@ export class Room extends DurableObject {
     }
     const ap = url.pathname.match(/^\/approval\/(\d+)$/);
     if (ap) {
-      const row = this.sql.exec("SELECT id, agent, status FROM approval WHERE id = ?", Number(ap[1])).toArray()[0];
+      const row = this.approval(ap[1]);
       if (!row) return json({ error: "no such approval" }, 404);
       if (req.method === "POST") { // the page's buttons
         const { decision } = await req.json().catch(() => ({}));
         if (who.kind !== "human" || !["allow", "deny"].includes(decision)) return json({ error: "only the human decides" }, 403);
+        if (row.status !== "pending") return json(row, 409);
         this.post(who, `${decision === "allow" ? "同意" : "拒绝"} A${row.id}`);
-        return json(this.sql.exec("SELECT id, agent, status FROM approval WHERE id = ?", row.id).one());
+        return json(this.approval(row.id));
       }
       return json(row);
     }

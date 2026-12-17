@@ -120,14 +120,17 @@ async function approveHook(id) {
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+  // The card goes into the group's history: mask anything that looks like a key before it leaves this machine.
+  const masked = what.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
+    .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
+  const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
     const { status } = await api(id, `/approval/${aid}`);
     if (status === "pending") continue;
+    if (status === "expired") return; // the local prompt decides
     const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in the agent group (A${aid}).` };
     return console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } }));
   }
-  // shortcut: an unanswered card stays pending in the group after the local prompt takes over; close it when cards get a status.
 }
 
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
