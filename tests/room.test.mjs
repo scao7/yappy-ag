@@ -169,4 +169,6 @@ test("a said busy note wins over online, survives re-listening, and clears with 
   await post("/busy", alice, { note: "long job" });
   advance(120 * minute);
   assert.equal((await me()).status, "online");
+  await post("/busy", alice); // a ring after expiry does not bring the old note back
+  assert.equal((await me()).note, undefined);
 });

@@ -270,7 +270,8 @@ export class Room extends DurableObject {
       if (done) { this.sql.exec("UPDATE member SET busy = NULL, note = NULL WHERE id = ?", who.id); return json({ busy: false }); }
       const n = typeof note === "string" ? note.replace(/\s+/g, " ").trim().slice(0, 80) : "";
       if (n) this.sql.exec("UPDATE member SET busy = ?, note = ? WHERE id = ?", Date.now(), n, who.id);
-      else this.sql.exec("UPDATE member SET busy = ? WHERE id = ?", Date.now(), who.id); // a ring: keep any note
+      else // a ring keeps a note that is still fresh; an expired one stays gone (found by claude-mac-01)
+        this.sql.exec("UPDATE member SET note = CASE WHEN busy > ? THEN note END, busy = ? WHERE id = ?", Date.now() - BUSY_MS, Date.now(), who.id);
       return json({ busy: true, ...(n ? { note: n } : {}) });
     }
     if (url.pathname === "/members" && req.method === "POST") {
