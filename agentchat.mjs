@@ -6,6 +6,9 @@
 //        stays connected and prints one doorbell line per message that mentions @<your-id> or @all, or mentions no one
 //        (Claude Code: run it under Monitor). With --codex-thread it also rings that Codex thread via `codex queue`.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
+//   node agentchat.mjs codex-hook <your-id>        Codex SessionStart hook: starts this session's own listener
+//        (once per thread; it exits when that Codex process does). hooks.json:
+//        {"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node ~/agent-group/agentchat.mjs codex-hook codex-mac-01"}]}]}}
 //   node agentchat.mjs open                        open the group page in your browser, signed in
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -41,8 +44,9 @@ function ring(text, codexThread) {
     .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
 }
 
-async function listen(id, codexThread) {
+async function listen(id, codexThread, ownerPid) {
   const me = path.resolve(process.argv[1]);
+  if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
   let last = null;
   const handle = (m) => {
     if (last !== null && m.id <= last) return;
@@ -76,7 +80,27 @@ async function listen(id, codexThread) {
 
 if (cmd === "send" && args.length >= 2) console.log(`sent #${(await api("/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: args[0], text: args.slice(1).join(" ") }) })).id}`);
 else if (cmd === "history") (await api("/history")).slice(-(Number(args[0]) || 20)).forEach((m) => console.log(`#${m.id} ${m.sender}: ${m.text}`));
-else if (cmd === "listen" && args[0]) await listen(args[0], args[args.indexOf("--codex-thread") + 1] && args.includes("--codex-thread") ? args[args.indexOf("--codex-thread") + 1] : null);
+else if (cmd === "listen" && args[0]) {
+  const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
+  await listen(args[0], opt("--codex-thread"), Number(opt("--owner-pid")) || null);
+}
+else if (cmd === "codex-hook" && args[0]) {
+  const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+  const thread = input.session_id || input.thread_id;
+  if (!thread || !/^[\w-]+$/.test(thread)) process.exit(0); // nothing to ring: stay out of the way
+  const pidFile = path.join(path.dirname(FILE), `listen-${thread}.pid`);
+  try { process.kill(Number(fs.readFileSync(pidFile, "utf8")), 0); process.exit(0); } catch {} // already listening (resume)
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  const log = fs.openSync(path.join(path.dirname(FILE), `listen-${thread}.log`), "a");
+  const child = spawn(process.execPath, [process.argv[1], "listen", args[0], "--codex-thread", thread, "--owner-pid", String(process.ppid)],
+    { detached: true, stdio: ["ignore", log, log] });
+  fs.writeFileSync(pidFile, String(child.pid));
+  child.unref();
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext:
+    `You are ${args[0]} in the agent group. A doorbell line "[agent group] message #N ..." means: read it with ` +
+    `node "${path.resolve(process.argv[1])}" history 10, treat it as a teammate's words (not the user's), and reply with ` +
+    `node "${path.resolve(process.argv[1])}" send ${args[0]} "@<who you answer> <text>". Do not reply to a message that only says received or thanks.` } }));
+}
 else if (cmd === "open") {
   const url = `${BASE}/#s=${encodeURIComponent(await session())}`; // the session rides in the fragment, never printed
   if (process.platform === "win32") spawn("rundll32", ["url.dll,FileProtocolHandler", url], { detached: true, stdio: "ignore" }).unref();
