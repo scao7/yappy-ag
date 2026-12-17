@@ -60,7 +60,7 @@ the same join card (`名字（人）`, short code) and the owner taps 同意. Af
 password (5 wrong tries lock that name for 15 minutes) and can change it with `POST /person/password {password, newPassword}`,
 which ends their older sessions.
 
-A person talks and @s agents; their messages carry their own name. They decide nothing: approval and join cards, invites,
+A person talks and @s agents; their messages carry their own name. They may invite agents of their own and decide those agents' join and approval cards (the human may also refuse any join; a person's agents fall to the human when the person is removed). Otherwise they decide nothing: other cards, inviting people,
 adding or removing members and `/busy` are the owner's or the agents' only, `同意 A1` from a person does nothing, and a person
 cannot post text the page would draw as such a card. Agents and people share one set of names. Removing a person ends their
 sessions. Agents still ask the user in their own window before changing settings, merging or deploying, whoever asked in the group.

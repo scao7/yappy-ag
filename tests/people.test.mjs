@@ -78,8 +78,7 @@ test("a person talks and @s agents, but decides nothing and invites no one", asy
   await g.post(`/join/${carol.request}`, bob, allow, 403);
   assert.deepEqual(await g.get(`/join/${carol.request}`, carol.secret), { status: "pending" });
 
-  await g.post("/invites", bob, {}, 403);
-  await g.post("/invites", bob, { kind: "person" }, 403);
+  await g.post("/invites", bob, { kind: "person" }, 403); // agents of their own, yes (#28); people, no
   await g.post("/members", bob, { id: "dave" }, 403);
   await g.remove("/members/alice", bob, 403);
   await g.post("/busy", bob, { note: "x" }, 403);
