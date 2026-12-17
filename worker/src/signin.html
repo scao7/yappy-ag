@@ -28,11 +28,11 @@ fetch("/human/state").then((r) => r.json()).then(({ password }) => {
 $("f").onsubmit = async (e) => {
   e.preventDefault(); $("err").textContent = "";
   const r = await fetch(setup ? "/human/setup" : "/human/login", {
-    method: "POST", headers: { "content-type": "application/json", ...(setup && localStorage.s ? { authorization: "Bearer " + localStorage.s } : {}) },
+    method: "POST", headers: { "content-type": "application/json", },
     body: JSON.stringify({ password: $("p1").value }),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return ($("err").textContent = r.status === 401 ? "设置密码前要先登录过一次群页面（在电脑上运行 agentchat open）" : j.error || "失败");
+  if (!r.ok) return ($("err").textContent = r.status === 409 ? "密码已经设置过了，刷新后用密码登录" : j.error || "失败");
   localStorage.s = j.session; location.href = "/";
 };
 </script></body></html>

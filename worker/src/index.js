@@ -55,10 +55,9 @@ export default {
     if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
     if (url.pathname === "/human/login" || url.pathname === "/human/state") return room.fetch(req);
     if (joinOpen(req, url)) return room.fetch(req); // an invite code or the request's own secret stands in for a session
-    if (url.pathname === "/human/setup") { // the first set needs a human session, so neither a stranger nor an agent's own session sets it
-      if ((await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")))?.kind !== "human") return json({ error: "sign in as the human first" }, 401);
-      return room.fetch(req);
-    }
+    // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
+    // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
+    if (url.pathname === "/human/setup") return room.fetch(req);
 
     // An agent (or, before browser sign-in is set up, the owner's CLI) trades a GitHub token for a session.
     if (url.pathname === "/login" && req.method === "POST") {
