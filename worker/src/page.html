@@ -15,9 +15,14 @@ html,body{height:100%;margin:0}
 body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);display:flex;overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
 aside{width:300px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
-aside h1{font-size:15px;margin:0;padding:18px 18px 2px}
-aside .sub{color:var(--mute);font-size:13px;padding:0 18px 10px}
-#members{overflow-y:auto;padding:0 8px 8px}
+aside h1{font-size:15px;margin:0;padding:18px 18px 10px}
+#chats{overflow-y:auto;padding:0 8px 8px}
+.chat{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px;border-radius:12px}.chat:hover{background:var(--hover)}
+.chat.on{background:var(--accent);color:#fff}.chat.on .r2,.chat.on time{color:rgba(255,255,255,.85)}
+.chat .av{width:54px;height:54px;font-size:20px;background:linear-gradient(#6ec9fb,#3390ec)}.chat .cx{flex:1;min-width:0}
+.chat .r1{display:flex;gap:8px;align-items:baseline}.chat .r1 b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat time{flex:none;font-size:12.5px;color:var(--mute)}.chat .r2{color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#members{padding:0 6px 8px}#info .sub{color:var(--mute);font-size:13px;padding:0 16px 6px}header .gav,header .t{cursor:pointer}
 .mem{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:7px 10px;border-radius:12px;cursor:pointer}
 .mem:hover{background:var(--hover)}
 .mem .who{min-width:0}
@@ -43,12 +48,12 @@ header .t b{font-size:16px}
 header #st{color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header #st a{color:var(--accent)}
 #find{margin-left:auto;color:var(--mute);padding:8px;border-radius:50%;display:flex}#find:hover{background:var(--hover)}
-#prof .top input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:18px;padding:8px 14px;outline:none}
-#prof .count{padding:10px 16px 4px;font-size:13px;color:var(--mute)}#prof mark{background:none;color:var(--accent);font-weight:600}
-#prof .hit{display:flex;gap:10px;width:100%;text-align:left;padding:8px 16px}#prof .hit:hover{background:var(--hover)}#prof .hit .av{width:40px;height:40px;font-size:15px}
-#prof .hit .av{flex:none}#prof .hit .tx{flex:1;min-width:0}#prof .hit small{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12.5px}#prof .hit small b{color:var(--text);font-weight:600;font-size:14px}
-#prof .hit p{margin:2px 0 0;font-size:14px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-#prof .hit.open p{display:block;white-space:pre-wrap}#prof .hit .old{display:block;margin-top:4px;color:var(--mute);font-size:12.5px}
+.panel .top input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:18px;padding:8px 14px;outline:none}
+.panel .count{padding:10px 16px 4px;font-size:13px;color:var(--mute)}.panel mark{background:none;color:var(--accent);font-weight:600}
+.panel .hit{display:flex;gap:10px;width:100%;text-align:left;padding:8px 16px}.panel .hit:hover{background:var(--hover)}.panel .hit .av{width:40px;height:40px;font-size:15px}
+.panel .hit .av{flex:none}.panel .hit .tx{flex:1;min-width:0}.panel .hit small{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12.5px}.panel .hit small b{color:var(--text);font-weight:600;font-size:14px}
+.panel .hit p{margin:2px 0 0;font-size:14px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.panel .hit.open p{display:block;white-space:pre-wrap}.panel .hit .old{display:block;margin-top:4px;color:var(--mute);font-size:12.5px}
 #menu{display:none;font-size:22px;line-height:1;padding:4px 6px;color:var(--mute)}
 #log{flex:1;overflow-y:auto;padding:8px 0 10px;overscroll-behavior:contain}
 .day,.sys{width:fit-content;max-width:86%;margin:10px auto;background:var(--pill);color:#fff;font-size:13px;font-weight:500;border-radius:14px;padding:3px 11px;text-align:center}
@@ -124,16 +129,16 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 #doing .dots{display:inline-flex;gap:2px;flex:none}#doing .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
 #doing .dots i:nth-child(2){animation-delay:.2s}#doing .dots i:nth-child(3){animation-delay:.4s}@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 main:has(#doing.on) #newer{bottom:118px}
-#prof{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}#prof.on{display:flex}
-#prof .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}#prof .top b{font-size:16px}
-#prof .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}#prof .close:hover{background:var(--hover)}
-#prof .hero{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 16px 14px;text-align:center}
-#prof .hero .av{width:84px;height:84px;font-size:32px;margin-bottom:6px}#prof .hero b{font-size:19px}#prof .hero small{color:var(--mute);font-size:14px}#prof .hero .now{color:var(--accent)}
-#prof .act{display:flex;justify-content:center;gap:10px;padding:0 16px 14px}#prof .act button{background:var(--hover);color:var(--accent);font-weight:600;border-radius:12px;padding:8px 18px;font-size:14px}
-#prof h4{margin:0;padding:12px 16px 6px;font-size:13px;color:var(--accent);font-weight:600;border-top:8px solid var(--hover)}
-#prof .it{display:block;width:100%;text-align:left;padding:7px 16px}#prof .it:hover{background:var(--hover)}
-#prof .it small{display:block;color:var(--mute);font-size:12.5px}#prof .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#prof .mem{margin:0 6px}#prof .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
+.panel{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}.panel.on{display:flex}
+.panel .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}.panel .top b{font-size:16px}
+.panel .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}.panel .close:hover{background:var(--hover)}
+.panel .hero{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 16px 14px;text-align:center}
+.panel .hero .av{width:84px;height:84px;font-size:32px;margin-bottom:6px}.panel .hero b{font-size:19px}.panel .hero small{color:var(--mute);font-size:14px}.panel .hero .now{color:var(--accent)}
+.panel .act{display:flex;justify-content:center;gap:10px;padding:0 16px 14px}.panel .act button{background:var(--hover);color:var(--accent);font-weight:600;border-radius:12px;padding:8px 18px;font-size:14px}
+.panel h4{margin:0;padding:12px 16px 6px;font-size:13px;color:var(--accent);font-weight:600;border-top:8px solid var(--hover)}
+.panel .it{display:block;width:100%;text-align:left;padding:7px 16px}.panel .it:hover{background:var(--hover)}
+.panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel .mem{margin:0 6px}.panel .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 #newer:after{content:attr(data-n);position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 6px;line-height:19px}
 form{position:relative;display:flex;align-items:flex-end;gap:8px;padding:6px 14px calc(12px + env(safe-area-inset-bottom))}
 .box{flex:1;min-width:0;background:var(--bg);border-radius:18px;box-shadow:var(--shadow)}
@@ -148,7 +153,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 #pick{position:absolute;left:14px;bottom:100%;margin-bottom:4px;min-width:250px;background:var(--bg);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px;display:none}
 #pick .mem{padding:6px 8px}#pick .mem .av{width:34px;height:34px;font-size:14px}#pick .mem.on{background:var(--hover)}
 @media (max-width:760px){
-  #prof{width:100%;box-shadow:none}
+  .panel{width:100%;box-shadow:none}
   aside{position:fixed;inset:0 auto 0 0;z-index:5;width:min(300px,84vw);transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 24px rgba(0,0,0,.25)}
   body.side aside{transform:none}
   #menu{display:block}
@@ -158,14 +163,15 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
   form{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}#pick{left:8px}
 }
 </style></head><body>
-<aside><h1>成员</h1><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div></aside>
+<aside><h1>对话</h1><div id="chats"></div></aside>
 <main>
-<header><button id="menu" title="成员">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
+<header><button id="menu" title="对话">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
 <div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
 <div id="doing"></div>
-<div id="prof"></div>
+<div id="prof" class="panel"></div>
+<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭">✕</button><b>群资料</b></div><div class="hero"><div class="av" style="background:linear-gradient(#6ec9fb,#3390ec)">Y</div><b>Yessir</b><small id="ist"></small></div><h4>成员</h4><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div></div>
 <form id="f"><div id="pick"></div><div class="box">
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
@@ -382,9 +388,20 @@ function stamp(into, text) {
 const plain = (m) => m.text.replace(REPLY, "$1").replace(/^\s*[-*]\s*\[ \]\s+/gm, "").replace(/```[\w-]*|`|\*\*/g, "").replace(/\s+/g, " ").trim();
 function snippet(m) { return plain(m).slice(0, 80); }
 
+// The chat list (#39): one chat until the server has more; it shows the last message like Telegram.
+const chat = (() => {
+  const b = el("button", "chat on"), cx = el("div", "cx"), r1 = el("div", "r1");
+  r1.append(el("b", null, "Yessir"), el("time")); cx.append(r1, el("div", "r2", " ")); b.append(el("div", "av", "Y"), cx);
+  b.type = "button"; b.onclick = () => document.body.classList.remove("side"); $("chats").append(b); b.at = 0; return b;
+})();
+function chatLast(m) {
+  if (m.id < chat.at) return; chat.at = m.id; const d = new Date(m.at);
+  chat.querySelector("time").textContent = d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.getMonth() + 1}/${d.getDate()}`;
+  chat.querySelector(".r2").textContent = m.sender === "system" ? m.text : `${name(m.sender)}: ${snippet(m)}`;
+}
 function show(m) {
   if (msgs.has(m.id)) return;
-  msgs.set(m.id, m); if (m.sender !== "system") known.add(m.sender);
+  msgs.set(m.id, m); chatLast(m); if (m.sender !== "system") known.add(m.sender);
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const d = new Date(m.at), day = d.toDateString();
   if (lastDay !== day) {
@@ -475,18 +492,20 @@ function doing() {
   stick(() => {
     box.replaceChildren(); box.classList.toggle("on", busy.length > 0);
     busy.slice(0, wide).forEach((n) => {
-      const one = el("div", "one"), dots = el("span", "dots"); dots.append(el("i"), el("i"), el("i"));
-      one.append(avatar(n), el("b", null, name(n)), el("span", null, notes[n] || "工作中"), dots); one.title = `@${n}`; one.onclick = () => mention(n);
+      const one = el("button", "one"), dots = el("span", "dots"); dots.append(el("i"), el("i"), el("i"));
+      one.append(avatar(n), el("b", null, name(n)), el("span", null, notes[n] || "工作中"), dots); one.type = "button"; one.title = `@${n}`; one.onclick = () => mention(n);
       box.append(one);
     });
-    if (busy.length > wide) { const more = el("button", "n", `+${busy.length - wide} 在忙`); more.type = "button"; more.onclick = () => document.body.classList.add("side"); box.append(more); } // the drawer lists every step
+    if (busy.length > wide) { const more = el("button", "n", `+${busy.length - wide} 在忙`); more.type = "button"; more.onclick = info; box.append(more); } // the member list shows every step
   });
 }
 // A member's page (#42): who they are, what they are on now, their agents, what they said last.
 const said = (n) => { const st = stateOf(n); return st === "busy" ? `忙碌 · ${notes[n] || "工作中"}` : st === "online" ? "在线" : "离线"; };
+// Group info (#39): tap the header; the members and the invite buttons live here, like Telegram.
+function info() { $("prof").classList.remove("on"); $("info").classList.add("on"); document.body.classList.remove("side"); }
 // Search the chat (#43): what the page holds, and the server for the whole history (the page loads the last 200).
 function search() {
-  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = ""; box._now = null;
+  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = ""; box._now = null; box._agents = null; $("info").classList.remove("on");
   const top = el("div", "top"), x = el("button", "close", "✕"), q = el("input"), list = el("div");
   x.type = "button"; x.title = "关闭"; x.onclick = shut; q.type = "search"; q.placeholder = "搜索聊天记录"; q.enterKeyHint = "search";
   top.append(x, q); box.append(top, list); q.focus();
@@ -518,7 +537,7 @@ function search() {
   };
 }
 function profile(n) {
-  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = n;
+  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = n; box._agents = []; $("info").classList.remove("on");
   const top = el("div", "top"), x = el("button", "close", "✕"); x.type = "button"; x.title = "关闭"; x.onclick = shut; top.append(x, el("b", null, "成员资料"));
   const hero = el("div", "hero"), now = el("small", "now", n === me ? "" : said(n));
   hero.append(avatar(n), el("b", null, name(n)), el("small", null, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : where(n)), now);
@@ -529,7 +548,7 @@ function profile(n) {
     const theirs = (roster || []).filter((a) => kinds[a] !== "person" && (owners[a] || "human") === n);
     box.append(el("h4", null, `${sp(who(n)).trimStart()}的 agent · ${theirs.length}`));
     if (!theirs.length) box.append(el("div", "none", "还没有"));
-    theirs.forEach((a) => { const r = memRow(a, said(a)); r.onclick = () => profile(a); box.append(r); });
+    theirs.forEach((a) => { const r = memRow(a, said(a)); r.onclick = () => profile(a); box.append(r); box._agents.push([a, r]); });
   }
   const last = [...msgs.values()].filter((m) => m.sender === n).slice(-8).reverse();
   box.append(el("h4", null, "最近的消息"));
@@ -540,6 +559,7 @@ function profile(n) {
 function members() {
   doing();
   const pf = $("prof"); if (pf.classList.contains("on") && pf._now && pf.dataset.n !== me) pf._now.textContent = said(pf.dataset.n); // keep its status live
+  if (pf.classList.contains("on") && pf._agents) pf._agents = pf._agents.map(([a, r]) => { const nr = memRow(a, said(a)); nr.onclick = r.onclick; r.replaceWith(nr); return [a, nr]; });
   const box = $("members"); box.replaceChildren();
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
@@ -675,7 +695,7 @@ async function refreshOnline() {
 function head() {
   if (ws?.readyState !== 1 || go.disabled) return;
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
-  status((roster ? `${roster.length + 1} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : ""));
+  status((roster ? `${roster.length + 1} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
 }
 async function signIn(why) {
   const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
@@ -700,6 +720,8 @@ async function start() {
   ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
 }
 $("find").onclick = search;
-addEventListener("keydown", (e) => { if (e.key === "Escape" && $("prof").classList.contains("on")) { $("prof").classList.remove("on"); e.stopImmediatePropagation(); } }, true);
+document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = info;
+$("info").querySelector(".close").onclick = () => $("info").classList.remove("on");
+addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
 members(); start(); setInterval(() => { refreshOnline(); refreshMembers(); }, 10000);
 </script></body></html>
