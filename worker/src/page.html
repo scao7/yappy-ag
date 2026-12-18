@@ -220,7 +220,7 @@ function setRoster(v) {
   roster = v.map((m) => (typeof m === "string" ? m : m.id));
   state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status]));
   notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note])); // what a busy agent said it is doing
-  kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind])); // people the owner invited
+  kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind === "user" ? "person" : m.kind])); // people: the owner invited them, or a Google account
   owners = Object.fromEntries(v.filter((m) => m.owner).map((m) => [m.id, m.owner])); // a person's agents
   v.forEach((m) => m.name && (names[m.id] = m.name));
 }
@@ -728,7 +728,7 @@ function profile(n) {
   box.append(top, hero);
   if (n !== me) { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
   const item = (small, text, go) => { const it = el("button", "it"); it.type = "button"; it.append(el("small", null, small), el("span", null, text)); it.onclick = go; box.append(it); };
-  if (n === "human" || kinds[n] === "person") { // a person: their agents
+  if ((n === "human" || kinds[n] === "person") && cur()?.kind !== "dm") { // a person: their agents in this group (a private chat has none)
     const theirs = (roster || []).filter((a) => kinds[a] !== "person" && (owners[a] || "human") === n);
     box.append(el("h4", null, `${sp(who(n)).trimStart()}的 agent · ${theirs.length}`));
     if (!theirs.length) box.append(el("div", "none", "还没有"));
