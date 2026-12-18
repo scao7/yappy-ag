@@ -171,6 +171,10 @@ async function listen(id, { once, codexThread, ownerPid }) {
       if (once) (p.kind === "old" ? api(id, "/busy", { method: "POST" }).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0));
     };
     for (;;) {
+      if (p.kind === "old" && contact(stored(id))) { // #720: the old group moved to its owner's account, and so did this agent
+        console.log(`[Yessir] 老群搬到了群主的账号里，${id} 现在是群主的 agent。Run again: node "${ME}" listen ${id}${once ? " --once" : ""}`);
+        process.exit(0);
+      }
       try {
         const past = await api(id, `${p.at}/history?after=${last ?? 0}`);
         if (last === null) { last = past.length ? past[past.length - 1].id : 0; saw(id, last, p.at); } else for (const m of past) await handle(m);

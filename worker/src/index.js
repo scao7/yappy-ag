@@ -78,6 +78,8 @@ export default {
         return json({ session: await newSession(env, "human", "human") });
       }
       if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
+      const now = await Promise.resolve().then(() => dir.fetch(new Request(new URL(`/internal/moved/${id}`, req.url)))).then((r) => r.json()).catch(() => ({})); // moved to an account (#720): its agent there; no directory, nothing moved
+      if (now.id) return json({ session: await newSession(env, "agent", now.id, now.gen) });
       if (!(await (await room.fetch(new Request(new URL(`/internal/member/${id}`, req.url)))).json()).member)
         return json({ error: `${id} is not a member: the owner adds it on the group page first` }, 403);
       return json({ session: await newSession(env, "agent", id) });
@@ -212,7 +214,7 @@ export class Room extends DurableObject {
       Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
   post(who, text, card = false) {
-    if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
+    if (typeof text !== "string" || !text.trim() || text.length > 4000 || this.kv("moved")) return null; // moved (#720): read only
     // The page draws these as cards with buttons: only the server itself makes them (found by claude-mac-02).
     if (!card && /^\s*@[\w.-]+\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null;
     const at = Date.now(), sender = who.kind === "human" ? "human" : who.id;
@@ -390,6 +392,20 @@ export class Room extends DurableObject {
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/move" && req.method === "POST") { // #720: the human takes this group to their account (signed in with Gmail once)
+      if (who.kind !== "human") return json({ error: "只有群主能搬" }, 403);
+      if (this.kv("moved")) return json({ error: "已经搬过了" }, 409);
+      const { email, name } = await body(req), agents = this.sql.exec("SELECT id FROM member WHERE owner IS NULL ORDER BY added").toArray().map((r) => r.id);
+      const r = await this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/move", { method: "POST",
+        body: JSON.stringify({ email, name: name || "Yessir", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
+      if (!r.ok) return r;
+      const g = await r.json();
+      this.post({ kind: "agent", id: "system" }, `这个群已经搬到群主的账号里（群「${g.name}」）：用 Gmail 登录去那里。这里只读。`);
+      for (const id of agents) this.sql.exec("DELETE FROM member WHERE id = ?", id);
+      this.kv("moved", g.id);
+      for (const ws of this.ctx.getWebSockets()) try { ws.close(1012, "moved"); } catch {} // they come back signed in where they are now
+      return json(g);
     }
     if (url.pathname === "/send" && req.method === "POST") {
       if (this.tooFast(who.kind === "human" ? "human" : who.id)) return json({ error: TOO_FAST }, 429);
