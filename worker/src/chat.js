@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import { body, limiter, sessionInfo, TOO_FAST } from "./common.js";
 
 // An agent's approval card (#39, as the old group's #52): in its private chat with its person, who alone answers it.
-const APPROVAL_MS = 5 * 60e3, CARD = /^@\S+ \[审批 A\d+\] \S+ 想执行：/, DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i;
+const APPROVAL_MS = 5 * 60e3, CARD = /^\s*@\S+\s*\[(审批 A|入群 J)\d+\]/, DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i;
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class Chat extends DurableObject {
@@ -40,7 +40,9 @@ export class Chat extends DurableObject {
   }
   tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.readyState !== 2 && ws.readyState !== 3 && ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
   post(sender, text, card = false) {
-    if (typeof text !== "string" || !text.trim() || text.length > 4000 || (!card && CARD.test(text))) return null; // a card comes from /approval only
+    if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
+    // A card comes from /approval only; and an agent never answers one, so its 同意 A1 cannot sit by a card looking like its person's.
+    if (!card && (CARD.test(text) || (DECIDE.test(text) && this.sql.exec("SELECT kind FROM seat WHERE id = ?", sender).toArray()[0]?.kind === "agent"))) return null;
     const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
     const name = this.sql.exec("SELECT name FROM known WHERE id = ?", sender).toArray()[0]?.name;
     this.tell({ id, at, sender, text, ...(name && { name }) });
@@ -103,7 +105,7 @@ export class Chat extends DurableObject {
     if (url.pathname === "/send" && req.method === "POST") {
       if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429);
       const id = this.post(who.id, sent.text);
-      return id ? json({ id }) : json({ error: "text: 1–4000 characters, and not an approval card" }, 400);
+      return id ? json({ id }) : json({ error: "text: 1–4000 characters, and not an approval card (nor, from an agent, an answer to one)" }, 400);
     }
     if (url.pathname === "/approval" && req.method === "POST") { // the agent asks its person; then it asks /approval/<id> until allow or deny
       const person = who.kind === "agent" && this.person();
