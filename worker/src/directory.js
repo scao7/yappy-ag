@@ -33,6 +33,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS grp(id TEXT PRIMARY KEY, name TEXT, owner TEXT, created INTEGER)");
     for (const t of ["invite", "joinreq"]) try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN chat TEXT`); } catch {} // the group it is for; null: someone's contact
     try { this.sql.exec("ALTER TABLE joinreq ADD COLUMN since INTEGER"); } catch {} // the group's last message when it was let in
+    try { this.sql.exec("ALTER TABLE seat ADD COLUMN since INTEGER"); } catch {} // the chat's last message when they sat down: an agent reads on from there (#712)
   }
   chat(id) {
     const c = this.env.CHAT.get(this.env.CHAT.idFromName(id)), headers = { "x-internal": "directory", "x-chat": id };
@@ -84,6 +85,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM seat WHERE chat = ?", id);
     this.touch(...ids);
   }
+  dmOf(a, b) { return `dm~${[a, b].sort().join("~")}`; }
   agent(id) { return this.sql.exec("SELECT id, owner, name, device, gen FROM agent WHERE id = ?", id).toArray()[0]; }
   group(id) { return this.sql.exec("SELECT id, name, owner FROM grp WHERE id = ?", id).toArray()[0]; }
   inGroup(gid, id) { return this.sql.exec("SELECT 1 FROM seat WHERE chat = ? AND member = ?", gid, id).toArray().length > 0; }
@@ -102,6 +104,7 @@ export class Directory extends DurableObject {
     const opened = await this.chat(gid)("open", { members: [{ ...this.who(id), role }] }).catch(() => null);
     if (!opened?.ok) throw new Error(`could not open ${gid}`);
     const { last } = await opened.json();
+    this.sql.exec("UPDATE seat SET since = ? WHERE chat = ? AND member = ?", last ?? null, gid, id);
     if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
     this.touch(id);
     return last;
@@ -237,13 +240,13 @@ export class Directory extends DurableObject {
       });
     }
     if (url.pathname === "/chats" && req.method === "GET") { // my chats, each with its last message (the chat's own, asked in parallel)
-      const ids = this.sql.exec("SELECT chat FROM seat WHERE member = ? ORDER BY chat", who.id).toArray().map((r) => r.chat);
-      return json(await Promise.all(ids.map(async (id) => {
+      const rows = this.sql.exec("SELECT chat, since FROM seat WHERE member = ? ORDER BY chat", who.id).toArray();
+      return json(await Promise.all(rows.map(async ({ chat: id, since }) => {
         const last = await this.chat(id)("last").then((r) => r.json()).catch(() => null);
         const tail = last && { last_id: last.id, last_at: last.at, last_sender: last.sender, last_text: last.text.slice(0, 80) };
         if (id.startsWith("g~")) { // a group: my role in it; its owner also how many wait to be let in
           const g = this.group(id), mine = g?.owner === who.id;
-          return { id, kind: "group", name: g?.name ?? "?", role: mine ? "owner" : "member", ...(mine && { pending: this.pending(id).length }), ...tail };
+          return { id, kind: "group", name: g?.name ?? "?", role: mine ? "owner" : "member", since, ...(mine && { pending: this.pending(id).length }), ...tail };
         }
         const peer = this.who(id.split("~").slice(1).find((m) => m !== who.id));
         return { id, kind: "dm", name: peer?.name ?? "?", peer: peer?.id, peer_kind: peer?.kind, ...tail };
@@ -335,7 +338,7 @@ export class Directory extends DurableObject {
         return json({ chat });
       });
     }
-    const gr = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/(\d+)|members\/([ua]:[0-9a-f]{12})|leave))?$/);
+    const gr = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/(\d+)|members(?:\/([ua]:[0-9a-f]{12}))?|leave))?$/);
     if (gr) { // a group's own business: its members may leave; its owner alone invites, lets in, removes, renames
       const g = this.group(gr[1]);
       if (!g || !this.inGroup(g.id, who.id)) return json({ error: "not in this chat" }, 403);
@@ -374,6 +377,23 @@ export class Directory extends DurableObject {
           this.sql.exec("UPDATE joinreq SET status = 'approved', agent = ? WHERE n = ?", a.id, n);
           this.sql.exec("UPDATE joinreq SET since = ? WHERE n = ?", await this.seatIn(g.id, a.id, `${me.name} 添加了成员 ${a.name}`), n);
           return json({ id: n, status: "approved", agent: { ...a, kind: "agent", owner: row.owner } });
+        });
+      }
+      if (door === "members" && !gr[4] && req.method === "POST") { // #712: the owner's own agents, straight in (no link, no short code: they are already theirs)
+        const ids = Array.isArray(sent.ids) ? [...new Set(sent.ids.map(String))].slice(0, 50) : [];
+        if (!ids.length) return json({ error: "ids: 你名下的 agent" }, 400);
+        return this.one(g.id, async () => {
+          const added = [], skipped = [];
+          for (const id of ids) {
+            const a = this.agent(id);
+            if (!a || a.owner !== who.id) { skipped.push({ id, why: "不是你的 agent" }); continue; } // #549: an agent comes in by its own person only
+            if (this.inGroup(g.id, id)) { skipped.push({ id, why: "已经在群里" }); continue; }
+            if (!this.nameFree(g.id, a.name)) { skipped.push({ id, why: `群里已经有叫 ${a.name} 的了` }); continue; }
+            await this.seatIn(g.id, id, `${me.name} 添加了成员 ${a.name}`);
+            if (this.inGroup(this.dmOf(id, who.id), id)) await this.chat(this.dmOf(id, who.id))("note", { text: `${me.name} 把 ${a.name} 拉进了群「${this.group(g.id).name}」` }).catch(() => {}); // its listener hears the new group from here
+            added.push(id);
+          }
+          return json({ added, skipped });
         });
       }
       if (door === "members" && gr[4] && req.method === "DELETE") {
