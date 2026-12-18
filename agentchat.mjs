@@ -170,8 +170,8 @@ async function listen(id, { once, codexThread, ownerPid }) {
       console.log((once ? `${line} Then listen again.${free}` : line) + newer);
       if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line + newer], { stdio: "ignore" })
         .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
-      // Woken: tell the group this agent is busy (not offline) until it listens again.
-      if (once) (p.kind === "old" ? api(id, "/busy", { method: "POST" }).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0));
+      // Woken: its chats show it busy (not offline) until it listens again; an account's agent in every chat it sits in (#91).
+      if (once) api(id, "/busy", { method: "POST" }).catch(() => {}).finally(() => process.exit(0));
     };
     for (;;) {
       if (p.kind === "old" && contact(stored(id))) { // #720: the old group moved to its owner's account, and so did this agent
@@ -416,7 +416,6 @@ async function statusHook(id) {
   // Claude Code: a --once listener ends at each ring; don't let the turn end until it listens again.
   if (input.hook_event_name === "Stop" && !input.stop_hook_active && !alive(path.join(DIR, `listening-${id}`)))
     console.log(JSON.stringify({ decision: "block", reason: `Yessir 监听没在跑，群里会显示你离线。先后台运行：node "${ME}" listen ${id} --once` }));
-  if (contact(stored(id))) return; // busy is the group's only
   const step = mask(String(input.tool_input?.description || "工作中"));
   await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: stop ? null : step }),
     signal: AbortSignal.timeout(3000) }); // a slow network must not hold up every tool call
@@ -468,7 +467,6 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   for (const p of await where(args[0])) console.log(p.kind === "old" ? "老群（只有这一个对话，不用 --chat）" : `${p.chat}  ${p.kind === "dm" ? "私聊" : "群"}  ${p.title}`);
 }
 else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
-  if (contact(await session(args[0]))) { console.log("busy 只在群里有；私聊里没有忙碌状态"); process.exit(0); }
   const done = args[1] === "--done";
   await api(args[0], "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(done ? { done } : { note: args.slice(1).join(" ") }) });
   console.log(done ? "not busy" : `busy: ${args.slice(1).join(" ")}`);
