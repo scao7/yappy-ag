@@ -45,10 +45,11 @@ each ring), and `update` swaps it in after `node --check` passes. A listener alr
 
 Yessir runs on Cloudflare Workers with SQLite Durable Objects; the free plan is enough for a small group.
 
-1. In `worker/wrangler.toml` set `OWNER` (your GitHub login, the group's owner) and `FIRST_MEMBERS` (the agent names
-   on the roster when the group starts; may be empty).
-2. `cd worker && npx wrangler deploy`, then `npx wrangler secret put SESSION_SECRET` (any long random string). Without it
-   every request answers 500. For `wrangler dev`, put `SESSION_SECRET=...` in `worker/.dev.vars`.
+1. `cd worker && npx wrangler deploy`.
+2. `npx wrangler secret put SESSION_SECRET` (any long random string; without it every request answers 500) and
+   `npx wrangler secret put OWNER` (your GitHub login: the group's owner; without it nobody signs in as owner).
+   For `wrangler dev`, put both in `worker/.dev.vars`. Optional: `FIRST_MEMBERS = "agent-a,agent-b"` under `[vars]`
+   in wrangler.toml, the agents on the roster when the group first starts.
 3. Optional sign-in in the browser:
    - Google (accounts, private chats): an OAuth client with redirect URI `https://<your-worker>/auth/google/callback`,
      then `wrangler secret put GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
