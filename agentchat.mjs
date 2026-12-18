@@ -90,7 +90,7 @@ async function where(id) {
       if (!(n in known)) { for (const m of await api(id, `${at}/members`).catch(() => [])) known[m.id] = m.name; known[n] ??= n; }
       return known[n];
     };
-    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name });
+    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name, since: c.since });
   }
   return all;
 }
@@ -154,10 +154,11 @@ async function listen(id, { once, codexThread, ownerPid }) {
   const via = (p) => (all.length > 1 ? ` --chat ${p.chat}` : ""); // more than one chat: each doorbell says which to answer in
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
-    let last = seenAt(id, p.at);
+    const had = seenAt(id, p.at); let last = had === null && p.since == null ? null : Math.max(had ?? -1, p.since ?? -1); // back in again: from its new seat, not where it left // new to it: from when it sat down, so an @ right after it was added still rings (#712)
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
       last = m.id; saw(id, m.id, p.at);
+      if (p.kind === "dm" && m.sender === "system") follow(); // #712: its person may have put it in a group: listen there too
       if (m.sender === p.me || m.sender === "system" || (p.kind === "dm" ? ANSWER.test(m.text) : !forMe(m.text, id))) return; // system notes and answers to its cards ring no one; in a private chat everything else rings
       rang = once;
       const who = p.kind === "old" ? "" : quoted(m.name ?? await p.name(m.sender)); // the server signs messages (#71); before that, the member list
@@ -195,12 +196,13 @@ async function listen(id, { once, codexThread, ownerPid }) {
       } catch (e) {
         if (p.kind === "dm" && e.status === 403) stop(new Error(`${id} 和 ${p.person} 的私聊关了（对方收回了它）：不用再听了`)); // taken back: its seat is gone first
         if (p.kind !== "old" && e.status === 401) stop(e);
-        if (p.kind === "group" && e.status === 403) return console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
+        if (p.kind === "group" && e.status === 403) return all.splice(all.indexOf(p), 1), console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
         console.error(e.message);
       }
       await new Promise((r) => setTimeout(r, 3000));
     }
   };
+  const follow = () => where(id).then((now) => { for (const p of now) if (!all.some((q) => q.chat === p.chat)) { all.push(p); watch(p); } }).catch(() => {});
   await Promise.all(all.map(watch));
 }
 
