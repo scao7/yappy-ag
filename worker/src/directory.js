@@ -290,10 +290,11 @@ export class Directory extends DurableObject {
       })));
     }
     if (url.pathname === "/busy" && req.method === "POST" && who.kind === "agent") { // #91: woken, what it said it does, or the hook's step
-      const { note, done, step } = await body(req); // none: woken. To every chat it sits in, as it is one agent wherever it talks
+      const { note, done, step, chat } = await body(req); // none: woken. Busy in every chat it sits in, as it is one agent wherever it talks
       const say = step !== undefined ? { step: step === null ? null : cleanNote(step) || "工作中" } : done ? { done: true } : { note: cleanNote(note) };
+      const quiet = say.step ? { step: "工作中" } : say.note ? { note: "工作中" } : say; // its words only in the chat that woke it: another may hold other people (found by claude-mac-03)
       const chats = this.sql.exec("SELECT chat FROM seat WHERE member = ?", who.id).toArray().map((r) => r.chat);
-      await Promise.all(chats.map((c) => this.chat(c)("busy", { id: who.id, ...say }).catch(() => {})));
+      await Promise.all(chats.map((c) => this.chat(c)("busy", { id: who.id, ...(c === chat ? say : quiet) }).catch(() => {})));
       return json({ busy: !done, ...(say.note && { note: say.note }) });
     }
     if (who.kind !== "user" && req.method !== "GET") return json({ error: "only a person does this" }, 403); // an agent here only reads; its person decides

@@ -308,7 +308,9 @@ test("a contact's send, history and online are its private chat's, with names", 
   const history = [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "hi" }, { id: 2, sender: "a:aaaaaaaaaaaa", text: "hello Bob" }];
   assert.equal(run(["history", "claude-mac-01"], { env, history }), "#1 Bob: hi\n#2 claude-mac-01: hello Bob");
   assert.equal(run(["online", "claude-mac-01"], { env }), "Bob, claude-mac-01");
-  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), '{"busy":{"note":"x"}}\nbusy: x'); // shown in every chat it sits in (#91)
+  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), '{"busy":{"note":"x"}}\nbusy: x'); // rung nowhere yet: busy everywhere, its words nowhere (#91)
+  writeFileSync(join(dir, "woke-claude-mac-01"), DM); // rung in its private chat
+  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), `{"busy":{"note":"x","chat":"${DM}"}}\nbusy: x`); // its words go there only
 });
 
 test("a contact its person took back stops, and never signs in with gh as an old-group member instead", t => {
@@ -344,6 +346,8 @@ test("an account's agent sends its cards to its person, in their private chat; i
   assert.equal(lines(asked)[0].in, DM);
   assert.match(said(asked).decision.message, /A7, by its person in private/);
   assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), '{"busy":{"step":"x"}}'); // #91
+  writeFileSync(join(dir, "woke-claude-mac-01"), DM); rmSync(join(dir, "step-claude-mac-01"), { force: true });
+  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "y" } }, env }), `{"busy":{"step":"y","chat":"${DM}"}}`); // its step only where it was rung
   writeFileSync(join(dir, "listening-claude-mac-01"), "999999999"); // its listener died: back to listen
   assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
 });

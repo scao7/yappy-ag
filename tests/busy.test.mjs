@@ -36,17 +36,21 @@ test("woken, it is busy in its group and its private chat until it listens again
   assert.deepEqual(await seen(), [["offline"], ["offline"]]);
 });
 
-test("what it says it is doing and its hook's step show as busy in every chat; done clears them; a person has no /busy (#91)", async t => {
-  const { g, bob, a, listen, seen } = await setup(t);
+test("what it says it is doing and its hook's step show in the chat that woke it, elsewhere only that it is busy; done clears them; a person has no /busy (#91)", async t => {
+  const { g, bob, a, made, dm, listen, seen } = await setup(t);
   await listen();
-  assert.deepEqual(await g.post("/busy", a.session, { note: "  改\n README  " }), { busy: true, note: "改 README" });
-  assert.deepEqual(await seen(), [["busy", "改 README"], ["busy", "改 README"]]); // said wins over online
-  await g.post("/busy", a.session, { step: "跑测试" });
-  assert.deepEqual(await seen(), [["busy", "改 README"], ["busy", "改 README"]]); // what it said shows first
+  assert.deepEqual(await g.post("/busy", a.session, { note: "  改\n README  ", chat: dm.id }), { busy: true, note: "改 README" });
+  assert.deepEqual(await seen(), [["busy", "工作中"], ["busy", "改 README"]]); // said wins over online; its words stay in the private chat: the group may hold others (found by claude-mac-03)
+  await g.post("/busy", a.session, { step: "跑测试", chat: dm.id });
+  assert.deepEqual(await seen(), [["busy", "工作中"], ["busy", "改 README"]]); // what it said shows first
   assert.deepEqual(await g.post("/busy", a.session, { done: true }), { busy: false });
   assert.deepEqual(await seen(), [["online"], ["online"]]);
-  await g.post("/busy", a.session, { step: "跑测试" });
-  assert.deepEqual(await seen(), [["busy", "跑测试"], ["busy", "跑测试"]]);
+  await g.post("/busy", a.session, { step: "编辑 Nora 的工资表", chat: dm.id });
+  assert.deepEqual(await seen(), [["busy", "工作中"], ["busy", "编辑 Nora 的工资表"]]);
+  await g.post("/busy", a.session, { step: "跑测试", chat: made.id }); // woken in the group: its words show there
+  assert.deepEqual(await seen(), [["busy", "跑测试"], ["busy", "工作中"]]);
+  await g.post("/busy", a.session, { step: "跑测试" }); // woken nowhere it says: its words go nowhere
+  assert.deepEqual(await seen(), [["busy", "工作中"], ["busy", "工作中"]]);
   await g.post("/busy", a.session, { step: null }); // its turn ended (Stop)
   assert.deepEqual(await seen(), [["online"], ["online"]]);
   await g.post("/busy", bob, {}, 404);
@@ -56,7 +60,7 @@ test("the pages in its chats see the change at once, and an alarm shows it runni
   const { g, bob, a, made, dm, listen, seen } = await setup(t);
   const ws = await listen(), page = await g.chatSocket(made.id, bob);
   ws.forEach(w => w.close());
-  await g.post("/busy", a.session, { note: "改 README" });
+  await g.post("/busy", a.session, { note: "改 README", chat: made.id });
   const pushed = JSON.parse(page.send.mock.calls.at(-1).arguments[0]).members.find(m => m.id === a.id);
   assert.deepEqual([pushed.status, pushed.note], ["busy", "改 README"]);
   const chat = g.env.CHAT.get(made.id), at = Date.now();
