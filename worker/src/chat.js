@@ -2,7 +2,7 @@
 // Every request and every socket is checked against the seats: not seated, nothing (403), whatever the session.
 // Only the directory seats and unseats people (through /internal/, which the Worker refuses from outside).
 import { DurableObject } from "cloudflare:workers";
-import { sessionInfo } from "./common.js";
+import { body, sessionInfo } from "./common.js";
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
@@ -59,14 +59,14 @@ export class Chat extends DurableObject {
       this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
     }
-    const body = req.method === "POST" ? await req.json().catch(() => ({})) : null; // read first: nothing is awaited between the seat check and what it allows
+    const sent = req.method === "POST" ? await body(req) : null; // read first: nothing is awaited between the seat check and what it allows
     if (!this.seated(who?.id)) return json({ error: "not in this chat" }, 403);
     if (url.pathname === "/history" && req.method === "GET") {
       const after = Number(url.searchParams.get("after")) || 0;
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/send" && req.method === "POST") {
-      const id = this.post(who.id, body.text);
+      const id = this.post(who.id, sent.text);
       return id ? json({ id }) : json({ error: "text: 1–4000 characters" }, 400);
     }
     if (url.pathname === "/search" && req.method === "GET") {

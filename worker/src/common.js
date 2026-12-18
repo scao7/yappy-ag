@@ -1,4 +1,6 @@
 // What the group (index.js), the directory (directory.js) and the chats (chat.js) share: sessions, invite timing, the join lines.
+// A request's JSON object; anything else (no body, bad JSON, null, a list) reads as {}: a field is then simply missing (found by codex-mac-01).
+export const body = async (req) => { const v = await req.json().catch(() => null); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
 export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 // Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
 export const joinLines = (origin, link) =>

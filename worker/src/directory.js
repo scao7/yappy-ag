@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, body } from "./common.js";
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 // What others see: any script, one line, no @ (it would read as a mention), not a name the system answers to.
@@ -83,7 +83,7 @@ export class Directory extends DurableObject {
   }
   // An agent asks with its person's invite, a name and its machine; the person checks the short code in their contacts and lets it in.
   async ask(req) {
-    const { invite, id, device } = await req.json().catch(() => ({}));
+    const { invite, id, device } = await body(req);
     const inv = this.sql.exec("SELECT owner, at, used FROM invite WHERE code = ? AND kind = 'agent'", String(invite || "")).toArray()[0];
     if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "邀请链接无效、用过了或过期了，请对方重新邀请" }, 403);
     const name = String(id || "");
@@ -141,7 +141,7 @@ export class Directory extends DurableObject {
     }
     if (url.pathname === "/contacts" && req.method === "GET") return json(this.contacts(who));
     if (url.pathname === "/chats/dm" && req.method === "POST") { // open (or reopen) the private chat with a contact: an agent may too, with its person
-      const other = String((await req.json().catch(() => ({}))).with || ""), id = `dm~${[who.id, other].sort().join("~")}`;
+      const other = String((await body(req)).with || ""), id = `dm~${[who.id, other].sort().join("~")}`;
       return this.one(id, async () => {
         if (!this.contactOf(who.id, other)) return json({ error: "只能和自己的联系人私聊" }, 403); // asked in turn: a removal before this one has run
         const peer = this.who(other);
@@ -160,9 +160,9 @@ export class Directory extends DurableObject {
       })));
     }
     if (who.kind !== "user" && req.method !== "GET") return json({ error: "only a person does this" }, 403); // an agent here only reads; its person decides
-    const body = req.method === "GET" || req.method === "DELETE" ? {} : await req.clone().json().catch(() => ({}));
+    const sent = req.method === "GET" || req.method === "DELETE" ? {} : await body(req.clone());
     if (url.pathname === "/invites" && req.method === "POST") { // agents only: a person becomes a contact by a link (below)
-      if (body.kind && body.kind !== "agent") return json({ error: "人用联系人链接加：POST /contacts/link" }, 400);
+      if (sent.kind && sent.kind !== "agent") return json({ error: "人用联系人链接加：POST /contacts/link" }, 400);
       const code = `c_${hex()}`, link = `${url.origin}/invite/${code}`;
       this.sql.exec("INSERT INTO invite(code, kind, owner, at) VALUES (?, 'agent', ?, ?)", code, who.id, Date.now());
       return json({ link, kind: "agent", say: `做我的联系人（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
@@ -171,9 +171,9 @@ export class Directory extends DurableObject {
     if (pd && req.method === "POST") {
       const row = this.request(Number(pd[1]));
       if (!row || row.owner !== who.id) return json({ error: "no such request" }, 404); // someone else's: not even that it exists
-      if (!["allow", "deny"].includes(body.decision)) return json({ error: "decision: allow | deny" }, 400);
+      if (!["allow", "deny"].includes(sent.decision)) return json({ error: "decision: allow | deny" }, 400);
       if (row.status !== "pending") return json({ id: row.n, status: row.status }, 409);
-      if (body.decision === "deny") {
+      if (sent.decision === "deny") {
         this.sql.exec("UPDATE joinreq SET status = 'refused' WHERE n = ?", row.n);
         return json({ id: row.n, status: "refused" });
       }
@@ -188,10 +188,10 @@ export class Directory extends DurableObject {
       return json({ link, code, say: `加我为联系人：用 Gmail 登录后打开 ${link} 。链接只能用一次，24 小时内有效。` });
     }
     if (url.pathname === "/contacts/accept" && req.method === "POST") {
-      const inv = this.sql.exec("SELECT owner, at, used FROM invite WHERE code = ? AND kind = 'contact'", String(body.code || "")).toArray()[0];
+      const inv = this.sql.exec("SELECT owner, at, used FROM invite WHERE code = ? AND kind = 'contact'", String(sent.code || "")).toArray()[0];
       if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "链接无效、用过了或过期了，请对方重新发" }, 403);
       if (inv.owner === who.id) return json({ error: "这是你自己的链接，发给别人" }, 400); // and it stays usable
-      this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), body.code);
+      this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), sent.code);
       const [a, b] = [inv.owner, who.id].sort();
       this.sql.exec("INSERT OR IGNORE INTO contact(a, b, at) VALUES (?, ?, ?)", a, b, Date.now());
       const o = this.account(inv.owner);
@@ -213,7 +213,7 @@ export class Directory extends DurableObject {
       });
     }
     if (url.pathname === "/me" && req.method === "PATCH") {
-      const name = displayName(body.name);
+      const name = displayName(sent.name);
       if (!nameOk(name)) return json({ error: "名字 1–40 个字，一行，不能有 @，也不能叫 human / system / all / 群主" }, 400);
       if (await this.taken(name)) return json({ error: `「${name}」是群里已有的 agent 或人的名字，换一个` }, 409);
       this.sql.exec("UPDATE account SET name = ? WHERE id = ?", name, who.id);

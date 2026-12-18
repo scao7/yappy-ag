@@ -184,3 +184,16 @@ test("a chat's own doors answer the directory only, and a chat that opened witho
   await g.remove(`/contacts/${ids.carol}`, bob);
   for (const s of [bob, carol]) await g.get(`/g/${encodeURIComponent(dm)}/history`, s, 403);
 });
+
+test("a body that is JSON null, or a door asked with the wrong method, gets a plain 4xx (found by codex-mac-01)", async t => {
+  const { g, bob, agentOf } = await setup(t);
+  const a = await agentOf(bob, "claude-mac-01"), { session: human } = await g.post("/human/setup", null, { password: "owner-password" });
+  const dm = encodeURIComponent((await g.post("/chats/dm", bob, { with: a.id })).id);
+  const status = async (method, path, token, b) => (await g.raw(method, path, token, b)).status;
+  assert.equal(await status("POST", `/g/${dm}/send`, bob, null), 400); // in a private chat: nothing to send
+  assert.equal(await status("POST", "/chats/dm", bob, null), 403); // with nobody
+  assert.equal(await status("POST", "/contacts/pending/1", bob, null), 400); // no decision
+  assert.equal(await status("POST", "/send", human, null), 400); // in the old group
+  for (const m of ["PUT", "DELETE", "PATCH"]) assert.equal(await status(m, `/g/${dm}/history`, bob), 404, m);
+  assert.equal(await status("GET", `/g/${dm}/send`, bob), 404);
+});
