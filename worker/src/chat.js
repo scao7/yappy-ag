@@ -51,7 +51,7 @@ export class Chat extends DurableObject {
         this.know(m.id, m.name);
       }
       this.tell({ members: this.members() });
-      return json({ ok: true });
+      return json({ ok: true, last: this.last()?.id ?? 0 }); // what was said before they came in
     }
     if (url.pathname === "/internal/leave" && req.method === "POST") { // unseat them: their sockets close now, their requests fail from now
       const { ids } = await req.json();

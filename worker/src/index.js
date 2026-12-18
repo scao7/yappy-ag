@@ -62,7 +62,7 @@ export default {
       if (!(await contactJoin(req, url))) return room.fetch(req);
       // The directory hands an approved agent's id and generation over once; only this Worker signs sessions.
       const r = await dir.fetch(req), j = await r.clone().json();
-      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, session: await newSession(env, "agent", j.id, j.gen) }) : r;
+      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, since: j.since, session: await newSession(env, "agent", j.id, j.gen) }) : r;
     }
     // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
     // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
@@ -104,7 +104,9 @@ export default {
 
     // People: Google sign-in (#39). The account lives in the directory, not in any one group.
     const google = async (u) => { // Google has vouched for this person: their account, made the first time
-      const { id, gen } = await (await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify(u) }))).json();
+      const r = await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify({ ...u, ip: req.headers.get("cf-connecting-ip") }) }));
+      if (!r.ok) return new Response((await r.json()).error, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      const { id, gen } = await r.json();
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
     };
     if (url.pathname === "/auth/google" && env.GOOGLE_CLIENT_ID) {
