@@ -110,6 +110,13 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .kb button{flex:1;min-width:0;padding:10px 8px;border-radius:10px;background:var(--key);color:#fff;font-weight:600;font-size:14.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .kb button:hover{filter:brightness(1.12)}.kb button:disabled{opacity:.55;cursor:default}
 #newer{position:absolute;right:18px;bottom:84px;width:46px;height:46px;border-radius:50%;background:var(--bg);color:var(--mute);box-shadow:0 1px 5px rgba(0,0,0,.25);display:none;font-size:20px}
+#doing{display:none;gap:6px;padding:4px 14px 0;overflow:hidden}#doing.on{display:flex}
+#doing .one{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;background:var(--bg);border-radius:14px;box-shadow:var(--shadow);padding:3px 10px 3px 3px;font-size:13px;color:var(--mute);cursor:pointer}
+#doing .one .av{width:22px;height:22px;font-size:11px}#doing .one b{color:var(--text);font-weight:600;flex:none}
+#doing .one span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}#doing .n{flex:none;align-self:center;font-size:13px;color:var(--mute);background:var(--bg);border-radius:14px;padding:4px 9px;box-shadow:var(--shadow)}
+#doing .dots{display:inline-flex;gap:2px;flex:none}#doing .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
+#doing .dots i:nth-child(2){animation-delay:.2s}#doing .dots i:nth-child(3){animation-delay:.4s}@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+main:has(#doing.on) #newer{bottom:118px}
 #newer:after{content:attr(data-n);position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 6px;line-height:19px}
 form{position:relative;display:flex;align-items:flex-end;gap:8px;padding:6px 14px calc(12px + env(safe-area-inset-bottom))}
 .box{flex:1;min-width:0;background:var(--bg);border-radius:18px;box-shadow:var(--shadow)}
@@ -139,6 +146,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 <div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
+<div id="doing"></div>
 <form id="f"><div id="pick"></div><div class="box">
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
@@ -441,7 +449,21 @@ function memRow(n, sub) {
   const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : (st === "busy" ? `忙碌 · ${notes[n] || where(n)}` : where(n)))));
   b.append(a, w); b.role = "button"; b.tabIndex = 0; return b;
 }
+// Who is working on what right now, above the input, like 「对方正在输入…」 (#40): the step a status hook reported, or what the agent said.
+function doing() {
+  const box = $("doing"), busy = (roster || []).filter((n) => n !== me && stateOf(n) === "busy"), wide = Math.max(1, Math.floor((log.clientWidth - 90) / 300)); // as many as fit with their step readable
+  stick(() => {
+    box.replaceChildren(); box.classList.toggle("on", busy.length > 0);
+    busy.slice(0, wide).forEach((n) => {
+      const one = el("div", "one"), dots = el("span", "dots"); dots.append(el("i"), el("i"), el("i"));
+      one.append(avatar(n), el("b", null, name(n)), el("span", null, notes[n] || "工作中"), dots); one.title = `@${n}`; one.onclick = () => mention(n);
+      box.append(one);
+    });
+    if (busy.length > wide) { const more = el("button", "n", `+${busy.length - wide} 在忙`); more.type = "button"; more.onclick = () => document.body.classList.add("side"); box.append(more); } // the drawer lists every step
+  });
+}
 function members() {
+  doing();
   const box = $("members"); box.replaceChildren();
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
