@@ -437,6 +437,14 @@ test("a chat with nothing in it yet is marked from its start: what comes between
   assert.match(next, /^\[Yessir\] private message #1 from 「Bob」/);
 });
 
+// Found by claude-mac-03 (#817): an agent that became its person's without join (the old group moved, #720) has no mark there.
+test("a private chat it has no mark for is read from its start: its person's words from before its first listen still ring", t => {
+  const { dir, run } = sandbox(t);
+  const env = asContact(dir);
+  const first = run(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 1, sender: "system", text: "Bob 把老群搬到了这里" }, { id: 2, sender: "u:bbbbbbbbbbbb", text: "搬完就说的" }], messages: [] });
+  assert.match(first, /^\[Yessir\] private message #2 from 「Bob」/);
+});
+
 test("in private, its person's answer to a card rings no one: the gate hook is waiting for it, not the agent", t => {
   const { dir, run } = sandbox(t);
   const out = run(["listen", "claude-mac-01"], { env: asContact(dir), history: [], messages: [
