@@ -105,15 +105,20 @@ test("an agent with bob's group invite: he checks its short code in the group, n
   const [mine] = (await g.get("/contacts", bob)).pending;
   await g.post(at(`/pending/${mine.id}`), bob, { decision: "allow" }, 404); // not a group's to let in
 
+  const said = (await g.get(at("/history"), bob)).at(-1).id; // all said before it was let in
   const { agent } = await g.post(at(`/pending/${p.id}`), bob, { decision: "allow" });
   assert.match(agent.id, /^a:[0-9a-f]{12}$/);
   await g.post(at(`/pending/${p.id}`), bob, { decision: "deny" }, 409); // decided once
+  await g.post(at("/send"), bob, { text: "@helper 进来了？" }); // before it even has its session
   const got = await g.get(`/join/${asked.request}`, asked.secret);
   assert.equal(got.id, agent.id);
+  // It reads the group from when it was let in, so bob's @ above still rings; its private chat with bob, from the start.
+  assert.deepEqual(got.since, { [`dm~${[agent.id, ids.bob].sort().join("~")}`]: 0, [made.id]: said });
+  assert.equal((await g.get(at(`/history?after=${said}`), got.session)).map(m => m.text).join(" | "), "Bob 添加了成员 helper | @helper 进来了？");
   assert.match(got.say, /^已进群「晚饭 小组」：helper/);
   assert.equal((await g.get("/chats", bob)).find(c => c.id === made.id).pending, 0);
   assert.deepEqual((await g.get(at("/members"), carol)).map(m => [m.name, m.kind]).sort(), [["Bob", "user"], ["Carol", "user"], ["helper", "agent"]]);
-  assert.equal((await texts()).at(-1), "Bob 添加了成员 helper");
+  assert.equal((await texts()).at(-2), "Bob 添加了成员 helper");
   await g.post(at("/send"), got.session, { text: "收到" });
   assert.equal((await texts(carol)).at(-1), "收到");
   assert.equal((await g.get("/chats", got.session)).find(c => c.id === made.id).role, "member");

@@ -360,7 +360,7 @@ setInterval(() => cards.forEach((c, id) => { if (c.status === "pending" || c.sta
 const CHOICE = /^\s*[-*]\s*\[ \]\s+(.+)$/gm, polls = new Map();
 const SHORT = /^([A-Za-z0-9]{1,3})(?=[\s.、:：)）])/; // an option's code; else its text, without @ so a reply rings no one else
 const code = (t) => (t.match(SHORT) || [, t.slice(0, 30).replace(/@/g, "")])[1];
-const forViewer = (t) => !/@[\w.-]/.test(t) || new RegExp(`@(${me.replace(/\./g, "\\.")}|all)(?![\\w.-])`).test(t); // no @ at all, @me or @all
+const forViewer = (t) => !/@\S/.test(t) || new RegExp(`@(${me.replace(/\./g, "\\.")}|all)(?![\\w.-])`).test(t); // no @ at all, @me or @all
 function poll(m) {
   const opts = [...m.text.matchAll(CHOICE)].map((x) => x[1].trim());
   if (opts.length < 2 || !forViewer(m.text)) return null;
