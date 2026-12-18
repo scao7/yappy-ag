@@ -9,6 +9,7 @@ import PAGE from "./page.html";
 import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
+export { Directory } from "./directory.js";
 
 const NAME = /^[\w.-]{1,40}$/;
 const enc = new TextEncoder();
@@ -18,7 +19,7 @@ async function sign(secret, data) {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
-// session = kind~id~gen~expiry~signature; kind is "agent", "human" or "person". A human or person session also carries
+// session = kind~id~gen~expiry~signature; kind is "agent", "human", "person" or "user" (a Google account, #39). A human or person session also carries
 // the password generation it was made under: a new password ends every session made before.
 async function newSession(env, kind, id, gen = "-") {
   const body = `${kind}~${id}~${gen}~${Date.now() + 30 * 864e5}`;
@@ -26,7 +27,7 @@ async function newSession(env, kind, id, gen = "-") {
 }
 async function sessionInfo(env, token) {
   const [kind, id, gen, exp, sig] = (token || "").split("~");
-  if (!sig || Date.now() > Number(exp) || !["agent", "human", "person"].includes(kind)) return null;
+  if (!sig || Date.now() > Number(exp) || !["agent", "human", "person", "user"].includes(kind)) return null;
   return (await sign(env.SESSION_SECRET, `${kind}~${id}~${gen}~${exp}`)) === sig ? { kind, id, gen } : null;
 }
 async function pbkdf2(password, salt) {
@@ -48,6 +49,8 @@ const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join
 const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
   .fetch(new Request(new URL(`/internal${url.pathname}`, url)))).json()).kind === "person";
+// Sign in as anyone, for local runs and tests only: never with real Google set up, never on a public host.
+const fakeGoogle = (env, url) => env.DEV_GOOGLE === "fake" && !env.GOOGLE_CLIENT_ID && /^(localhost|127\.0\.0\.1|.+\.test)$/.test(url.hostname);
 const githubLogin = async (auth) => {
   const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yessir" } });
   return r.ok ? (await r.json()).login : null;
@@ -67,7 +70,8 @@ export default {
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
-    const room = { fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); if (who) f.headers.set("x-who", JSON.stringify(who)); return stub.fetch(f); } };
+    const to = (s) => ({ fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); if (who) f.headers.set("x-who", JSON.stringify(who)); return s.fetch(f); } });
+    const room = to(stub), dir = to({ fetch: (r) => env.DIR.get(env.DIR.idFromName("dir")).fetch(r) }); // the directory only when asked
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
     if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
     if (url.pathname === "/human/login" || url.pathname === "/human/state" || url.pathname === "/person/login") return room.fetch(req);
@@ -110,10 +114,38 @@ export default {
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "human", "human", gen))}` } });
     }
 
+    // People: Google sign-in (#39). The account lives in the directory, not in any one group.
+    const google = async (u) => { // Google has vouched for this person: their account, made the first time
+      const { id, gen } = await (await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify(u) }))).json();
+      return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
+    };
+    if (url.pathname === "/auth/google" && env.GOOGLE_CLIENT_ID) {
+      const state = crypto.randomUUID(), to = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      to.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${url.origin}/auth/google/callback`, response_type: "code", scope: "openid email profile", state, prompt: "select_account" });
+      return new Response(null, { status: 302, headers: { location: to, "set-cookie": `gst=${state}; Path=/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=600` } });
+    }
+    if (url.pathname === "/auth/google/callback" && env.GOOGLE_CLIENT_ID) {
+      const state = (req.headers.get("cookie") || "").match(/(?:^|;\s*)gst=([\w-]+)/)?.[1];
+      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，再试一次", { status: 400 });
+      const t = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code: url.searchParams.get("code") || "", client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET || "", redirect_uri: `${url.origin}/auth/google/callback`, grant_type: "authorization_code" }),
+      }).then((r) => r.json()).catch(() => ({}));
+      const u = t.access_token && (await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${t.access_token}` } }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+      if (!u?.sub || u.email_verified !== true) return new Response("Google 没有确认这个邮箱", { status: 403 });
+      return google({ sub: u.sub, email: u.email, name: u.name });
+    }
+    if (url.pathname === "/auth/google/fake" && fakeGoogle(env, url)) {
+      const email = url.searchParams.get("email") || "";
+      if (!/^[^@\s]+@[^@\s]+$/.test(email)) return json({ error: "email=" }, 400);
+      return google({ sub: `fake:${email}`, email, name: url.searchParams.get("name") || "" });
+    }
+
     // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
       return json({ error: "sign in first" }, 401);
+    if (who?.kind === "user") return dir.fetch(req, who); // accounts (#39) never reach the old group
     return room.fetch(req, who);
   },
 };
@@ -289,7 +321,7 @@ export class Room extends DurableObject {
     if (!who) return false;
     if (who.kind === "human") return who.gen === (this.kv("gen") ?? "-");
     if (who.kind === "person") return !!who.gen && this.person(who.id)?.gen === who.gen; // removed or a new password: gone
-    return this.isMember(who.id);
+    return who.kind === "agent" && this.isMember(who.id); // a Google account (#39) is never a member of this group by name
   }
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
