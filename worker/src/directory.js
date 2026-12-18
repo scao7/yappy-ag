@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { INVITE_MS, JOIN_MS, joinLines, body } from "./common.js";
 
+const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 // What others see: any script, one line, no @ (it would read as a mention), not a name the system answers to.
 export const displayName = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "");
@@ -18,6 +19,7 @@ export class Directory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.signups = new Map(); // ip -> new accounts' times this hour
     // sub: Google's own id for the person (an email can change hands); gen: a new one ends every older session.
     this.sql.exec("CREATE TABLE IF NOT EXISTS account(id TEXT PRIMARY KEY, sub TEXT UNIQUE, email TEXT, name TEXT, gen TEXT, created INTEGER)");
     // 1b: a person's agents are their contacts, in no group. kind "agent": an agent asks with it; "contact": another person accepts it.
@@ -156,13 +158,20 @@ export class Directory extends DurableObject {
     return r.ok && (await r.json()).taken;
   }
 
+  invitedLately(owner) { // counted from the table, so a sleeping directory forgets nothing
+    return this.sql.exec("SELECT COUNT(*) AS n FROM invite WHERE owner = ? AND at > ?", owner, Date.now() - HOUR).one().n >= INVITES_PER_HOUR;
+  }
+
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
     // Only the Worker reaches /internal/ (it refuses the path from outside): Google has vouched for this person.
     if (url.pathname === "/internal/google" && req.method === "POST") {
-      const { sub, email, name } = await req.json();
+      const { sub, email, name, ip = "" } = await req.json();
       const had = this.sql.exec("SELECT id, gen FROM account WHERE sub = ?", sub).toArray()[0];
       if (had) { this.sql.exec("UPDATE account SET email = ? WHERE id = ?", email, had.id); return json(had); } // their own name stays theirs
+      const now = Date.now(), recent = (this.signups.get(ip) || []).filter((t) => now - t < HOUR);
+      if (ip && recent.length >= SIGNUPS_PER_HOUR) return json({ error: "太快了：这个网络一小时内注册的账号太多，请稍后再试" }, 429);
+      if (ip) this.signups.set(ip, [...recent, now]); // shortcut: in memory, gone when the directory sleeps; quiet means no flood
       let n = displayName(name);
       if (!nameOk(n) || (await this.taken(n))) n = displayName(String(email).split("@")[0]).slice(0, 40);
       if (!nameOk(n) || (await this.taken(n))) n = `用户${Math.floor(1000 + Math.random() * 9000)}`;
@@ -207,6 +216,7 @@ export class Directory extends DurableObject {
     const sent = req.method === "GET" || req.method === "DELETE" ? {} : await body(req.clone());
     if (url.pathname === "/invites" && req.method === "POST") { // agents only: a person becomes a contact by a link (below)
       if (sent.kind && sent.kind !== "agent") return json({ error: "人用联系人链接加：POST /contacts/link" }, 400);
+      if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
       const code = `c_${hex()}`, link = `${url.origin}/invite/${code}`;
       this.sql.exec("INSERT INTO invite(code, kind, owner, at) VALUES (?, 'agent', ?, ?)", code, who.id, Date.now());
       return json({ link, kind: "agent", say: `做我的联系人（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
@@ -227,6 +237,7 @@ export class Directory extends DurableObject {
       return json({ id: row.n, status: "approved", agent: { ...a, kind: "agent", owner: who.id } });
     }
     if (url.pathname === "/contacts/link" && req.method === "POST") { // one person to another: a one-time link
+      if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
       const code = hex(), link = `${url.origin}/contact/${code}`;
       this.sql.exec("INSERT INTO invite(code, kind, owner, at) VALUES (?, 'contact', ?, ?)", code, who.id, Date.now());
       return json({ link, code, say: `加我为联系人：用 Gmail 登录后打开 ${link} 。链接只能用一次，24 小时内有效。` });
@@ -298,11 +309,13 @@ export class Directory extends DurableObject {
       if (g.owner !== who.id) return json({ error: "只有群主能做" }, 403);
       if (door === "invites" && req.method === "POST") {
         if (sent.kind === "agent") { // the agent runs agentchat join with it; the owner checks its short code (#433: straight into this group)
+          if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
           const code = `g_${hex()}`, link = `${url.origin}/invite/${code}`;
           this.sql.exec("INSERT INTO invite(code, kind, owner, at, chat) VALUES (?, 'agent', ?, ?, ?)", code, who.id, Date.now(), g.id);
           return json({ link, kind: "agent", say: `进群「${g.name}」（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n群主核对短码同意后，你就在群里了。链接只能用一次，24 小时内有效。` });
         }
         if (sent.kind === "person") {
+          if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
           const code = hex(), link = `${url.origin}/group/${code}`;
           this.sql.exec("INSERT INTO invite(code, kind, owner, at, chat) VALUES (?, 'person', ?, ?, ?)", code, who.id, Date.now(), g.id);
           return json({ link, code, kind: "person", say: `进群「${g.name}」：用 Gmail 登录后打开 ${link} 。链接只能用一次，24 小时内有效。` });
