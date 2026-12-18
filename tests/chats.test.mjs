@@ -198,3 +198,23 @@ test("a body that is JSON null, or a door asked with the wrong method, gets a pl
   for (const m of ["PUT", "DELETE", "PATCH"]) assert.equal(await status(m, `/g/${dm}/history`, bob), 404, m);
   assert.equal(await status("GET", `/g/${dm}/send`, bob), 404);
 });
+
+test("a chat tells who went offline when a socket closes, and holds a sender to 60 messages a minute (#68)", async t => {
+  const { g, bob, agentOf } = await setup(t);
+  const a = await agentOf(bob, "claude-mac-01");
+  const dm = (await g.post("/chats/dm", bob, { with: a.id })).id, at = p => `/g/${encodeURIComponent(dm)}${p}`;
+  const mine = await g.chatSocket(dm, bob), its = await g.chatSocket(dm, a.session);
+  assert.equal(lastSent(mine).members.find(m => m.id === a.id).status, "online");
+  await g.env.CHAT.get(dm).webSocketClose(its, 1000);
+  assert.equal(lastSent(mine).members.find(m => m.id === a.id).status, "offline");
+
+  for (let i = 1; i <= 60; i++) await g.post(at("/send"), a.session, { text: `第 ${i} 条` });
+  assert.match((await g.post(at("/send"), a.session, { text: "第 61 条" }, 429)).error, /太快了/);
+  await g.post(at("/send"), bob, { text: "别人不受影响" });
+  g.advance(60_000);
+  await g.post(at("/send"), a.session, { text: "一分钟后又能发了" });
+  const chat = g.env.CHAT.get(dm);
+  for (let i = 1; i <= 60; i++) await chat.webSocketMessage(mine, JSON.stringify({ text: `页面第 ${i} 条` })); // bob's one above is a minute old: out of the window
+  await chat.webSocketMessage(mine, JSON.stringify({ text: "多出来的一条" }));
+  assert.deepEqual([/太快了/.test(lastSent(mine).error), lastSent(mine).text], [true, "多出来的一条"]); // not sent; the page puts it back
+});

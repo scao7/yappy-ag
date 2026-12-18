@@ -35,7 +35,8 @@ export function group(t, vars = {}, roomId = "main") {
     CHAT: { idFromName: name => name, get: name => chats.get(name) ?? chats.set(name, chatOf()).get(name) }, // one per conversation (#39)
     DEV_GOOGLE: "fake", ...vars,
   };
-  const room = new Room({ id: roomId, storage: { sql }, getWebSockets: () => [...sockets] }, env);
+  const alarm = { at: null }; // when the room asked to be woken (#68)
+  const room = new Room({ id: roomId, storage: { sql, setAlarm: (at) => { alarm.at = at; } }, getWebSockets: () => [...sockets] }, env);
   const directory = new Directory({ storage: { sql: store(t) } }, env);
   const chats = new Map();
   function chatOf() { const sockets = new Set(); const c = new Chat({ storage: { sql: store(t) }, getWebSockets: () => [...sockets] }, env); c.sockets$ = sockets; return c; }
@@ -80,8 +81,9 @@ export function group(t, vars = {}, roomId = "main") {
     };
     sockets.add(ws);
     await room.webSocketMessage(ws, JSON.stringify({ auth: session }));
-    assert.equal(ws.send.mock.callCount(), 1);
+    assert.equal(ws.send.mock.callCount(), 2); // signed in, then who is here (#68)
     assert.equal(JSON.parse(ws.send.mock.calls[0].arguments[0]).signedIn, true);
+    assert.ok(JSON.parse(ws.send.mock.calls[1].arguments[0]).members);
     return ws;
   }
   const page = (path, headers = {}) => worker.fetch(new Request(/^https?:/.test(path) ? path : "https://group.test" + path, { headers }), env); // raw response, no JSON
@@ -105,5 +107,5 @@ export function group(t, vars = {}, roomId = "main") {
     const r = await worker.fetch(new Request("https://group.test" + path, { method, headers: { "content-type": "application/json", ...(token && { authorization: "Bearer " + token }) }, body: JSON.stringify(body) }), env);
     return { status: r.status, body: await r.json() };
   }
-  return { get, post, patch, remove, raw, login, connect, tryConnect, chatSocket, page, user, google, env, advance: ms => { now += ms; } };
+  return { get, post, patch, remove, raw, login, connect, tryConnect, chatSocket, page, user, google, env, room, alarm, sockets, advance: ms => { now += ms; } };
 }

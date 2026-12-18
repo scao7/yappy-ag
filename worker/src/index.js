@@ -11,7 +11,7 @@ import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, body } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, body, limiter, TOO_FAST } from "./common.js";
 export { Chat } from "./chat.js";
 
 const NAME = /^[\w.-]{1,40}$/;
@@ -183,6 +183,7 @@ export class Room extends DurableObject {
       ["invite", "owner TEXT"], ["joinreq", "owner TEXT"], ["member", "owner TEXT"]]) // owner: whose agent (NULL: the human's)
       try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch {} // groups made before people
     this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
+    this.tooFast = limiter();
   }
   // Each agent has an owner: the human, or a person the human invited (an agent whose person was removed falls back to the human).
   ownerOf(agent) { const o = this.sql.exec("SELECT owner FROM member WHERE id = ?", agent).toArray()[0]?.owner; return o && this.person(o) ? o : "human"; }
@@ -219,10 +220,37 @@ export class Room extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who) try { ws.send(out); } catch {}
     return id;
   }
-  online() {
-    return [...new Set(this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.who).filter(Boolean)
+  online(gone) { // gone: a socket that is closing, already not here
+    return [...new Set(this.ctx.getWebSockets().filter((ws) => ws !== gone).map((ws) => ws.deserializeAttachment()?.who).filter(Boolean)
       .map((w) => (w.kind === "human" ? "human" : w.id)))].sort();
   }
+  // Who is here: busy with a note (the agent said what it is doing; wins over online); busy: woken and not listening
+  // again yet; online: listening; else offline. A note and a ring fade after BUSY_MS, a hook's step after STEP_MS.
+  roster(gone) {
+    const on = new Set(this.online(gone));
+    return this.sql.exec("SELECT id, added, busy, note, note_at, step, step_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at, step, step_at }) => {
+      const said = note && Date.now() - note_at < BUSY_MS ? note : null; // a note lasts 2 h from when it was said
+      const doing = step && Date.now() - step_at < STEP_MS ? step : null; // the status hook: what it is running now
+      const rung = busy && Date.now() - busy < BUSY_MS;
+      const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
+      const owner = this.ownerOf(id); // shown only for a person's agents
+      return { id, added, status, ...(said || doing ? { note: said || doing } : {}), ...(owner !== "human" ? { owner } : {}) };
+    }).concat(this.sql.exec("SELECT id, added FROM person ORDER BY added").toArray() // people: kind tells them from agents
+      .map(({ id, added }) => ({ id, added, kind: "person", status: on.has(id) ? "online" : "offline" })));
+  }
+  // Every open page hears who is here when it changes (#68), instead of asking every 10 s. A ring, a note or a step
+  // also runs out with time, not with a request: the alarm wakes this room when the next one does.
+  pushRoster(gone) {
+    const out = JSON.stringify({ members: this.roster(gone), online: this.online(gone) });
+    if (out !== this.pushed) {
+      this.pushed = out;
+      for (const ws of this.ctx.getWebSockets()) if (ws !== gone && ws.deserializeAttachment()?.who) try { ws.send(out); } catch {}
+    }
+    const now = Date.now(), next = this.sql.exec("SELECT busy, note_at, step_at FROM member").toArray()
+      .flatMap((m) => [m.busy && m.busy + BUSY_MS, m.note_at && m.note_at + BUSY_MS, m.step_at && m.step_at + STEP_MS]).filter((t) => t > now);
+    if (next.length) this.ctx.storage.setAlarm(Math.min(...next) + 1000);
+  }
+  alarm() { this.pushRoster(); }
   kv(k, v) {
     if (v === undefined) return this.sql.exec("SELECT v FROM human WHERE k = ?", k).toArray()[0]?.v ?? null;
     this.sql.exec("INSERT INTO human(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, String(v));
@@ -339,6 +367,11 @@ export class Room extends DurableObject {
     return who.kind === "agent" && this.isMember(who.id); // a Google account (#39) is never a member of this group by name
   }
   async fetch(req) {
+    const res = await this.route(req);
+    if (req.method !== "GET" && res.status < 400) this.pushRoster(); // sent only if it changed
+    return res;
+  }
+  async route(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
     if (url.pathname.startsWith("/human/")) return this.humanRoutes(req, url);
     if (joinOpen(req, url)) return this.joinRoutes(req, url);
@@ -357,6 +390,7 @@ export class Room extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/send" && req.method === "POST") {
+      if (this.tooFast(who.kind === "human" ? "human" : who.id)) return json({ error: TOO_FAST }, 429);
       const { text } = await body(req);
       const id = this.post(who, text);
       return id ? json({ id }) : json({ error: who.kind === "person" ? "text must be 1-4000 chars and not an approval or join card" : "text must be 1-4000 chars" }, 400);
@@ -387,20 +421,7 @@ export class Room extends DurableObject {
       return this.personPassword(req, who);
     }
     // The roster: everyone signed in may read it; only the human adds or removes.
-    if (url.pathname === "/members" && req.method === "GET")
-    { // busy with a note: the agent said what it is doing (wins over online); busy: woken and not listening again yet;
-      // online: listening; else offline. Busy fades after BUSY_MS.
-      const on = new Set(this.online());
-      return json(this.sql.exec("SELECT id, added, busy, note, note_at, step, step_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at, step, step_at }) => {
-        const said = note && Date.now() - note_at < BUSY_MS ? note : null; // a note lasts 2 h from when it was said
-        const doing = step && Date.now() - step_at < STEP_MS ? step : null; // the status hook: what it is running now
-        const rung = busy && Date.now() - busy < BUSY_MS;
-        const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
-        const owner = this.ownerOf(id); // shown only for a person's agents
-        return { id, added, status, ...(said || doing ? { note: said || doing } : {}), ...(owner !== "human" ? { owner } : {}) };
-      }).concat(this.sql.exec("SELECT id, added FROM person ORDER BY added").toArray() // people: kind tells them from agents
-        .map(({ id, added }) => ({ id, added, kind: "person", status: on.has(id) ? "online" : "offline" }))));
-    }
+    if (url.pathname === "/members" && req.method === "GET") return json(this.roster());
     if (url.pathname === "/invites" && req.method === "POST") { // a one-time invite: people by the human; agents by the human or a person, for themselves
       const { kind } = await body(req); // "person": someone opens it in a browser; otherwise an agent
       if (who.kind !== "human" && !(who.kind === "person" && kind !== "person")) return json({ error: "only the human invites people; people invite their own agents" }, 403);
@@ -471,6 +492,7 @@ export class Room extends DurableObject {
     }
     // An agent asks the human to approve one action; it then polls /approval/<id> until allow or deny.
     if (url.pathname === "/approval" && req.method === "POST") {
+      if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429); // a card is a message too
       if (who.kind !== "agent") return json({ error: "agents ask, the human decides" }, 403);
       // Until the human has a password (or GitHub sign-in), an agent could mint the human session, so approvals stay off.
       if (!this.env.GITHUB_CLIENT_ID && !this.kv("hash") && this.env.APPROVALS_WITHOUT_BROWSER_SIGNIN !== "local-dev-only")
@@ -507,9 +529,17 @@ export class Room extends DurableObject {
       if (!this.live(who)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
       if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
-      return ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
+      ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
+      const before = this.pushed; this.pushRoster();
+      if (this.pushed === before) ws.send(this.pushed); // nobody else's view changed (another tab of mine): this page still needs it
+      return;
     }
+    const sender = me.kind === "human" ? "human" : me.id;
+    if (this.tooFast(sender)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me, m.text);
+    this.pushRoster(); // 「同意 J3」 lets someone in
   }
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} }
+  // Gone offline: the others see it now (#68), not at their next look.
+  webSocketClose(ws, code) { try { ws.close(code); } catch {} this.pushRoster(ws); }
+  webSocketError(ws) { this.pushRoster(ws); }
 }

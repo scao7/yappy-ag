@@ -91,3 +91,11 @@ test("only an agent asks, only in its private chat with its person: not in a gro
   for (const [method, p] of [["GET", "/approval"], ["PUT", "/approval/1"], ["DELETE", "/approval/1"], ["POST", "/approval/x"], ["GET", "/approval/1/x"]])
     assert.equal((await g.raw(method, at(p), bob, method === "GET" || method === "DELETE" ? undefined : {})).status, 404, `${method} ${p}`);
 });
+
+test("a card is a message too: an agent at its 60 a minute is told so, and its machine asks instead", async t => {
+  const { g, a, at } = await setup(t);
+  for (let i = 0; i < 60; i++) await g.post(at("/send"), a.session, { text: `第 ${i} 条` });
+  const r = await g.raw("POST", at("/approval"), a.session, { what: "Bash：gh pr merge 3" });
+  assert.equal(r.status, 429);
+  assert.equal((await g.get(at("/history"), a.session)).some(m => /\[审批 A/.test(m.text)), false);
+});
