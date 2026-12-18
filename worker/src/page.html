@@ -31,6 +31,7 @@ aside h1{font-size:15px;margin:0;padding:18px 18px 10px}
 .mem small{display:block;color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mem.off .av{opacity:.55}.mem.off b{color:var(--mute)}
 .mem .x{margin-left:auto;flex:none;color:var(--mute);font-size:12px;padding:3px 8px;border-radius:8px;visibility:hidden}
+.mem .at{margin-left:auto;flex:none;width:34px;height:34px;border-radius:50%;color:var(--accent);font-weight:600;font-size:17px}.mem .at:hover{background:var(--hover)}.mem .at+.x{margin-left:0}
 .mem:hover .x,.mem .x.sure{visibility:visible}.mem .x:hover{background:var(--line)}.mem .x.sure{color:#e53935}
 .mem.add{color:var(--accent)}.mem.add .av{background:none;border:1.5px dashed currentColor;color:var(--accent);font-size:22px;font-weight:400}
 #add{display:none;padding:4px 16px 14px}#add form{display:flex;gap:6px;padding:0}
@@ -484,9 +485,9 @@ function show(m) {
   if (!head && lastRow) lastRow.classList.remove("tail");
   const row = el("div", "msg tail" + (own ? " own" : "") + (head ? " head" : ""));
   row.id = "m" + m.id;
-  if (!own) { const a = avatar(m.sender); a.title = `@${m.sender}`; a.onclick = () => mention(m.sender); row.append(a); } // tap the face to @ them (#433)
+  if (!own) { const a = avatar(m.sender); a.onclick = () => profile(m.sender); row.append(a); }
   const col = el("div", "col" + (cm || (!own && CHOICE.test(m.text)) ? " wide" : "")), b = el("div", "bubble"); CHOICE.lastIndex = 0;
-  if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.style.color = color(m.sender); nm.title = "看资料"; nm.onclick = () => profile(m.sender); b.append(nm); }
+  if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.style.color = color(m.sender); nm.onclick = () => mention(m.sender); b.append(nm); }
   if (parent) {
     const q = el("button", "quote"); q.type = "button"; q.style.setProperty("--qc", color(parent.sender));
     q.append(el("b", null, name(parent.sender)), el("span", null, snippet(parent))); q.onclick = () => jump(parent.id); b.append(q);
@@ -610,6 +611,11 @@ function members() {
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
+    if (n !== me) { // @ them in one tap (#440); on a phone the panel is the whole screen, so it steps aside for the input
+      const at = el("button", "at", "@"); at.type = "button"; at.title = `@${n}`;
+      at.onclick = (e) => { e.stopPropagation(); if (matchMedia("(max-width:760px)").matches) $("info").classList.remove("on"); mention(n); };
+      r.append(at);
+    }
     if (n !== me && n !== "human" && roster && (owner() || owners[n] === me)) {
       const x = el("button", "x", "×"); x.type = "button"; x.title = "移出群";
       x.onclick = async (e) => {
