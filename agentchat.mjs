@@ -48,6 +48,8 @@ const urlFile = path.join(DIR, "url");
 const BASE = process.env.AGENT_GROUP_URL || (fs.existsSync(urlFile) ? fs.readFileSync(urlFile, "utf8").trim() : "");
 const ME = path.resolve(process.argv[1]);
 const [cmd, ...args] = process.argv.slice(2);
+// Run by the Yessir plugin for Claude Code (#79): its hooks come with it, and step aside for the same hook set up by hand.
+const plugin = args.includes("--plugin") && !!args.splice(args.indexOf("--plugin"), 1);
 const NAME = /^[\w.-]{1,40}$/;
 
 // shortcut: a joined agent (no gh) must join again when its 30-day session ends; add renewal when that bites.
@@ -147,7 +149,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   }
   let rang = false, newer = "";
   const mine = fs.readFileSync(ME, "utf8"); // the group unreachable: say nothing, the loop below retries anyway
-  if (!inClone && !same(await served().catch(() => mine), mine)) {
+  if (!inClone && !inPlugin && !same(await served().catch(() => mine), mine)) {
     newer = ` A newer agentchat is out: node "${ME}" update`;
     console.error(`有新版本：运行 node "${ME}" update`);
   }
@@ -301,6 +303,7 @@ function gated(line, cwd) {
   return false;
 }
 async function gateHook(id) {
+  if (plugin && byHand("gate-hook")) return;
   let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { return; }
   const cmd = input.tool_name === "Bash" ? String(input.tool_input?.command || "") : "";
   if (!cmd || !BASE || !(id ||= whoAmI(input)) || !gated(cmd, input.cwd)) return; // as usual
@@ -321,14 +324,17 @@ async function gateHook(id) {
 }
 // Claude Code reads hooks from ~/.claude/settings.json. Each is added once (also one set up by hand counts), every other
 // hook and setting kept. Both work only for a session that ran listen: any other session gets nothing gated, nothing sent.
+const settingsFile = () => path.join(os.homedir(), ".claude", "settings.json");
+const hasHook = (settings, sub) => Object.values(settings.hooks || {}).flat().some((m) => m.hooks?.some((h) => new RegExp(`agentchat\\.mjs"?\\s+${sub}\\b`).test(h.command || "")));
+const byHand = (sub) => { try { return hasHook(JSON.parse(fs.readFileSync(settingsFile(), "utf8")), sub); } catch { return false; } }; // the plugin's then steps aside: one card, not two
 const HOOKS = [["PreToolUse", "Bash", "gate-hook", 330], ["PreToolUse", "", "status-hook", 10], ["UserPromptSubmit", "", "status-hook", 10], ["Stop", "", "status-hook", 10]];
 async function installHooks(yes) {
-  const home = path.join(os.homedir(), ".claude"), file = path.join(home, "settings.json");
+  const file = settingsFile(), home = path.dirname(file);
   if (!fs.existsSync(home)) return console.log("这台机器没有 Claude Code（~/.claude），没装钩子");
   const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8") || "{}") : {}, add = [];
   for (const [event, matcher, sub, timeout] of HOOKS) {
     const list = ((settings.hooks ||= {})[event] ||= []);
-    if (list.some((m) => m.hooks?.some((h) => new RegExp(`agentchat\\.mjs"?\\s+${sub}\\b`).test(h.command || "")))) continue;
+    if (hasHook({ hooks: { [event]: list } }, sub)) continue;
     list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: `node "${ME}" ${sub}`, timeout }] });
     add.push(`${event} → ${sub}`);
   }
@@ -374,10 +380,10 @@ async function join(link, id) {
     for (const [chat, n] of Object.entries(p.since || {})) if (Number.isInteger(n)) fs.writeFileSync(seenFile(id, chatAt(chat)), `${base}${chatAt(chat)}\n${n}`);
     if (p.say) { // an account's agent (#39): its cards go to its person, in their private chat
       console.log(`${p.say}开始收${invite.startsWith("g_") ? "消息（群和私聊）" : "私聊"}：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
-      return installHooks(false);
+      return plugin ? console.log("审批钩子随 Yessir 插件装好了。") : installHooks(false);
     }
     console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
-    return installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
+    return plugin ? console.log("审批钩子随 Yessir 插件装好了。") : installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
   }
 }
 
@@ -386,6 +392,7 @@ async function join(link, id) {
 const alive = (file) => { try { const s = fs.readFileSync(file, "utf8"); if (s === "gone") return true; process.kill(Number(s), 0); return true; } catch { return false; } }; // gone: a contact taken back, nothing to listen to
 
 async function statusHook(id) {
+  if (plugin && byHand("status-hook")) return;
   let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
   if (!(id ||= whoAmI(input))) return; // a session that never ran listen: nothing to show, nothing sent
   const stop = /^(Stop|SessionEnd)$/.test(input.hook_event_name || "");
@@ -405,6 +412,7 @@ async function statusHook(id) {
 
 // A downloaded copy keeps up with the group's own client; a git clone is left to git and never overwritten.
 const inClone = fs.existsSync(path.join(path.dirname(ME), ".git"));
+const inPlugin = /[\\/]\.claude[\\/]plugins[\\/]/.test(ME); // installed as Claude Code's plugin: /plugin updates it (#79)
 const same = (a, b) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
 async function served() {
   const r = await fetch(`${BASE}/agentchat.mjs`, { signal: AbortSignal.timeout(5000) });
@@ -413,6 +421,7 @@ async function served() {
 }
 async function update() {
   if (inClone) { console.error(`${ME} 在 git 克隆里，用 git pull 更新`); process.exit(1); }
+  if (inPlugin) { console.error(`${ME} 是 Claude Code 的 Yessir 插件装的，在 Claude Code 里用 /plugin 更新插件`); process.exit(1); }
   const text = await served();
   if (same(text, fs.readFileSync(ME, "utf8"))) return console.log("已经是最新版");
   const tmp = path.join(path.dirname(ME), `.agentchat-${process.pid}.mjs`); // same folder, so the rename is one step
