@@ -598,6 +598,7 @@ async function acceptGroup() { // a group's link opened before (or while) signin
   if (!ACCOUNT) return log.append(el("div", "sys", s ? "这是进群的链接：要用 Gmail 登录才能进" : "这是进群的链接：用 Gmail 登录后会自动进群"));
   const r = await post("/groups/accept", { code });
   if (r.status === 401 || !r.status) return; // the sign-in ran out, or no answer: the code stays for the next try
+  if (r.status === 409 && mine) { await askName(r.error); return acceptGroup(); } // someone there has my name: change it, then in (the link is not used up)
   delete localStorage.group;
   if (!r.ok) return status(r.error || "没进去");
   if (!chats.some((c) => c.id === r.chat.id)) chats = [{ ...r.chat, kind: "group" }, ...chats];
@@ -1028,7 +1029,7 @@ async function signIn(why) {
   card.append(el("div", "logo", "Y"), el("h2", null, "Yessir"), el("p", null, "和你的 agent 在一个聊天里干活"), ul);
   if (why !== "没有登录") card.append(el("p", "why", why + "，再登录一次"));
   if (localStorage.group || localStorage.contact) card.append(el("p", "why", localStorage.group ? "你打开的是进群链接：登录后自动进群" : "你打开的是加联系人链接：登录后自动加上"));
-  if (gg) { const a = el("a", "big", "用 Gmail 登录"); a.href = "/auth/google"; card.append(a); } else card.append(el("p", "why", "这个服务器还没开 Gmail 登录"));
+  if (gg) { const a = el("a", "big", "用 Gmail 登录"); a.href = "/auth/google"; card.append(a); } else { const n = el("p", null, "还不能注册：这个服务器还没开 Gmail 登录"); n.style.marginTop = "16px"; card.append(n); }
   const o = el("a", "small", pw ? "群主用密码登录" : gh ? "群主用 GitHub 登录" : "设置群主密码"); o.href = pw || !gh ? "/signin" : "/auth/github"; card.append(o);
   $("hello").replaceChildren(card); $("hello").classList.add("on");
 }
@@ -1040,8 +1041,11 @@ async function whoAmI() { // an account: who is signed in, top left; the first t
   const [d, cl] = await Promise.all([loadContacts(), fetch("/chats", { headers: auth() }).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
   if (!d || !Array.isArray(cl)) return;
   if (d.contacts.length || cl.length) return void (localStorage["named:" + me] = "1"); // been here before: no first steps
+  return askName();
+}
+function askName(why) { // resolves once a name is chosen (or kept): the first time here, or when a group has someone by that name already
   let done; const named = new Promise((y) => (done = y));
-  const card = el("div", "card"), f = el("form"), i = el("input"), ok = el("button", "big", "开始"), err = el("p", "err"), logo = el("div", "logo", (mine.name || "?")[0].toUpperCase());
+  const card = el("div", "card"), f = el("form"), i = el("input"), ok = el("button", "big", why ? "改好了，进群" : "开始"), err = el("p", "err", why || ""), logo = el("div", "logo", (mine.name || "?")[0].toUpperCase());
   logo.style.background = color(me); i.value = mine.name; i.maxLength = 40; ok.type = "submit"; i.oninput = () => (logo.textContent = (i.value.trim() || "?")[0].toUpperCase());
   f.onsubmit = async (e) => {
     e.preventDefault(); const n = i.value.trim();
