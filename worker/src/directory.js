@@ -32,6 +32,7 @@ export class Directory extends DurableObject {
     // Step 2: a person's groups. Its owner made it and alone invites, lets in, removes and renames (#433: invited = in the group).
     this.sql.exec("CREATE TABLE IF NOT EXISTS grp(id TEXT PRIMARY KEY, name TEXT, owner TEXT, created INTEGER)");
     for (const t of ["invite", "joinreq"]) try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN chat TEXT`); } catch {} // the group it is for; null: someone's contact
+    this.sql.exec("CREATE TABLE IF NOT EXISTS moved(name TEXT PRIMARY KEY, agent TEXT)"); // #720: an old-group agent's name, and the account's agent it became
     try { this.sql.exec("ALTER TABLE joinreq ADD COLUMN since INTEGER"); } catch {} // the group's last message when it was let in
     try { this.sql.exec("ALTER TABLE seat ADD COLUMN since INTEGER"); } catch {} // the chat's last message when they sat down: an agent reads on from there (#712)
   }
@@ -108,6 +109,35 @@ export class Directory extends DurableObject {
     if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
     this.touch(id);
     return last;
+  }
+  // #720: the old group comes to a person's account: a group of theirs with its name, its agents theirs, its messages as they were.
+  // The human's words become the person's; the agents' and the system's stay theirs; anyone else (a person of the old group) keeps the name.
+  async move({ account, name, agents, msgs }) {
+    const me = this.account(account);
+    if (!me) return json({ error: "没有这个账号" }, 404);
+    if (agents.some((n) => this.sql.exec("SELECT 1 FROM moved WHERE name = ?", n).toArray().length)) return json({ error: "已经搬过了" }, 409);
+    const same = agents.filter((n) => this.agentNamed(me.id, n)); // one name each among a person's agents, as join keeps it
+    if (same.length) return json({ error: `你已经有叫 ${same.join("、")} 的 agent 了：先把那个改名或删掉，再搬` }, 409);
+    const gname = groupName(name) || "老群", id = `g~${hex().slice(0, 12)}`, ids = { human: me.id };
+    for (const n of agents) ids[n] = newId("a");
+    const undo = () => { // half moved: nothing of it stays, so it can be tried again (found by claude-mac-03)
+      for (const n of agents) { this.sql.exec("DELETE FROM agent WHERE id = ?", ids[n]); this.sql.exec("DELETE FROM seat WHERE member = ?", ids[n]); }
+      this.sql.exec("DELETE FROM seat WHERE chat = ?", id); this.sql.exec("DELETE FROM grp WHERE id = ?", id);
+    };
+    this.sql.exec("INSERT INTO grp(id, name, owner, created) VALUES (?, ?, ?, ?)", id, gname, me.id, Date.now());
+    for (const n of agents) this.sql.exec("INSERT INTO agent(id, owner, name, device, gen, added) VALUES (?, ?, ?, ?, ?, ?)", ids[n], me.id, n, "老群", crypto.randomUUID(), Date.now());
+    return this.one(id, async () => {
+      try {
+        await this.seatIn(id, me.id, null, "owner");
+        const names = Object.fromEntries(msgs.filter((m) => !(m.sender in ids) && m.sender !== "system").map((m) => [m.sender, m.sender]));
+        const r = await this.chat(id)("import", { names, msgs: msgs.map((m) => ({ ...m, sender: ids[m.sender] ?? m.sender })) });
+        if (!r.ok) throw new Error("import failed");
+        for (const n of agents) await this.seatIn(id, ids[n], null);
+      } catch (e) { undo(); return json({ error: `没搬成，什么都没动，可以再试：${e.message}` }, 500); }
+      for (const n of agents) this.sql.exec("INSERT INTO moved(name, agent) VALUES (?, ?)", n, ids[n]); // last: only a whole move signs them in there
+      await this.chat(id)("note", { text: `${me.name} 把老群搬到了这里：${agents.join("、")} 现在是 ${me.name} 的 agent` }).catch(() => {});
+      return json({ id, name: gname, agents: ids });
+    });
   }
   // And unseat: the chat first (sockets closed, requests refused from now), the directory's row only once that worked.
   async unseat(gid, id, note) {
@@ -204,6 +234,9 @@ export class Directory extends DurableObject {
   }
   async serve(req, url) {
     const who = JSON.parse(req.headers.get("x-who") || "null");
+    const mv = url.pathname.match(/^\/internal\/moved\/([\w.-]+)$/); // an old-group agent signing in: is it someone's agent now?
+    if (mv) { const m = this.sql.exec("SELECT agent FROM moved WHERE name = ?", mv[1]).toArray()[0], a = m && this.agent(m.agent); return json(a ? { id: a.id, gen: a.gen } : {}); }
+    if (url.pathname === "/internal/move" && req.method === "POST") return this.move(await req.json());
     // Only the Worker reaches /internal/ (it refuses the path from outside): Google has vouched for this person.
     if (url.pathname === "/internal/google" && req.method === "POST") {
       const { sub, email, name, ip = "" } = await req.json();
