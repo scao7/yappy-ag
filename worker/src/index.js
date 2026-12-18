@@ -104,7 +104,9 @@ export default {
 
     // People: Google sign-in (#39). The account lives in the directory, not in any one group.
     const google = async (u) => { // Google has vouched for this person: their account, made the first time
-      const { id, gen } = await (await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify(u) }))).json();
+      const r = await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify({ ...u, ip: req.headers.get("cf-connecting-ip") }) }));
+      if (!r.ok) return new Response((await r.json()).error, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      const { id, gen } = await r.json();
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
     };
     if (url.pathname === "/auth/google" && env.GOOGLE_CLIENT_ID) {
