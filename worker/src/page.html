@@ -42,6 +42,13 @@ header .t{display:flex;flex-direction:column;min-width:0;line-height:1.3}
 header .t b{font-size:16px}
 header #st{color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header #st a{color:var(--accent)}
+#find{margin-left:auto;color:var(--mute);padding:8px;border-radius:50%;display:flex}#find:hover{background:var(--hover)}
+#prof .top input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:18px;padding:8px 14px;outline:none}
+#prof .count{padding:10px 16px 4px;font-size:13px;color:var(--mute)}#prof mark{background:none;color:var(--accent);font-weight:600}
+#prof .hit{display:flex;gap:10px;width:100%;text-align:left;padding:8px 16px}#prof .hit:hover{background:var(--hover)}#prof .hit .av{width:40px;height:40px;font-size:15px}
+#prof .hit .av{flex:none}#prof .hit .tx{flex:1;min-width:0}#prof .hit small{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12.5px}#prof .hit small b{color:var(--text);font-weight:600;font-size:14px}
+#prof .hit p{margin:2px 0 0;font-size:14px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+#prof .hit.open p{display:block;white-space:pre-wrap}#prof .hit .old{display:block;margin-top:4px;color:var(--mute);font-size:12.5px}
 #menu{display:none;font-size:22px;line-height:1;padding:4px 6px;color:var(--mute)}
 #log{flex:1;overflow-y:auto;padding:8px 0 10px;overscroll-behavior:contain}
 .day,.sys{width:fit-content;max-width:86%;margin:10px auto;background:var(--pill);color:#fff;font-size:13px;font-weight:500;border-radius:14px;padding:3px 11px;text-align:center}
@@ -153,7 +160,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 </style></head><body>
 <aside><h1>成员</h1><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div></aside>
 <main>
-<header><button id="menu" title="成员">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div></header>
+<header><button id="menu" title="成员">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
 <div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
@@ -372,7 +379,8 @@ function stamp(into, text) {
   if (into instanceof Element) into.append(sp); else { into.sp = sp; into.st.append(sp); }
   return el("span", "stamp", text);
 }
-function snippet(m) { return m.text.replace(REPLY, "$1").replace(/^\s*[-*]\s*\[ \]\s+/gm, "").replace(/```[\w-]*|`|\*\*/g, "").replace(/\s+/g, " ").slice(0, 80); }
+const plain = (m) => m.text.replace(REPLY, "$1").replace(/^\s*[-*]\s*\[ \]\s+/gm, "").replace(/```[\w-]*|`|\*\*/g, "").replace(/\s+/g, " ").trim();
+function snippet(m) { return plain(m).slice(0, 80); }
 
 function show(m) {
   if (msgs.has(m.id)) return;
@@ -476,6 +484,39 @@ function doing() {
 }
 // A member's page (#42): who they are, what they are on now, their agents, what they said last.
 const said = (n) => { const st = stateOf(n); return st === "busy" ? `忙碌 · ${notes[n] || "工作中"}` : st === "online" ? "在线" : "离线"; };
+// Search the chat (#43): what the page holds, and the server for the whole history (the page loads the last 200).
+function search() {
+  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = ""; box._now = null;
+  const top = el("div", "top"), x = el("button", "close", "✕"), q = el("input"), list = el("div");
+  x.type = "button"; x.title = "关闭"; x.onclick = shut; q.type = "search"; q.placeholder = "搜索聊天记录"; q.enterKeyHint = "search";
+  top.append(x, q); box.append(top, list); q.focus();
+  let timer, asked = 0;
+  const draw = (word, found, more) => {
+    list.replaceChildren(el("div", "count", found.length ? `${found.length}${found.length >= 50 ? "+" : ""} 条${more ? "" : " · 搜索更早的…"}` : more ? "没有找到" : "搜索中…"));
+    found.forEach((m) => {
+      const t = plain(m), i = t.toLowerCase().indexOf(word.toLowerCase()), from = Math.max(0, i - 24), p = el("p");
+      const fill = () => p.replaceChildren(from ? "…" : "", t.slice(from, i), el("mark", null, t.slice(i, i + word.length)), t.slice(i + word.length)); fill();
+      const hit = el("button", "hit"), d = el("div", "tx"), meta = el("small");
+      meta.append(el("b", null, name(m.sender)), el("span", null, `#${m.id} · ${new Date(m.at).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`));
+      d.append(meta, p); hit.type = "button"; hit.append(avatar(m.sender), d); list.append(hit);
+      hit.onclick = () => { // in the chat: go there; older than what the page holds: show it whole here
+        if ($("m" + m.id)) { shut(); return jump(m.id); }
+        if (hit.classList.toggle("open")) { p.textContent = m.text; d.append(el("span", "old", "比聊天里加载的更早，全文在这里")); } else { d.lastChild.remove(); fill(); }
+      };
+    });
+  };
+  q.oninput = () => {
+    clearTimeout(timer); const word = q.value.trim(), n = ++asked; if (!word) return list.replaceChildren();
+    const here = [...msgs.values()].filter((m) => plain(m).toLowerCase().includes(word.toLowerCase())).reverse().slice(0, 50);
+    draw(word, here, false);
+    timer = setTimeout(async () => {
+      const r = await fetch("/search?q=" + encodeURIComponent(word), { headers: auth() }).catch(() => null), all = r?.ok ? await r.json() : [];
+      if (n !== asked) return; // a newer word was typed
+      const byId = new Map([...here, ...all.filter((m) => plain(m).toLowerCase().includes(word.toLowerCase()))].map((m) => [m.id, m]));
+      draw(word, [...byId.values()].sort((a, b) => b.id - a.id).slice(0, 50), true);
+    }, 250);
+  };
+}
 function profile(n) {
   const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = n;
   const top = el("div", "top"), x = el("button", "close", "✕"); x.type = "button"; x.title = "关闭"; x.onclick = shut; top.append(x, el("b", null, "成员资料"));
@@ -658,6 +699,7 @@ async function start() {
   };
   ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
 }
+$("find").onclick = search;
 addEventListener("keydown", (e) => { if (e.key === "Escape" && $("prof").classList.contains("on")) { $("prof").classList.remove("on"); e.stopImmediatePropagation(); } }, true);
 members(); start(); setInterval(() => { refreshOnline(); refreshMembers(); }, 10000);
 </script></body></html>

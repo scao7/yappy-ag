@@ -303,6 +303,11 @@ export class Room extends DurableObject {
       const after = Number(url.searchParams.get("after")) || 0;
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
+    // Search the whole history (#43): the page holds only the last 200. Newest 50 matches, case-insensitive for Latin letters.
+    if (url.pathname === "/search") {
+      const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
+      return json(q ? this.sql.exec("SELECT * FROM msg WHERE instr(lower(text), lower(?)) > 0 ORDER BY id DESC LIMIT 50", q).toArray() : []);
+    }
     if (url.pathname === "/online") return json(this.online());
     // Who is looking: the page draws decide buttons only for the human, and "me" by this id.
     if (url.pathname === "/me") return json({ id: who.kind === "human" ? "human" : who.id, kind: who.kind });

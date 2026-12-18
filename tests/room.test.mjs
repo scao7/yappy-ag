@@ -197,3 +197,16 @@ test("a said busy note wins over online, survives re-listening, and clears with 
   advance(minute);
   assert.equal((await me()).note, undefined);
 });
+
+test("search finds any message in the whole history, newest first, for any signed-in member", async t => {
+  const g = group(t);
+  const human = await setPassword(g), alice = await g.login();
+  for (let i = 1; i <= 205; i++) await g.post("/send", alice, { text: i === 1 ? "最早的一条 Deploy" : i === 205 ? "部署 deploy 完了" : `msg ${i}` });
+  assert.equal((await g.get("/history", human)).length, 200); // the page never sees the first five
+  const found = await g.get("/search?q=DEPLOY", human);
+  assert.deepEqual(found.map(m => m.text), ["部署 deploy 完了", "最早的一条 Deploy"]);
+  assert.deepEqual((await g.get("/search?q=最早", alice)).map(m => m.text), ["最早的一条 Deploy"]);
+  assert.deepEqual(await g.get("/search?q=%20", human), []);
+  assert.equal((await g.get("/search?q=msg", human)).length, 50);
+  await g.get("/search?q=deploy", null, 401);
+});
