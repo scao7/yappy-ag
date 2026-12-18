@@ -156,7 +156,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   const via = (p) => (all.length > 1 ? ` --chat ${p.chat}` : ""); // more than one chat: each doorbell says which to answer in
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
-    let last = seenAt(id, p.at) ?? p.since ?? null; // new to it: from when it sat down, so an @ right after it was added still rings (#712)
+    const had = seenAt(id, p.at); let last = had === null && p.since == null ? null : Math.max(had ?? -1, p.since ?? -1); // back in again: from its new seat, not where it left // new to it: from when it sat down, so an @ right after it was added still rings (#712)
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
       last = m.id; saw(id, m.id, p.at);
@@ -174,6 +174,10 @@ async function listen(id, { once, codexThread, ownerPid }) {
       if (once) (p.kind === "old" ? api(id, "/busy", { method: "POST" }).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0));
     };
     for (;;) {
+      if (p.kind === "old" && contact(stored(id))) { // #720: the old group moved to its owner's account, and so did this agent
+        console.log(`[Yessir] 老群搬到了群主的账号里，${id} 现在是群主的 agent。Run again: node "${ME}" listen ${id}${once ? " --once" : ""}`);
+        process.exit(0);
+      }
       try {
         const past = await api(id, `${p.at}/history?after=${last ?? 0}`);
         if (last === null) { last = past.length ? past[past.length - 1].id : 0; saw(id, last, p.at); } else for (const m of past) await handle(m);
@@ -194,7 +198,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
       } catch (e) {
         if (p.kind === "dm" && e.status === 403) stop(new Error(`${id} 和 ${p.person} 的私聊关了（对方收回了它）：不用再听了`)); // taken back: its seat is gone first
         if (p.kind !== "old" && e.status === 401) stop(e);
-        if (p.kind === "group" && e.status === 403) return console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
+        if (p.kind === "group" && e.status === 403) return all.splice(all.indexOf(p), 1), console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
         console.error(e.message);
       }
       await new Promise((r) => setTimeout(r, 3000));
@@ -232,6 +236,14 @@ function codexHook(id) {
 // Where <id>'s approval cards go: the old group's, or for an account's agent (#39) its private chat, which its person alone answers.
 const cardPlace = (id) => (contact(stored(id)) ? "私聊里" : "群里");
 async function cardsAt(id) { return contact(await session(id)) ? (await where(id)).find((p) => p.kind === "dm").at : ""; }
+// Send a card where it is answered; the old group moved (#720) signs it in again on the way as its person's agent, whose cards
+// go to their private chat: then once more, there. Both hooks send through here.
+async function sendCard(id, what) {
+  const card = (at) => api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+  let at = await cardsAt(id), made;
+  try { made = await card(at); } catch (e) { if (at || !contact(stored(id))) throw e; made = await card(at = await cardsAt(id)); }
+  return { aid: made.id, at };
+}
 // Whatever goes into the group's history: mask anything that looks like a key before it leaves this machine.
 const mask = (s) => s.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
   .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
@@ -241,8 +253,7 @@ async function approveHook(id) {
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  const masked = mask(what), at = await cardsAt(id);
-  const { id: aid } = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
+  const { aid, at } = await sendCard(id, mask(what));
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
     const { status } = await api(id, `${at}/approval/${aid}`);
     if (status === "pending") continue;
@@ -312,8 +323,7 @@ async function gateHook(id) {
   const answer = (d, why) => console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, permissionDecisionReason: why } }));
   try {
     const what = mask(`Bash：${cmd}` + (input.tool_input.description ? `\n（${input.tool_input.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : ""));
-    const at = await cardsAt(id), there = cardPlace(id);
-    const { id: aid } = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+    const { aid, at } = await sendCard(id, what), there = cardPlace(id);
     for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
       const { status } = await api(id, `${at}/approval/${aid}`);
       if (status === "pending") continue;

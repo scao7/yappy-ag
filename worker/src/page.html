@@ -52,7 +52,7 @@ aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-i
 .mem.add{color:var(--accent)}.mem.add .av{background:none;border:1.5px dashed currentColor;color:var(--accent);font-size:22px;font-weight:400}
 #add{display:none;padding:4px 16px 14px}#add form,form.line{display:flex;gap:6px;padding:0}form.line{padding:12px 16px 4px}
 #add input,form.line input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:10px;padding:7px 10px;outline:none}
-#add form button,form.line button{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--accent);color:#fff}
+#add form button,form.line button{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--accent);color:#fff}form.line button.sure{background:#e53935;white-space:nowrap}
 #add .err{color:#e53935;font-size:13px;padding-top:4px}#add p{font-size:13px;color:var(--mute);margin:8px 0 6px}
 #add pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0}#add .copy{font-size:14px;color:var(--accent);padding-top:6px}
 .av{position:relative;width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
@@ -168,7 +168,7 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .panel .mem{margin:0 6px;width:auto}.panel .mem .tick{margin-left:auto;width:18px;height:18px;accent-color:var(--accent);flex:none;pointer-events:none}
 .mem .plus{margin-left:auto;flex:none;white-space:nowrap;padding-left:8px;color:var(--accent);font-size:14px;font-weight:600}
-#add>.mem{margin:0 -10px;width:auto}
+#add>.mem{margin:0 -10px;width:auto}.mem .plus.bad{color:#e53935;white-space:normal;text-align:right;max-width:55%}
 .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 .panel .req{display:flex;align-items:center;gap:10px;padding:8px 16px}.panel .req .short{flex:none;font:600 20px ui-monospace,Menlo,monospace;letter-spacing:2px;color:var(--accent)}
 .panel .req .who{flex:1;min-width:0}.panel .req b{display:block;font-size:15px}.panel .req small{display:block;color:var(--mute);font-size:12.5px}
@@ -471,6 +471,7 @@ function snippet(m) { return plain(m).slice(0, 80); }
 // The chat list (#39): one chat until the server has more; it shows the last message like Telegram.
 const rows = new Map(), read = {}; // read: the last message seen in each chat, for its unread count
 const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
+const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
 function chatList() {
   const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
   rows.forEach((b, id) => { if (!chats.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
@@ -483,6 +484,7 @@ function chatList() {
       cx.append(r1, r2); b.append(dm ? avatar(c.peer) : el("div", "av", (c.name || "?")[0].toUpperCase()), cx);
     }
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
+    if (l && myOwn(l) && (read[c.id] ?? l.id) >= l.id - 1) read[c.id] = l.id; // 「Lea 把 helper 拉进了群」: what I did is not unread to me (a card still is)
     b.querySelector("b").textContent = c.kind === "dm" ? name(c.peer) : c.name; if (c.kind === "group") b.querySelector(".av").textContent = (c.name || "?")[0].toUpperCase(); b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : ""; // renamed; someone waits
     if (l && l.id > b.at) lastLine(b, l);
     const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
@@ -623,6 +625,7 @@ function openChat(id) {
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
   roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); delete log.dataset.none; document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
+  const ab = $("add"); ab.style.display = "none"; ab.dataset.kind = ""; // the last chat's invite or list of my agents is not this one's
   const g = document.querySelector("header .gav"), title = dm ? name(c.peer) : c.name, letter = dm ? glyph(c.peer) : (c.name || "?")[0].toUpperCase();
   g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; g.style.visibility = ""; document.querySelector("header .t b").textContent = title;
   $("info").querySelector(".hero .av").textContent = letter; $("info").querySelector(".hero b").textContent = title;
@@ -909,7 +912,7 @@ async function addMine(said) { // my own agents into my group in one tap (#712):
     r.onclick = async () => {
       if (r.dataset.busy) return; r.dataset.busy = "1"; plus.textContent = "加入中…";
       const res = await addAgents(gid, [a.id]); delete r.dataset.busy;
-      if (!res.added?.includes(a.id)) return (plus.textContent = res.ok ? (res.skipped?.[0]?.why || "没加上") : res.why);
+      if (!res.added?.includes(a.id)) { plus.classList.add("bad"); return (plus.textContent = res.ok ? (res.skipped?.[0]?.why || "没加上") : res.why); }
       r.remove(); refreshMembers(); if (!box.querySelector(".mem")) empty();
     };
     box.append(r);
@@ -1095,7 +1098,20 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "me"; box._now = null; box._agents = null; $("info").classList.remove("on"); document.body.classList.remove("side");
   xb.type = "button"; xb.title = "关闭"; xb.onclick = () => box.classList.remove("on"); top.append(xb, el("b", null, "我")); av.style.background = color(me);
   hero.append(av, el("b", null, mine?.name || ""), el("small", null, mine?.email || "")); box.append(top, hero, acts);
-  const rn = el("button", "gbtn", "改名字"), out = el("button", "gbtn out", "退出登录"); rn.type = out.type = "button";
+  const rn = el("button", "gbtn", "改名字"), mv = el("button", "gbtn", "把老群搬到这个账号"), out = el("button", "gbtn out", "退出登录"); rn.type = mv.type = out.type = "button";
+  mv.onclick = () => { // #720: the old group (signed in with its password) comes into this account; its password says it is mine to take (#83)
+    const say = el("div", "none", "老群就是用群主密码登录的那个群。输入它的密码，整个搬进这个账号：消息原样搬过来，里面的 agent 变成你名下的（不用重新加），老群以后只能看。");
+    const f = el("form", "line"), i = el("input"), ok = el("button", null, "搬过来"); i.type = "password"; i.autocomplete = "current-password"; i.placeholder = "老群的密码"; i.required = true; ok.type = "submit";
+    f.onsubmit = async (e) => {
+      e.preventDefault(); err.textContent = "";
+      if (!ok.classList.contains("sure")) { ok.classList.add("sure"); ok.textContent = "确定？不能撤回"; return setTimeout(() => { ok.classList.remove("sure"); ok.textContent = "搬过来"; }, 4000); }
+      ok.disabled = true; const r = await post("/move", { password: i.value }); ok.disabled = false;
+      if (!r.ok || !r.id) { err.textContent = r.error || `没搬成（${r.status}）`; return err.scrollIntoView({ block: "nearest" }); }
+      box.classList.remove("on"); if (!chats.some((c) => c.id === r.id)) chats = [{ id: r.id, kind: "group", name: r.name, role: "owner", pending: 0 }, ...chats];
+      openChat(r.id); refreshChats(); refreshContacts(); // its agents are mine now
+    };
+    err.style.padding = "0 16px"; f.append(i, ok); acts.replaceChildren(say, f, err); i.focus();
+  };
   rn.onclick = () => {
     const f = el("form"), i = el("input"), ok = el("button", null, "改名"); f.className = "line"; i.value = mine?.name || ""; i.maxLength = 40; ok.type = "submit";
     f.onsubmit = async (e) => { e.preventDefault(); const r = await post("/me", { name: i.value.trim() }, "PATCH"); if (!r.ok) return (err.textContent = r.error || "没改成"); await whoAmI(); mePanel(); };
@@ -1105,7 +1121,7 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
     if (!out.classList.contains("sure")) { out.classList.add("sure"); out.textContent = "确定退出登录？"; return setTimeout(() => { out.classList.remove("sure"); out.textContent = "退出登录"; }, 3000); }
     delete localStorage.s; location.href = "/";
   };
-  acts.append(rn, out, err);
+  acts.append(rn, mv, out, err);
 }
 let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
 async function start() {
@@ -1132,7 +1148,7 @@ async function start() {
     else if (m.members) { setRoster(m.members); online = m.online || m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); }
     else if (m.error) { status(m.error); setTimeout(head, 5000); if (m.text && !x.value.trim()) { x.value = m.text; grow(); } } // too fast: not sent, the text back in the box
     else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list
-    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) { refreshChats(); if (/加入了群|添加了成员|把群名改成了/.test(m.text)) $("add").style.display = "none"; } } } // came, left, renamed: the list, the title and who is online follow now
+    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) { refreshChats(); if (/加入了群|添加了成员|把群名改成了/.test(m.text) && $("add").dataset.kind !== "mine") $("add").style.display = "none"; } } } // came, left, renamed: the list, the title and who is online follow now
   };
   ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }

@@ -96,6 +96,12 @@ export class Chat extends DurableObject {
       this.tell({ members: this.members() });
       return json({ ok: true });
     }
+    if (url.pathname === "/internal/import" && req.method === "POST") { // #720: the old group's messages, as they were: when, who, what
+      const { msgs, names } = await req.json();
+      for (const [id, name] of Object.entries(names || {})) this.sql.exec("INSERT OR IGNORE INTO known(id, name) VALUES (?, ?)", id, name);
+      for (const m of msgs || []) this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?)", m.at, m.sender, m.text);
+      return json({ last: this.last()?.id ?? null });
+    }
     if (url.pathname === "/internal/last") return json(this.last());
     if (url.pathname === "/internal/note" && req.method === "POST") return json({ id: this.post("system", (await req.json()).text) }); // who came, left, was removed
     if (url.pathname === "/internal/tell" && req.method === "POST") { this.tell(await req.json()); return json({ ok: true }); } // {type:"pending"}: no content, the owner asks
