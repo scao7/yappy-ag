@@ -66,6 +66,7 @@ globalThis.fetch = async (url, init) => {
   if (process.env.TEST_CLOSED) return new Response("not in this chat", { status: 403 }); // the private chat closed under it
   assert.equal(pathname, `${at}/history`); // TEST_HISTORY: what the group already holds, after ?after=
   const after = Number(new URL(url).searchParams.get("after")) || 0;
+  if (process.env.TEST_TAKEN_OVER) (await import("node:fs")).writeFileSync(process.env.TEST_TAKEN_OVER, "1"); // a newer listener started meanwhile
   return Response.json(JSON.parse(process.env.TEST_HISTORY || "[]").filter((m) => m.id > after));
 };
 let done = 0;
