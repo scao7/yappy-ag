@@ -268,6 +268,18 @@ const asContact = (dir, extra = {}) => {
   return { TEST_SESSION: SESSION, TEST_DM: DM, TEST_ME: JSON.stringify({ id: "a:aaaaaaaaaaaa", kind: "agent", name: "claude-mac-01", owner: { id: "u:bbbbbbbbbbbb", name: "Bob" } }), ...extra };
 };
 
+test("a --once listener another took over neither rings nor marks the message read: the newer one rings it (#92)", t => {
+  const { dir, exec } = sandbox(t);
+  const history = [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "while two listened" }];
+  writeFileSync(join(dir, "seen-claude-mac-01"), `https://group.test/g/${encodeURIComponent(DM)}\n0`); // read up to #0
+  const old = exec(["listen", "claude-mac-01", "--once"], { env: asContact(dir, { TEST_TAKEN_OVER: join(dir, "listening-claude-mac-01") }), history, messages: [] });
+  assert.equal(old.status, 0);
+  assert.match(old.stdout, /Another listen for claude-mac-01 took over/);
+  assert.doesNotMatch(old.stdout, /private message #1/);
+  const fresh = exec(["listen", "claude-mac-01", "--once"], { env: asContact(dir), history, messages: [] });
+  assert.match(fresh.stdout, /private message #1 from 「Bob」/);
+});
+
 test("someone's contact hears every message of its person's in their private chat, by name, and not its own", t => {
   const { dir, run, exec } = sandbox(t);
   const env = asContact(dir);
