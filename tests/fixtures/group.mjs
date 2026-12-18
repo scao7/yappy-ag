@@ -16,7 +16,7 @@ const hooks = registerHooks({
     return nextLoad(url, context);
   },
 });
-const { default: worker, Room, Directory } = await import("../../worker/src/index.js");
+const { default: worker, Room, Directory, Chat } = await import("../../worker/src/index.js");
 hooks.deregister();
 
 const store = (t) => { // one in-memory SQLite database per Durable Object
@@ -32,10 +32,13 @@ export function group(t, vars = {}) {
     OWNER: "owner", SESSION_SECRET: "local-test-only", FIRST_MEMBERS: "alice",
     ROOM: { idFromName: name => name, get: () => room },
     DIR: { idFromName: name => name, get: () => directory },
+    CHAT: { idFromName: name => name, get: name => chats.get(name) ?? chats.set(name, chatOf()).get(name) }, // one per conversation (#39)
     DEV_GOOGLE: "fake", ...vars,
   };
   const room = new Room({ storage: { sql }, getWebSockets: () => [...sockets] }, env);
   const directory = new Directory({ storage: { sql: store(t) } }, env);
+  const chats = new Map();
+  function chatOf() { const sockets = new Set(); const c = new Chat({ storage: { sql: store(t) }, getWebSockets: () => [...sockets] }, env); c.sockets$ = sockets; return c; }
   const google = { token: null, user: null, asked: [] }; // what the fake Google answers (#39)
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -87,11 +90,16 @@ export function group(t, vars = {}) {
     sockets.add(ws); await room.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
   }
   const patch = (path, token, body = {}, status) => request("PATCH", path, token, body, status);
+  async function chatSocket(chat, session) { // a socket on one conversation: closed, or signed in
+    const c = env.CHAT.get(chat);
+    const ws = { serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send: t.mock.fn(), close: t.mock.fn(() => c.sockets$.delete(ws)) };
+    c.sockets$.add(ws); await c.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
+  }
   // A Google account (#39), through the local-only fake sign-in: its session.
   async function user(email = "bob@gmail.com", name = "") {
     const r = await page(`/auth/google/fake?email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`);
     assert.equal(r.status, 302);
     return decodeURIComponent(r.headers.get("location").replace("/#s=", ""));
   }
-  return { get, post, patch, remove, login, connect, tryConnect, page, user, google, env, advance: ms => { now += ms; } };
+  return { get, post, patch, remove, login, connect, tryConnect, chatSocket, page, user, google, env, advance: ms => { now += ms; } };
 }

@@ -10,27 +10,10 @@ import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo } from "./common.js";
+export { Chat } from "./chat.js";
 
 const NAME = /^[\w.-]{1,40}$/;
-const enc = new TextEncoder();
-const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);
-
-async function sign(secret, data) {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
-}
-// session = kind~id~gen~expiry~signature; kind is "agent", "human", "person" or "user" (a Google account, #39). A human or person session also carries
-// the password generation it was made under: a new password ends every session made before.
-async function newSession(env, kind, id, gen = "-") {
-  const body = `${kind}~${id}~${gen}~${Date.now() + 30 * 864e5}`;
-  return `${body}~${await sign(env.SESSION_SECRET, body)}`;
-}
-async function sessionInfo(env, token) {
-  const [kind, id, gen, exp, sig] = (token || "").split("~");
-  if (!sig || Date.now() > Number(exp) || !["agent", "human", "person", "user"].includes(kind)) return null;
-  return (await sign(env.SESSION_SECRET, `${kind}~${id}~${gen}~${exp}`)) === sig ? { kind, id, gen } : null;
-}
 async function pbkdf2(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   return b64url(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256));
@@ -145,6 +128,16 @@ export default {
       return google({ sub: `fake:${email}`, email, name: url.searchParams.get("name") || "" });
     }
 
+    // A chat of its own (#39: a private chat dm~<id>~<id>): /g/<chat>/<path>, checked against that chat's seats.
+    const g = url.pathname.match(/^\/g\/([^/]+)(\/[\w/]*)$/);
+    if (g) {
+      const chat = decodeURIComponent(g[1]);
+      if (!/^dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}$/.test(chat) || /^\/internal(\/|$)/.test(g[2])) return json({ error: "not found" }, 404);
+      const inner = new Request(new URL(g[2] + url.search, url), req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
+      if (g[2] === "/ws") return at.fetch(inner); // signs in with its first message
+      const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""));
+      return as ? at.fetch(inner, as) : json({ error: "sign in first" }, 401);
+    }
     // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))

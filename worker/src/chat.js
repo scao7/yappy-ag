@@ -1,0 +1,92 @@
+// One conversation (#39): a private chat now, a group later. Its own messages, numbered from 1, and its own seats.
+// Every request and every socket is checked against the seats: not seated, nothing (403), whatever the session.
+// Only the directory seats and unseats people (through /internal/, which the Worker refuses from outside).
+import { DurableObject } from "cloudflare:workers";
+import { sessionInfo } from "./common.js";
+
+const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+
+export class Chat extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS seat(id TEXT PRIMARY KEY, kind TEXT, name TEXT, added INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
+  }
+  seated(id) { return typeof id === "string" && this.sql.exec("SELECT 1 FROM seat WHERE id = ?", id).toArray().length > 0; }
+  sockets(id) { return this.ctx.getWebSockets().filter((ws) => !id || ws.deserializeAttachment()?.who?.id === id); }
+  members() {
+    const on = new Set(this.sockets().map((ws) => ws.deserializeAttachment()?.who?.id).filter(Boolean));
+    return this.sql.exec("SELECT id, kind, name FROM seat ORDER BY added, id").toArray().map((m) => ({ ...m, status: on.has(m.id) ? "online" : "offline" }));
+  }
+  tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
+  post(sender, text) {
+    if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
+    const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
+    this.tell({ id, at, sender, text });
+    return id;
+  }
+  last() { return this.sql.exec("SELECT id, at, sender, text FROM msg ORDER BY id DESC LIMIT 1").toArray()[0] || null; }
+
+  async fetch(req) {
+    const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
+    // From the directory only.
+    if (url.pathname === "/internal/open" && req.method === "POST") { // seat these people (again): idempotent
+      for (const m of (await req.json()).members) this.sql.exec("INSERT INTO seat(id, kind, name, added) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", m.id, m.kind, m.name, Date.now());
+      this.tell({ members: this.members() });
+      return json({ ok: true });
+    }
+    if (url.pathname === "/internal/leave" && req.method === "POST") { // unseat them: their sockets close now, their requests fail from now
+      const { ids } = await req.json();
+      for (const id of ids) {
+        this.sql.exec("DELETE FROM seat WHERE id = ?", id);
+        for (const ws of this.sockets(id)) try { ws.close(1008, "left this chat"); } catch {}
+      }
+      this.tell({ members: this.members() });
+      return json({ ok: true });
+    }
+    if (url.pathname === "/internal/rename" && req.method === "POST") {
+      const { id, name } = await req.json();
+      this.sql.exec("UPDATE seat SET name = ? WHERE id = ?", name, id);
+      this.tell({ members: this.members() });
+      return json({ ok: true });
+    }
+    if (url.pathname === "/internal/last") return json(this.last());
+    if (url.pathname === "/ws") { // signs in with its first message, like the group's
+      if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
+      const [client, server] = Object.values(new WebSocketPair());
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (!this.seated(who?.id)) return json({ error: "not in this chat" }, 403);
+    if (url.pathname === "/history" && req.method === "GET") {
+      const after = Number(url.searchParams.get("after")) || 0;
+      return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
+    }
+    if (url.pathname === "/send" && req.method === "POST") {
+      const id = this.post(who.id, (await req.json().catch(() => ({}))).text);
+      return id ? json({ id }) : json({ error: "text: 1–4000 characters" }, 400);
+    }
+    if (url.pathname === "/search" && req.method === "GET") {
+      const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
+      return json(q ? this.sql.exec("SELECT * FROM msg WHERE instr(lower(text), lower(?)) > 0 ORDER BY id DESC LIMIT 50", q).toArray() : []);
+    }
+    if (url.pathname === "/members" && req.method === "GET") return json(this.members());
+    if (url.pathname === "/online" && req.method === "GET") return json(this.members().filter((m) => m.status === "online").map((m) => m.id));
+    return json({ error: "not found" }, 404);
+  }
+  async webSocketMessage(ws, data) {
+    let m; try { m = JSON.parse(data); } catch { return; }
+    const me = ws.deserializeAttachment()?.who;
+    if (me && !this.seated(me.id)) return ws.close(1008, "left this chat");
+    if (!me) {
+      const who = await sessionInfo(this.env, m.auth);
+      if (!this.seated(who?.id)) return ws.close(1008, "sign in first");
+      ws.serializeAttachment({ who });
+      ws.send(JSON.stringify({ signedIn: true, as: who.id }));
+      return this.tell({ members: this.members() });
+    }
+    this.post(me.id, m.text);
+  }
+  webSocketClose(ws, code) { try { ws.close(code); } catch {} }
+}

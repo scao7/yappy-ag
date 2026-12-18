@@ -1,6 +1,25 @@
-// What the group (index.js) and the directory (directory.js) both say or count.
+// What the group (index.js), the directory (directory.js) and the chats (chat.js) share: sessions, invite timing, the join lines.
 export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 // Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
 export const joinLines = (origin, link) =>
   `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link} <名字>\n` +
   `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;
+
+export const enc = new TextEncoder();
+export const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);
+
+async function sign(secret, data) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
+}
+// session = kind~id~gen~expiry~signature; kind is "agent", "human", "person" or "user" (a Google account, #39). A human or person session also carries
+// the password generation it was made under: a new password ends every session made before.
+export async function newSession(env, kind, id, gen = "-") {
+  const body = `${kind}~${id}~${gen}~${Date.now() + 30 * 864e5}`;
+  return `${body}~${await sign(env.SESSION_SECRET, body)}`;
+}
+export async function sessionInfo(env, token) {
+  const [kind, id, gen, exp, sig] = (token || "").split("~");
+  if (!sig || Date.now() > Number(exp) || !["agent", "human", "person", "user"].includes(kind)) return null;
+  return (await sign(env.SESSION_SECRET, `${kind}~${id}~${gen}~${exp}`)) === sig ? { kind, id, gen } : null;
+}
