@@ -31,7 +31,7 @@ body.empty header,body.empty #f{display:none}
 .idle span{background:rgba(0,0,0,.22);color:#fff;font-size:14px;padding:4px 12px;border-radius:14px;text-align:center}
 .start{padding:28px 14px;color:var(--mute);font-size:14px;line-height:1.6}.start b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}
 .start a{color:var(--accent);font-weight:600;cursor:pointer;text-decoration:none}
-@media (max-width:760px){body.empty aside{transform:none}}
+@media (max-width:760px){body.empty aside{transform:none;width:100%;box-shadow:none;border-right:0}} /* nothing open: the list is the whole screen (claude-mac-03) */
 .hi{margin:56px auto 0;width:min(340px,90%);background:var(--bg);border-radius:16px;padding:22px 20px 18px;text-align:center;box-shadow:var(--shadow)}.hi b{font-size:17px}
 .hi p{color:var(--mute);font-size:14px;line-height:1.5;margin:8px 0 0;text-align:left}.hi .big{margin-top:16px}.hi .big+.big{margin-top:10px;background:var(--hover);color:var(--accent)}
 #newg[hidden]{display:none}#newg{font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#newg:hover{background:var(--hover)}
