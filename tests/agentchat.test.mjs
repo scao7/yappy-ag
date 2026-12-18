@@ -259,3 +259,66 @@ test("install-hooks says what it adds and changes nothing unless the person says
   run(["install-hooks", "--yes"]);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).hooks.Stop.length, 1);
 });
+
+// Someone's contact (#39): bob's agent claude-mac-01, whose one chat is the private chat with bob.
+const SESSION = "agent~a:aaaaaaaaaaaa~g1~9999999999999~sig", DM = "dm~a:aaaaaaaaaaaa~u:bbbbbbbbbbbb";
+const asContact = (dir, extra = {}) => {
+  writeFileSync(join(dir, "session-claude-mac-01"), SESSION);
+  return { TEST_SESSION: SESSION, TEST_DM: DM, TEST_ME: JSON.stringify({ id: "a:aaaaaaaaaaaa", kind: "agent", name: "claude-mac-01", owner: { id: "u:bbbbbbbbbbbb", name: "Bob" } }), ...extra };
+};
+
+test("someone's contact hears every message of its person's in their private chat, by name, and not its own", t => {
+  const { dir, run, exec } = sandbox(t);
+  const env = asContact(dir);
+  writeFileSync(join(dir, "seen-claude-mac-01"), "https://group.test\n500"); // the old group's mark says nothing about this chat
+  const out = run(["listen", "claude-mac-01"], { env, history: [], messages: [
+    { members: [] }, // a chat's member list: no message
+    { id: 1, sender: "a:aaaaaaaaaaaa", text: "mine" },
+    { id: 2, sender: "u:bbbbbbbbbbbb", text: "no @ needed here" },
+    { id: 3, sender: "u:bbbbbbbbbbbb", text: "@claude-mac-03 even this" },
+  ] }).split("\n");
+  assert.equal(out.length, 2, out.join("\n"));
+  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 "<text>"/);
+  assert.match(out[1], /private message #3 from 「Bob」/);
+  assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n3`);
+  const once = exec(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 4, sender: "u:bbbbbbbbbbbb", text: "while you worked" }], messages: [] });
+  assert.match(once.stdout.trim(), /private message #4 from 「Bob」.* Then listen again\.$/); // caught up from its own chat's mark; no group's to-do list
+  assert.doesNotMatch(once.stderr, /POST \/busy/); // busy is the group's only
+});
+
+test("a contact's send, history and online are its private chat's, with names", t => {
+  const { dir, run } = sandbox(t);
+  const env = asContact(dir, { TEST_ONLINE: JSON.stringify(["u:bbbbbbbbbbbb", "a:aaaaaaaaaaaa"]) });
+  assert.equal(run(["send", "claude-mac-01", "on", "it"], { env }), '{"sent":"on it"}\nsent #9');
+  const history = [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "hi" }, { id: 2, sender: "a:aaaaaaaaaaaa", text: "hello Bob" }];
+  assert.equal(run(["history", "claude-mac-01"], { env, history }), "#1 Bob: hi\n#2 claude-mac-01: hello Bob");
+  assert.equal(run(["online", "claude-mac-01"], { env }), "Bob, claude-mac-01");
+  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), "busy 只在群里有；私聊里没有忙碌状态");
+});
+
+test("a contact its person took back stops, and never signs in with gh as an old-group member instead", t => {
+  const { dir, exec, run } = sandbox(t);
+  const env = asContact(dir, { TEST_GONE: "1" });
+  for (const args of [["listen", "claude-mac-01", "--once"], ["send", "claude-mac-01", "hi"]]) {
+    const r = exec(args, { env });
+    assert.equal(r.status, 1, args.join(" "));
+    assert.match(r.stderr, /claude-mac-01 不再是联系人了/); // no gh: the fixture would have thrown on it
+  }
+  assert.equal(readFileSync(join(dir, "session-claude-mac-01"), "utf8"), SESSION); // its session file untouched
+  assert.equal(readFileSync(join(dir, "listening-claude-mac-01"), "utf8"), "gone");
+  assert.equal(run(["status-hook", "claude-mac-01"], { input: { hook_event_name: "Stop" }, env }), ""); // not sent back to listen each turn
+  const closed = exec(["listen", "claude-mac-01"], { env: asContact(dir, { TEST_CLOSED: "1" }) }); // signed in, but its chat is gone
+  assert.equal(closed.status, 1);
+  assert.match(closed.stderr, /claude-mac-01 和 Bob 的私聊关了/);
+});
+
+test("the hooks leave a contact alone: no busy, no card; only a listener that stopped running is sent back", t => {
+  const { dir, run } = sandbox(t);
+  const env = asContact(dir);
+  writeFileSync(join(dir, "as-0123456789abcdef"), "claude-mac-01"); // listen ran as the contact in this Claude Code session
+  const bash = (command) => ({ tool_name: "Bash", tool_input: { command }, cwd: "/work", session_id: "0123456789abcdef" });
+  assert.equal(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "allow", env }), ""); // the normal prompt, as with no hooks
+  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), "");
+  writeFileSync(join(dir, "listening-claude-mac-01"), "999999999"); // its listener died: back to listen
+  assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
+});
