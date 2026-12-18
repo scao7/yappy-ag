@@ -518,11 +518,6 @@ function pendingBadge(d) {
   if (open && seen !== null && now !== seen) contacts(d); // someone new waits, a request ran out, someone took my link: show it
   seen = now;
 }
-let watching = 0;
-function watchPending() { // for 10 minutes at most, and only while 联系人 is open
-  clearInterval(watching); const until = Date.now() + 10 * 60e3;
-  watching = setInterval(() => { const box = $("prof"); if (!box.classList.contains("on") || box.dataset.n !== "contacts" || Date.now() > until) return clearInterval(watching); refreshContacts(); }, 2000);
-}
 async function refreshContacts() { if (ACCOUNT) { const d = await loadContacts(); if (d) pendingBadge(d); } }
 async function contacts(d, said) {
   const box = $("prof"), top = el("div", "top"), x = el("button", "close", "✕");
@@ -572,7 +567,7 @@ async function contacts(d, said) {
       const cp = el("button", "copy", "复制"); cp.type = "button";
       cp.onclick = () => navigator.clipboard?.writeText(r.say).then(() => (cp.textContent = "已复制"), () => (cp.textContent = "复制不了，手动选"));
       out.append(el("pre", null, r.say), cp);
-      if (body.kind === "agent") { const w = el("small", null, "等它申请…它的短码一出现就会显示在上面"); w.style.cssText = "display:block;margin-top:8px"; out.append(w); watchPending(); }
+      if (body.kind === "agent") { const w = el("small", null, "等它申请…它的短码一出现就会显示在上面"); w.style.cssText = "display:block;margin-top:8px"; out.append(w); }
     };
     box.append(b);
   }
@@ -1106,5 +1101,25 @@ $("info").querySelector(".close").onclick = () => $("info").classList.remove("on
 addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
 $("ppl").hidden = $("newg").hidden = !ACCOUNT; $("ppl").onclick = () => contacts(); $("newg").onclick = newGroup; $("meb").onclick = mePanel;
 chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats(); refreshContacts(); (ACCOUNT ? whoAmI() : Promise.resolve()).then(() => { acceptLink(); acceptGroup(); }); // a new account names itself first, then the link it came by
-setInterval(() => { refreshChats(); refreshContacts(); }, 10000); // who is in the open chat comes on its socket (#68); the chat list next (#68, part 2)
+// My chats and contacts (#68, part 2): the server says when they change, on one socket of my own; nothing asked on a timer.
+// {changed}: ask once; {chat, last}: a new message somewhere, drawn as it comes. Signed in again: ask once, for what was missed.
+let meWs = null, meWait = 1000;
+function listenMe() {
+  if (!ACCOUNT || !s || meWs) return;
+  const w = meWs = new WebSocket(location.origin.replace(/^http/, "ws") + "/me/ws");
+  w.onopen = () => w.send(JSON.stringify({ auth: s }));
+  w.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.signedIn) meWait = 1000;
+    if (m.signedIn || m.changed) return refreshChats(), refreshContacts();
+    const c = m.chat && m.last && chats.find((c) => c.id === m.chat);
+    if (!c) return m.chat && refreshChats(); // a chat I did not know yet
+    c.last = m.last; if (c.unread != null && c.id !== room && m.last.sender !== me) c.unread++;
+    chatList();
+  };
+  w.onclose = () => { if (meWs !== w) return; meWs = null; setTimeout(listenMe, meWait = Math.min(meWait * 2, 30000)); };
+}
+addEventListener("pagehide", () => { const w = meWs; meWs = null; if (w) w.close(1000); });
+addEventListener("pageshow", (e) => { if (e.persisted) listenMe(); });
+listenMe();
 </script></body></html>
