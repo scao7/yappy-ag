@@ -17,6 +17,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
 aside{width:300px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
 aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-items:center;min-height:46px}
 #ppl[hidden]{display:none}#ppl{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#ppl:hover{background:var(--hover)}
+#newg[hidden]{display:none}#newg{font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#newg:hover{background:var(--hover)}
+.chat .pend{flex:none;font-style:normal;background:#e53935;color:#fff;font-size:12px;border-radius:10px;padding:0 7px;line-height:20px}.chat .pend:empty{display:none}
+.gbtn{display:block;width:100%;text-align:left;padding:12px 16px;font-size:15px;color:var(--accent)}.gbtn:hover{background:var(--hover)}.gbtn.out{color:#e53935}
 #ppl .badge{font-style:normal;background:#e53935;color:#fff;font-size:12px;border-radius:10px;padding:0 7px;line-height:20px}#ppl .badge:empty{display:none}
 #chats{overflow-y:auto;padding:0 8px 8px}
 .chat{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px;border-radius:12px}.chat:hover{background:var(--hover)}
@@ -36,9 +39,9 @@ aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-i
 .mem .at{margin-left:auto;flex:none;width:34px;height:34px;border-radius:50%;color:var(--accent);font-weight:600;font-size:17px}.mem .at:hover{background:var(--hover)}.mem .at+.x{margin-left:0}
 .mem:hover .x,.mem .x.sure{visibility:visible}.mem .x:hover{background:var(--line)}.mem .x.sure{color:#e53935}
 .mem.add{color:var(--accent)}.mem.add .av{background:none;border:1.5px dashed currentColor;color:var(--accent);font-size:22px;font-weight:400}
-#add{display:none;padding:4px 16px 14px}#add form{display:flex;gap:6px;padding:0}
-#add input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:10px;padding:7px 10px;outline:none}
-#add form button{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--accent);color:#fff}
+#add{display:none;padding:4px 16px 14px}#add form,form.line{display:flex;gap:6px;padding:0}form.line{padding:12px 16px 4px}
+#add input,form.line input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:10px;padding:7px 10px;outline:none}
+#add form button,form.line button{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--accent);color:#fff}
 #add .err{color:#e53935;font-size:13px;padding-top:4px}#add p{font-size:13px;color:var(--mute);margin:8px 0 6px}
 #add pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0}#add .copy{font-size:14px;color:var(--accent);padding-top:6px}
 .av{position:relative;width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
@@ -183,7 +186,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
   form{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}#pick{left:8px}
 }
 </style></head><body>
-<aside><h1>对话<button type="button" id="ppl" hidden>联系人<i class="badge"></i></button></h1><div id="chats"></div></aside>
+<aside><h1>对话<button type="button" id="ppl" hidden>联系人<i class="badge"></i></button><button type="button" id="newg" hidden title="建一个群，再邀请人和 agent">建群</button></h1><div id="chats"></div></aside>
 <main>
 <header><button id="menu" title="对话">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
 <div id="pin"></div>
@@ -191,7 +194,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 <button id="newer" title="到最新" data-n="">↓</button>
 <div id="doing"></div>
 <div id="prof" class="panel"></div>
-<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭">✕</button><b>群资料</b></div><div class="hero"><div class="av" style="background:linear-gradient(#6ec9fb,#3390ec)">Y</div><b>Yessir</b><small id="ist"></small></div><h4>成员</h4><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div></div>
+<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭">✕</button><b>群资料</b></div><div class="hero"><div class="av" style="background:linear-gradient(#6ec9fb,#3390ec)">Y</div><b>Yessir</b><small id="ist"></small></div><h4>成员</h4><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div><div id="gact"></div></div>
 <form id="f"><div id="pick"></div><div class="box">
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
@@ -201,8 +204,8 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 const $ = (id) => document.getElementById(id);
 const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
-const linked = location.pathname.match(/^\/contact\/(\w+)$/); // someone's 加我为联系人 link (#39): kept until signed in with Gmail
-if (linked) { localStorage.contact = linked[1]; history.replaceState(null, "", "/"); }
+const linked = location.pathname.match(/^\/(contact|group)\/(\w+)$/); // 加我为联系人 or 进群 (#39): kept until signed in with Gmail
+if (linked) { localStorage[linked[1]] = linked[2]; history.replaceState(null, "", "/"); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
 let online = [], roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
@@ -212,8 +215,9 @@ const KIND = s ? s.split("~")[0] : "", ACCOUNT = KIND === "user"; // a Google ac
 let room = ACCOUNT ? null : "main", chats = ACCOUNT ? [] : [{ id: "main", kind: "group", name: "Yessir" }];
 const api = (p) => (room === "main" ? p : `/g/${encodeURIComponent(room)}${p}`), cur = () => chats.find((c) => c.id === room) || chats[0];
 // Who is looking: the group's owner (human) or a person they invited. Only the owner gets the owner's buttons.
-let me = s && (KIND === "person" || ACCOUNT) ? s.split("~")[1] : "human", kinds = {}, owners = {}, names = {}; // names: u:… a:… ids → what they are called
-const owner = () => me === "human";
+let me = s && (KIND === "person" || ACCOUNT) ? s.split("~")[1] : "human", kinds = {}, owners = {}, names = {}, roles = {}, gpend = []; // names: u:… a:… ids → what they are called
+const owner = () => me === "human" || chats.find((c) => c.id === room)?.role === "owner"; // the old group's human, or the owner of an account's group
+const acctGroup = () => /^g~/.test(room || ""); // an account's group (step 2), not the old Yessir group
 const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
 const RANK = { online: 0, busy: 1, offline: 2 };
 function setRoster(v) {
@@ -222,7 +226,10 @@ function setRoster(v) {
   notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note])); // what a busy agent said it is doing
   kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind === "user" ? "person" : m.kind])); // people: the owner invited them, or a Google account
   owners = Object.fromEntries(v.filter((m) => m.owner).map((m) => [m.id, m.owner])); // a person's agents
-  v.forEach((m) => m.name && (names[m.id] = m.name));
+  roles = Object.fromEntries(v.filter((m) => m.role).map((m) => [m.id, m.role])); // an account group's owner
+  const learned = v.filter((m) => m.name && names[m.id] !== m.name); learned.forEach((m) => (names[m.id] = m.name));
+  if (learned.length) log.querySelectorAll(".nm[data-n], .msg > .av[data-n]").forEach((e) => { // came back (or was renamed): the lines already shown say who now
+    const n = e.dataset.n; if (e.classList.contains("nm")) e.textContent = name(n); else { e.textContent = glyph(n); e.title = label(n); } });
 }
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
@@ -232,7 +239,7 @@ const label = (n) => names[n] || n; // an account's id (u:…, a:…) is not wha
 const name = (n) => (n === me ? "我" : n === "human" ? "群主" : label(n));
 const where = (n) => {
   if (n === me) return "你自己";
-  if (n === "human") return "群主";
+  if (n === "human" || roles[n] === "owner") return "群主";
   if (kinds[n] === "person") return "人";
   const m = /win/i.test(n) ? "Windows" : /mac/i.test(n) ? "Mac" : "";
   const f = { claude: "Claude Code", codex: "Codex" }[family(n)] || "";
@@ -241,7 +248,7 @@ const where = (n) => {
 };
 const glyph = (n) => { if (n === me) return "我"; if (n === "human") return "主"; const p = label(n).split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = label(n); return a; }
+function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = label(n); a.dataset.n = n; return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const CARD = /^@([\w.-]+) \[审批 A(\d+)\] ([\w.-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
 const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*([AJ]?)(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
@@ -322,6 +329,8 @@ function waiting() {
     yes: () => decide(id, "allow"), no: () => decide(id, "deny") }));
   joins.forEach((j, id) => j.status === "pending" && j.to === me && out.push({ mid: j.mid, title: `入群 J${id} · ${j.agent}（${j.device}）`, text: `短码 ${j.short} · 和对方看到的一样再同意`,
     yes: () => joinDecide(id, "allow"), no: () => joinDecide(id, "deny") }));
+  gpend.forEach((q) => out.push({ mid: Number.MAX_SAFE_INTEGER, title: `入群申请 · ${q.name}（${q.device}）`, text: `短码 ${q.short} · 和它屏幕上的一样再同意`, go: info,
+    yes: () => groupDecide(q.id, "allow"), no: () => groupDecide(q.id, "deny") }));
   return out.sort((a, b) => a.mid - b.mid);
 }
 function pinPaint() {
@@ -330,7 +339,7 @@ function pinPaint() {
   if (all.length < 2) pinOpen = false;
   (pinOpen ? all : all.slice(0, 1)).forEach((p) => {
     const r = el("div", "row"), w = el("button", "what"), y = el("button", "yes", "同意"), n = el("button", "no", "拒绝");
-    w.type = y.type = n.type = "button"; w.append(el("b", null, p.title), el("span", null, p.text)); w.onclick = () => jump(p.mid);
+    w.type = y.type = n.type = "button"; w.append(el("b", null, p.title), el("span", null, p.text)); w.onclick = () => (p.go ? p.go() : jump(p.mid));
     y.onclick = () => { y.disabled = n.disabled = true; p.yes(); }; n.onclick = () => { y.disabled = n.disabled = true; p.no(); };
     r.append(el("div", "bar"), w, y, n); box.append(r);
   });
@@ -455,10 +464,11 @@ function chatList() {
     if (!b) {
       const dm = c.kind === "dm", cx = el("div", "cx"), r1 = el("div", "r1"), r2 = el("div", "r2");
       b = el("button", "chat"); b.type = "button"; b.at = 0; b.onclick = () => openChat(c.id); rows.set(c.id, b);
-      r1.append(el("b", null, dm ? name(c.peer) : c.name), el("time")); r2.append(el("span", null, dm ? "私聊" : " "), el("i", "badge"));
+      r1.append(el("b", null, dm ? name(c.peer) : c.name), el("time")); r2.append(el("span", null, dm ? "私聊" : " "), el("i", "pend"), el("i", "badge"));
       cx.append(r1, r2); b.append(dm ? avatar(c.peer) : el("div", "av", (c.name || "?")[0].toUpperCase()), cx);
     }
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
+    b.querySelector("b").textContent = c.kind === "dm" ? name(c.peer) : c.name; b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : ""; // renamed; someone waits
     if (l && l.id > b.at) lastLine(b, l);
     const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
     box.append(b);
@@ -476,7 +486,11 @@ async function refreshChats() { // the server's list of my chats; an older serve
   if (ACCOUNT && r?.status === 401) { delete localStorage.s; return signIn("登录失效"); }
   if (Array.isArray(list) && (list.length || ACCOUNT)) { chats = list; chats.forEach((c) => { if (!(c.id in read)) read[c.id] = lastOf(c)?.id || 0; c.peer && (names[c.peer] = c.name); }); }
   const newest = () => [...chats].sort((a, b) => (lastOf(b)?.at || 0) - (lastOf(a)?.at || 0))[0].id; // the one talked in last, like Telegram
-  if (!chats.some((c) => c.id === room)) return chats.length ? openChat(newest()) : none();
+  if (!chats.some((c) => c.id === room)) {
+    if (/^g~/.test(room || "") && !note) note = `你已不在「${document.querySelector("header .t b").textContent}」里了`; // removed by its owner
+    return chats.length ? openChat(newest()) : none();
+  }
+  const c = cur(); if (c.kind === "group") document.querySelector("header .t b").textContent = $("info").querySelector(".hero b").textContent = c.name; // renamed by its owner
   chatList();
 }
 // Contacts (#39): my agents and the people I added; agents waiting for my 同意 on their short code; links to add more.
@@ -556,15 +570,27 @@ async function acceptLink() { // a contact link opened before (or while) signing
   const code = localStorage.contact; if (!code) return;
   if (!ACCOUNT) return log.append(el("div", "sys", s ? "这是加联系人的链接：要用 Gmail 登录才能加" : "这是加联系人的链接：用 Gmail 登录后会自动加上"));
   const r = await post("/contacts/accept", { code });
-  if (r.status === 401) return; // the sign-in ran out: the code stays for the next sign-in
+  if (r.status === 401 || !r.status) return; // the sign-in ran out, or no answer: the code stays for the next try
   delete localStorage.contact; // used, gone or refused: either way it is done
   if (r.ok) { names[r.contact.id] = r.contact.name; refreshChats(); }
   contacts(null, r.ok ? { ok: true, text: `加上了：${r.contact.name}。点他就能私聊` } : { ok: false, text: r.error || "没加上" });
 }
+async function acceptGroup() { // a group's link opened before (or while) signing in: straight in (#433)
+  const code = localStorage.group; if (!code) return;
+  if (!ACCOUNT) return log.append(el("div", "sys", s ? "这是进群的链接：要用 Gmail 登录才能进" : "这是进群的链接：用 Gmail 登录后会自动进群"));
+  const r = await post("/groups/accept", { code });
+  if (r.status === 401 || !r.status) return; // the sign-in ran out, or no answer: the code stays for the next try
+  delete localStorage.group;
+  if (!r.ok) return status(r.error || "没进去");
+  if (!chats.some((c) => c.id === r.chat.id)) chats = [{ ...r.chat, kind: "group" }, ...chats];
+  openChat(r.chat.id); refreshChats();
+}
 function none() { // an account with no chat yet: nothing to open, nothing to send to
-  room = null; starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } go.disabled = true; chatList();
+  if (room === null && !note && log.dataset.none) return chatList(); // already showing: keep what it says (why a chat went)
+  room = null; log.dataset.none = "1"; starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } go.disabled = true; chatList();
   document.querySelector("header .gav").style.visibility = "hidden"; document.querySelector("header .t b").textContent = "还没有对话"; status(""); x.placeholder = "还没有对话";
-  log.replaceChildren(el("div", "sys", "你的 agent 成了你的联系人、或者你加了别人以后，和他们的私聊会出现在左边"));
+  log.replaceChildren(el("div", "sys", "加了联系人（你的 agent 或别人）以后，私聊会出现在左边；也可以点左上的「建群」"));
+  if (note) { log.append(el("div", "sys", note)); note = ""; } // why the chat that was open is gone
 }
 function openChat(id) {
   document.body.classList.remove("side"); const c = chats.find((x) => x.id === id);
@@ -573,12 +599,12 @@ function openChat(id) {
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
   roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
-  log.replaceChildren(); document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
+  log.replaceChildren(); delete log.dataset.none; document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
   const g = document.querySelector("header .gav"), title = dm ? name(c.peer) : c.name, letter = dm ? glyph(c.peer) : (c.name || "?")[0].toUpperCase();
   g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; g.style.visibility = ""; document.querySelector("header .t b").textContent = title;
   $("info").querySelector(".hero .av").textContent = letter; $("info").querySelector(".hero b").textContent = title;
   x.placeholder = dm ? `发给 ${title}` : "发消息（@名字 只叫他）"; status("连接中…");
-  chatList(); pinPaint(); members(); doing(); start();
+  gpend = []; chatList(); pinPaint(); members(); doing(); start(); refreshPending();
 }
 function show(m) {
   if (msgs.has(m.id)) return;
@@ -623,7 +649,7 @@ function show(m) {
   row.id = "m" + m.id;
   if (!own) { const a = avatar(m.sender); a.onclick = () => profile(m.sender); row.append(a); }
   const col = el("div", "col" + (cm || (!own && CHOICE.test(m.text)) ? " wide" : "")), b = el("div", "bubble"); CHOICE.lastIndex = 0;
-  if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.style.color = color(m.sender); nm.onclick = () => mention(m.sender); b.append(nm); }
+  if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.dataset.n = m.sender; nm.style.color = color(m.sender); nm.onclick = () => mention(m.sender); b.append(nm); }
   if (parent) {
     const q = el("button", "quote"); q.type = "button"; q.style.setProperty("--qc", color(parent.sender));
     q.append(el("b", null, name(parent.sender)), el("span", null, snippet(parent))); q.onclick = () => jump(parent.id); b.append(q);
@@ -685,7 +711,51 @@ function doing() {
 // A member's page (#42): who they are, what they are on now, their agents, what they said last.
 const said = (n) => { const st = stateOf(n); return st === "busy" ? `忙碌 · ${notes[n] || "工作中"}` : st === "online" ? "在线" : "离线"; };
 // Group info (#39): tap the header; the members and the invite buttons live here, like Telegram.
-function info() { $("prof").classList.remove("on"); $("info").classList.add("on"); document.body.classList.remove("side"); }
+function info() { $("prof").classList.remove("on"); $("info").classList.add("on"); document.body.classList.remove("side"); groupActs(); }
+function groupActs() { // an account's group (step 2): rename it (its owner) or leave it (anyone else)
+  const box = $("gact"); box.replaceChildren(); if (!acctGroup()) return;
+  const gid = room, b = el("button", owner() ? "gbtn" : "gbtn out", owner() ? "改群名" : "退出群"), err = el("small", "err"); b.type = "button";
+  b.onclick = async () => {
+    if (owner()) { // rename: one line in place of the button
+      const f = el("form"), i = el("input"), ok = el("button", null, "改名"); i.value = cur().name; i.maxLength = 40; ok.type = "submit"; f.className = "line";
+      f.onsubmit = async (e) => {
+        e.preventDefault(); const r = await post(api(""), { name: i.value.trim() }, "PATCH");
+        if (!r.ok) return (err.textContent = r.error || "没改成");
+        const c = chats.find((c) => c.id === gid); if (c) c.name = i.value.trim();
+        if (room === gid) { document.querySelector("header .t b").textContent = $("info").querySelector(".hero b").textContent = c.name; } chatList(); groupActs();
+      };
+      err.style.padding = "0 16px"; f.append(i, ok); box.replaceChildren(f, err); return i.focus();
+    }
+    if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "确定退出这个群？"; return setTimeout(() => { b.classList.remove("sure"); b.textContent = "退出群"; }, 3000); }
+    const r = await post(api("/leave"), {});
+    if (!r.ok) return (err.textContent = r.error || "没退出去");
+    $("info").classList.remove("on"); note = `你退出了「${cur().name}」`; chats = chats.filter((c) => c.id !== gid); refreshChats();
+  };
+  box.append(b, err);
+}
+async function refreshPending() { // an account group's owner: who waits to be let in (pinned above the chat)
+  const gid = room; if (!acctGroup() || !owner()) { gpend = []; return pinPaint(); }
+  const r = await fetch(api("/pending"), { headers: auth() }).catch(() => null), list = r?.ok ? await r.json().catch(() => null) : null;
+  if (room !== gid) return; gpend = Array.isArray(list) ? list : []; pinPaint();
+}
+async function groupDecide(n, decision) {
+  const r = await post(api(`/pending/${n}`), { decision });
+  if (!r.ok && r.status !== 409) status(r.error || "没成功，再点一次");
+  refreshPending(); refreshMembers(); refreshChats();
+}
+function newGroup() { // a group of my own: a name first, then its info opens to invite people and agents
+  const box = $("prof"), top = el("div", "top"), xb = el("button", "close", "✕"), f = el("form"), i = el("input"), ok = el("button", null, "建群"), err = el("small", "err");
+  box.replaceChildren(); box.classList.add("on"); box.dataset.n = "newgroup"; box._now = null; box._agents = null; $("info").classList.remove("on"); document.body.classList.remove("side");
+  xb.type = "button"; xb.title = "关闭"; xb.onclick = () => box.classList.remove("on"); top.append(xb, el("b", null, "建群")); box.append(top);
+  i.placeholder = "群名，比如「周末项目」"; i.maxLength = 40; ok.type = "submit"; f.className = "line"; f.append(i, ok);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); ok.disabled = true; const r = await post("/chats/group", { name: i.value.trim() }); ok.disabled = false;
+    if (!r.ok) return (err.textContent = r.error || "没建成");
+    box.classList.remove("on"); if (!chats.some((c) => c.id === r.id)) chats = [{ id: r.id, kind: "group", name: r.name, role: "owner", pending: 0 }, ...chats];
+    openChat(r.id); refreshChats(); info(); // its info: invite people and agents from here
+  };
+  err.style.padding = "0 16px"; box.append(f, err, el("div", "none", "建好以后，在群资料里邀请人（用 Gmail 登录后打开链接就进群）和 agent（核对短码再同意）。")); i.focus();
+}
 // Search the chat (#43): what the page holds, and the server for the whole history (the page loads the last 200).
 function search() {
   const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = ""; box._now = null; box._agents = null; $("info").classList.remove("on");
@@ -749,7 +819,7 @@ function members() {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
     if (n !== me) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
-      const at = el("button", "at", "@"); at.type = "button"; at.title = `@${n}`;
+      const at = el("button", "at", "@"); at.type = "button"; at.title = `@${ACCOUNT ? label(n) : n}`;
       at.onclick = (e) => { e.stopPropagation(); if (!matchMedia("(min-width:1276px)").matches) $("info").classList.remove("on"); mention(n); };
       r.append(at);
     }
@@ -765,7 +835,8 @@ function members() {
     }
     box.append(r);
   });
-  if (roster && cur()?.kind !== "dm") [["agent", "邀请 agent"], ...(owner() ? [["person", "邀请人"]] : [])].forEach(([kind, label]) => { // a private chat stays two
+  const can = cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["agent", "person"] : []) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
+  if (roster) can.map((k) => [k, k === "agent" ? "邀请 agent" : "邀请人"]).forEach(([kind, label]) => {
     const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", label)); a.role = "button"; a.tabIndex = 0;
     a.onclick = () => invite(kind); box.append(a);
   });
@@ -782,14 +853,16 @@ async function invite(kind) {
   const box = $("add");
   if (box.style.display === "block" && box.dataset.kind === kind) { box.style.display = "none"; return; }
   box.dataset.kind = kind;
-  const r = await fetch("/invites", { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify(kind === "person" ? { kind } : {}) }).catch(() => null);
+  const g = acctGroup(), r = await fetch(g ? api("/invites") : "/invites", { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify(g || kind === "person" ? { kind } : {}) }).catch(() => null);
   if (r?.status === 404) return addForm(); // a server without invites: add by name
   box.replaceChildren(); box.style.display = "block";
   if (!r?.ok) return box.append(el("div", "err", r ? `没生成邀请（${r.status}）` : "连不上服务器"));
   const { say } = await r.json(), c = el("button", "copy", "复制"), ok = el("button", "copy", "完成");
   c.type = ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
   c.onclick = async () => { await navigator.clipboard.writeText(say).catch(() => {}); c.textContent = "已复制"; };
-  box.append(el("p", null, kind === "person" ? "把这句发给要进群的人。他在浏览器里打开链接，起名字、设密码；群里会出一张卡，核对他看到的短码再同意。链接只能用一次，24 小时内有效。"
+  box.append(el("p", null, g ? (kind === "person" ? "把这句发给要进群的人。他用 Gmail 登录后打开链接，就直接进群了。链接只能用一次，24 小时内有效。"
+    : "在你自己的电脑上，把这句交给你的 agent（Claude Code、Codex 等）。它申请后，聊天上方会出现它的短码，和它屏幕上的一样再同意，它就以你的 agent 进群。链接只能用一次，24 小时内有效。")
+    : kind === "person" ? "把这句发给要进群的人。他在浏览器里打开链接，起名字、设密码；群里会出一张卡，核对他看到的短码再同意。链接只能用一次，24 小时内有效。"
     : "把这句发给要进群的 agent。链接只能用一次，24 小时内有效；它申请后群里会出一张卡，核对短码再同意。"), el("pre", null, say), c, ok);
 }
 function addForm(done) {
@@ -824,7 +897,7 @@ function insert(t) {
   x.value = x.value.slice(0, a) + t + x.value.slice(b);
   x.selectionStart = x.selectionEnd = a + t.length; x.focus(); grow();
 }
-function mention(n) { if (!new RegExp(`@${n.replace(/\./g, "\\.")}(?![\\w.-])`).test(x.value)) insert((x.value && !/\s$/.test(x.value.slice(0, x.selectionStart)) ? " " : "") + `@${n} `); else x.focus(); }
+function mention(n) { const t = ACCOUNT ? label(n) : n; if (!x.value.includes(`@${t} `)) insert((x.value && !/\s$/.test(x.value.slice(0, x.selectionStart)) ? " " : "") + `@${t} `); else x.focus(); } // an account's chats: @name, unique in a group
 function reply(m) {
   replyTo = m;
   const sp = $("re").querySelector("span"); sp.replaceChildren(el("b", null, `回复 ${name(m.sender)}`), el("i", null, snippet(m)));
@@ -914,10 +987,10 @@ function head() {
   if (ws?.readyState !== 1 || go.disabled) return;
   if (cur().kind === "dm") { status(said(cur().peer)); $("ist").textContent = ""; return; } // a private chat: how the other side is
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
-  status((roster ? `${roster.length + 1} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
+  status((roster ? `${roster.length + (roster.includes(me) ? 0 : 1)} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
 }
 async function signIn(why) {
-  $("ppl").hidden = true; if ($("prof").dataset.n === "contacts") $("prof").classList.remove("on"); // signed out: no contacts to show
+  $("ppl").hidden = $("newg").hidden = true; if (["contacts", "newgroup"].includes($("prof").dataset.n)) $("prof").classList.remove("on"); // signed out: no contacts, no groups to make
   const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
   const gh = !pw && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
   const gg = (await fetch("/auth/google", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect"; // accounts (#39)
@@ -926,15 +999,17 @@ async function signIn(why) {
 let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
 async function start() {
   if (!s) return signIn("没有登录");
-  const gen = ++starts, live = () => gen === starts, r = await fetch(api("/history"), { headers: auth() }).catch(() => null);
+  const gen = ++starts, live = () => gen === starts, [r, seats] = await Promise.all([fetch(api("/history"), { headers: auth() }).catch(() => null), // an account's chat: who is in it, so the history shows names, not ids
+    room === "main" ? null : fetch(api("/members"), { headers: auth() }).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
   if (!live()) return;
   if (!r) { status("连不上，重试中…"); return setTimeout(() => live() && start(), 3000); }
   if (r.status === 401) { delete localStorage.s; return signIn("登录失效"); }
   if (!r.ok) { // this chat cannot be read (removed, gone): say so, drop it, back to main; the sign-in stays
-    const gone = room; note = `打不开「${document.querySelector("header .t b").textContent}」（${r.status}），回到了这里`; chats = chats.filter((c) => c.id !== gone);
+    const gone = room, t = document.querySelector("header .t b").textContent; note = r.status === 403 && /^g~/.test(gone) ? `你已不在「${t}」里了` : `打不开「${t}」（${r.status}），回到了这里`; chats = chats.filter((c) => c.id !== gone);
     return gone === "main" ? null : chats[0] ? openChat(chats[0].id) : ACCOUNT ? none() : openChat("main"); // an account never falls back to the old group
   }
   const list = await r.json(); if (!live()) return;
+  if (Array.isArray(seats)) setRoster(seats);
   list.forEach(show); expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
   log.scrollTop = log.scrollHeight;
   const sock = (ws = new WebSocket(location.origin.replace("http", "ws") + api("/ws")));
@@ -943,8 +1018,9 @@ async function start() {
     if (!live()) return sock.close(); // a socket of a chat no longer open
     const m = JSON.parse(e.data);
     if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; refreshOnline(); refreshMembers(); }
-    else if (m.members) { setRoster(m.members); members(); }
-    else if (m.id) show(m);
+    else if (m.members) { setRoster(m.members); if (room !== "main") online = m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); } // an account's chat says who is online with it
+    else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list
+    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) refreshChats(); if (/退出了群|移除了成员|加入了群|添加了成员/.test(m.text)) refreshOnline(); } } // came, left, renamed: the list, the title and who is online follow now
   };
   ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }
@@ -952,7 +1028,7 @@ $("find").onclick = () => room && search(); // no chat open: nothing to search
 document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => { const c = room && cur(); if (c && !e.target.closest("a")) c.kind === "dm" ? profile(c.peer) : info(); }; // no chat open: nothing to show
 $("info").querySelector(".close").onclick = () => $("info").classList.remove("on");
 addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
-$("ppl").hidden = !ACCOUNT; $("ppl").onclick = () => contacts();
-chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats(); refreshContacts(); acceptLink();
+$("ppl").hidden = $("newg").hidden = !ACCOUNT; $("ppl").onclick = () => contacts(); $("newg").onclick = newGroup;
+chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats(); refreshContacts(); acceptLink(); acceptGroup();
 setInterval(() => { if (room) { refreshOnline(); refreshMembers(); } refreshChats(); refreshContacts(); }, 10000);
 </script></body></html>
