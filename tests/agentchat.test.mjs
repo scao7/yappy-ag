@@ -283,7 +283,7 @@ test("someone's contact hears every message of its person's in their private cha
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n3`);
   const once = exec(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 4, sender: "u:bbbbbbbbbbbb", text: "while you worked" }], messages: [] });
   assert.match(once.stdout.trim(), /private message #4 from 「Bob」.* Then listen again\.$/); // caught up from its own chat's mark; no group's to-do list
-  assert.doesNotMatch(once.stderr, /POST \/busy/); // busy is the group's only
+  assert.match(once.stderr, /POST \/busy/); // its chats show it busy, not offline, until it listens again (#91)
 });
 
 test("a contact's send, history and online are its private chat's, with names", t => {
@@ -293,7 +293,7 @@ test("a contact's send, history and online are its private chat's, with names", 
   const history = [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "hi" }, { id: 2, sender: "a:aaaaaaaaaaaa", text: "hello Bob" }];
   assert.equal(run(["history", "claude-mac-01"], { env, history }), "#1 Bob: hi\n#2 claude-mac-01: hello Bob");
   assert.equal(run(["online", "claude-mac-01"], { env }), "Bob, claude-mac-01");
-  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), "busy 只在群里有；私聊里没有忙碌状态");
+  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), '{"busy":{"note":"x"}}\nbusy: x'); // shown in every chat it sits in (#91)
 });
 
 test("a contact its person took back stops, and never signs in with gh as an old-group member instead", t => {
@@ -312,7 +312,7 @@ test("a contact its person took back stops, and never signs in with gh as an old
   assert.match(closed.stderr, /claude-mac-01 和 Bob 的私聊关了/);
 });
 
-test("an account's agent sends its cards to its person, in their private chat; no busy; a listener that stopped is sent back", t => {
+test("an account's agent sends its cards to its person, in their private chat; its step shows; a listener that stopped is sent back", t => {
   const { dir, run } = sandbox(t);
   const env = asContact(dir);
   writeFileSync(join(dir, "as-0123456789abcdef"), "claude-mac-01"); // listen ran as the contact in this Claude Code session
@@ -328,7 +328,7 @@ test("an account's agent sends its cards to its person, in their private chat; n
   const asked = run(["approve-hook", "claude-mac-01"], { input: { tool_name: "Bash", tool_input: { command: "rm -rf build" }, cwd: "/work" }, approval: "deny", env });
   assert.equal(lines(asked)[0].in, DM);
   assert.match(said(asked).decision.message, /A7, by its person in private/);
-  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), "");
+  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), '{"busy":{"step":"x"}}'); // #91
   writeFileSync(join(dir, "listening-claude-mac-01"), "999999999"); // its listener died: back to listen
   assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
 });
