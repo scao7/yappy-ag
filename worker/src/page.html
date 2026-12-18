@@ -117,6 +117,16 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 #doing .dots{display:inline-flex;gap:2px;flex:none}#doing .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
 #doing .dots i:nth-child(2){animation-delay:.2s}#doing .dots i:nth-child(3){animation-delay:.4s}@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 main:has(#doing.on) #newer{bottom:118px}
+#prof{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}#prof.on{display:flex}
+#prof .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}#prof .top b{font-size:16px}
+#prof .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}#prof .close:hover{background:var(--hover)}
+#prof .hero{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 16px 14px;text-align:center}
+#prof .hero .av{width:84px;height:84px;font-size:32px;margin-bottom:6px}#prof .hero b{font-size:19px}#prof .hero small{color:var(--mute);font-size:14px}#prof .hero .now{color:var(--accent)}
+#prof .act{display:flex;justify-content:center;gap:10px;padding:0 16px 14px}#prof .act button{background:var(--hover);color:var(--accent);font-weight:600;border-radius:12px;padding:8px 18px;font-size:14px}
+#prof h4{margin:0;padding:12px 16px 6px;font-size:13px;color:var(--accent);font-weight:600;border-top:8px solid var(--hover)}
+#prof .it{display:block;width:100%;text-align:left;padding:7px 16px}#prof .it:hover{background:var(--hover)}
+#prof .it small{display:block;color:var(--mute);font-size:12.5px}#prof .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prof .mem{margin:0 6px}#prof .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 #newer:after{content:attr(data-n);position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 6px;line-height:19px}
 form{position:relative;display:flex;align-items:flex-end;gap:8px;padding:6px 14px calc(12px + env(safe-area-inset-bottom))}
 .box{flex:1;min-width:0;background:var(--bg);border-radius:18px;box-shadow:var(--shadow)}
@@ -131,6 +141,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 #pick{position:absolute;left:14px;bottom:100%;margin-bottom:4px;min-width:250px;background:var(--bg);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px;display:none}
 #pick .mem{padding:6px 8px}#pick .mem .av{width:34px;height:34px;font-size:14px}#pick .mem.on{background:var(--hover)}
 @media (max-width:760px){
+  #prof{width:100%;box-shadow:none}
   aside{position:fixed;inset:0 auto 0 0;z-index:5;width:min(300px,84vw);transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 24px rgba(0,0,0,.25)}
   body.side aside{transform:none}
   #menu{display:block}
@@ -140,13 +151,14 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
   form{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}#pick{left:8px}
 }
 </style></head><body>
-<aside><h1>成员</h1><div class="sub">点成员 = @ 他</div><div id="members"></div><div id="add"></div></aside>
+<aside><h1>成员</h1><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div></aside>
 <main>
 <header><button id="menu" title="成员">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div></header>
 <div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
 <div id="doing"></div>
+<div id="prof"></div>
 <form id="f"><div id="pick"></div><div class="box">
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
@@ -403,7 +415,7 @@ function show(m) {
   if (!head && lastRow) lastRow.classList.remove("tail");
   const row = el("div", "msg tail" + (own ? " own" : "") + (head ? " head" : ""));
   row.id = "m" + m.id;
-  if (!own) { const a = avatar(m.sender); a.onclick = () => mention(m.sender); row.append(a); }
+  if (!own) { const a = avatar(m.sender); a.onclick = () => profile(m.sender); row.append(a); }
   const col = el("div", "col" + (cm || (!own && CHOICE.test(m.text)) ? " wide" : "")), b = el("div", "bubble"); CHOICE.lastIndex = 0;
   if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.style.color = color(m.sender); nm.onclick = () => mention(m.sender); b.append(nm); }
   if (parent) {
@@ -462,12 +474,35 @@ function doing() {
     if (busy.length > wide) { const more = el("button", "n", `+${busy.length - wide} 在忙`); more.type = "button"; more.onclick = () => document.body.classList.add("side"); box.append(more); } // the drawer lists every step
   });
 }
+// A member's page (#42): who they are, what they are on now, their agents, what they said last.
+const said = (n) => { const st = stateOf(n); return st === "busy" ? `忙碌 · ${notes[n] || "工作中"}` : st === "online" ? "在线" : "离线"; };
+function profile(n) {
+  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = n;
+  const top = el("div", "top"), x = el("button", "close", "✕"); x.type = "button"; x.title = "关闭"; x.onclick = shut; top.append(x, el("b", null, "成员资料"));
+  const hero = el("div", "hero"), now = el("small", "now", n === me ? "" : said(n));
+  hero.append(avatar(n), el("b", null, name(n)), el("small", null, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : where(n)), now);
+  box.append(top, hero);
+  if (n !== me) { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { shut(); mention(n); }; act.append(at); box.append(act); }
+  const item = (small, text, go) => { const it = el("button", "it"); it.type = "button"; it.append(el("small", null, small), el("span", null, text)); it.onclick = go; box.append(it); };
+  if (n === "human" || kinds[n] === "person") { // a person: their agents
+    const theirs = (roster || []).filter((a) => kinds[a] !== "person" && (owners[a] || "human") === n);
+    box.append(el("h4", null, `${sp(who(n)).trimStart()}的 agent · ${theirs.length}`));
+    if (!theirs.length) box.append(el("div", "none", "还没有"));
+    theirs.forEach((a) => { const r = memRow(a, said(a)); r.onclick = () => profile(a); box.append(r); });
+  }
+  const last = [...msgs.values()].filter((m) => m.sender === n).slice(-8).reverse();
+  box.append(el("h4", null, "最近的消息"));
+  if (!last.length) box.append(el("div", "none", "还没说过话"));
+  last.forEach((m) => item(`#${m.id} · ${new Date(m.at).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`, snippet(m), () => { shut(); jump(m.id); }));
+  box._now = now;
+}
 function members() {
   doing();
+  const pf = $("prof"); if (pf.classList.contains("on") && pf._now && pf.dataset.n !== me) pf._now.textContent = said(pf.dataset.n); // keep its status live
   const box = $("members"); box.replaceChildren();
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
-    if (n !== me) r.onclick = () => { mention(n); document.body.classList.remove("side"); };
+    r.onclick = () => { document.body.classList.remove("side"); profile(n); };
     if (n !== me && n !== "human" && roster && (owner() || owners[n] === me)) {
       const x = el("button", "x", "×"); x.type = "button"; x.title = "移出群";
       x.onclick = async (e) => {
@@ -623,5 +658,6 @@ async function start() {
   };
   ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
 }
+addEventListener("keydown", (e) => { if (e.key === "Escape" && $("prof").classList.contains("on")) { $("prof").classList.remove("on"); e.stopImmediatePropagation(); } }, true);
 members(); start(); setInterval(() => { refreshOnline(); refreshMembers(); }, 10000);
 </script></body></html>
