@@ -521,10 +521,14 @@ function pendingBadge(d) {
 async function refreshContacts() { if (ACCOUNT) { const d = await loadContacts(); if (d) pendingBadge(d); } }
 async function contacts(d, said) {
   const box = $("prof"), top = el("div", "top"), x = el("button", "close", "✕");
+  // A redraw while it is open (a push, #68) keeps what it last said; and the data comes first, then one whole drawing,
+  // so a push that lands while it loads cannot draw it twice (found by claude-mac-03).
+  if (said) box._said = said; else said = box.classList.contains("on") && box.dataset.n === "contacts" ? box._said : (box._said = undefined);
+  d ||= await loadContacts();
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "contacts"; box._now = null; box._agents = null; $("info").classList.remove("on");
   x.type = "button"; x.title = "关闭"; x.onclick = () => box.classList.remove("on"); top.append(x, el("b", null, "联系人")); box.append(top);
   if (said) box.append(el("div", said.ok ? "none" : "none err", said.text));
-  if (!(d ||= await loadContacts())) return box.append(el("div", "none", "联系人加载不了，稍后再试"));
+  if (!d) return box.append(el("div", "none", "联系人加载不了，稍后再试"));
   seen = null; pendingBadge(d); // what is drawn now; not drawn again from here
   if (d.pending.length) box.append(el("h4", null, "等你同意"));
   d.pending.forEach((q) => { // an agent asked with my invite: its screen shows the same short code
