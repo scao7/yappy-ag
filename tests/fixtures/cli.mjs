@@ -17,9 +17,24 @@ childProcess.spawn = (command, args) => {
 };
 syncBuiltinESMExports();
 
+// A contact (#39): TEST_ME is who /me says it is, TEST_DM its private chat; TEST_GONE: every request refused (taken back).
+const at = process.env.TEST_DM ? `/g/${encodeURIComponent(process.env.TEST_DM)}` : "";
 globalThis.fetch = async (url, init) => {
   const { pathname } = new URL(url);
-  if (pathname === "/busy") { // the status hook: show what it would send
+  if (process.env.TEST_GONE && pathname !== "/agentchat.mjs") return new Response("sign in first", { status: 401 });
+  if (pathname === "/me") return Response.json(JSON.parse(process.env.TEST_ME));
+  if (pathname === "/chats/dm") {
+    assert.deepEqual(JSON.parse(init.body), { with: JSON.parse(process.env.TEST_ME).owner.id }); // with its own person, no one else
+    return Response.json({ id: process.env.TEST_DM, kind: "dm" });
+  }
+  if (pathname.endsWith("/send")) {
+    assert.equal(pathname, `${at}/send`);
+    console.log(JSON.stringify({ sent: JSON.parse(init.body).text }));
+    return Response.json({ id: 9 });
+  }
+  if (pathname.endsWith("/online")) { assert.equal(pathname, `${at}/online`); return Response.json(JSON.parse(process.env.TEST_ONLINE || "[]")); }
+  if (pathname === "/busy") { // the status hook: show what it would send; a woken listener's (no body) on stderr
+    if (!init.body) { console.error("POST /busy"); return Response.json({ busy: true }); }
     console.log(JSON.stringify({ busy: JSON.parse(init.body) }));
     return Response.json({ busy: true });
   }
@@ -30,16 +45,18 @@ globalThis.fetch = async (url, init) => {
     return process.env.TEST_APPROVAL === "down" ? new Response("", { status: 503 }) : Response.json({ id: 7 });
   }
   if (pathname === "/approval/7") return Response.json({ status: process.env.TEST_APPROVAL });
-  assert.equal(pathname, "/history"); // TEST_HISTORY: what the group already holds, after ?after=
+  if (process.env.TEST_CLOSED) return new Response("not in this chat", { status: 403 }); // the private chat closed under it
+  assert.equal(pathname, `${at}/history`); // TEST_HISTORY: what the group already holds, after ?after=
   const after = Number(new URL(url).searchParams.get("after")) || 0;
   return Response.json(JSON.parse(process.env.TEST_HISTORY || "[]").filter((m) => m.id > after));
 };
 globalThis.WebSocket = class {
-  constructor() {
+  constructor(url) {
+    assert.equal(new URL(url).pathname, `${at}/ws`);
     setImmediate(() => this.onopen());
   }
   async send(data) {
-    assert.deepEqual(JSON.parse(data), { auth: "test-session" });
+    assert.deepEqual(JSON.parse(data), { auth: process.env.TEST_SESSION || "test-session" });
     await this.onmessage({ data: JSON.stringify({ signedIn: true }) });
     for (const message of JSON.parse(process.env.TEST_MESSAGES)) {
       await this.onmessage({ data: JSON.stringify(message) });
