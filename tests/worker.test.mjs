@@ -31,7 +31,7 @@ function group(t) {
     OWNER: "owner", SESSION_SECRET: "local-test-only", FIRST_MEMBERS: "alice",
     ROOM: { idFromName: name => name, get: () => room },
   };
-  const room = new Room({ storage: { sql }, getWebSockets: () => sockets }, env);
+  const room = new Room({ storage: { sql, setAlarm() {} }, getWebSockets: () => sockets }, env);
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(url, "https://api.github.com/user");
     const auth = new Headers(init.headers).get("authorization");
@@ -111,7 +111,7 @@ test("WebSocket messages use the signed identity and only reach authenticated so
   const ws = connect(), waiting = connect();
   await ws.receive({ auth: await login() });
   await ws.receive({ sender: "human", text: "hello" });
-  const frames = ws.send.mock.calls.map(call => JSON.parse(call.arguments[0]));
+  const frames = ws.send.mock.calls.map(call => JSON.parse(call.arguments[0])).filter(m => !m.members); // who is here comes too (#68)
   assert.equal(frames.length, 2);
   assert.deepEqual(frames[0], { signedIn: true, as: "alice" });
   assert.equal(frames[1].sender, "alice");

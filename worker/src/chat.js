@@ -2,14 +2,14 @@
 // Every request and every socket is checked against the seats: not seated, nothing (403), whatever the session.
 // Only the directory seats and unseats people (through /internal/, which the Worker refuses from outside).
 import { DurableObject } from "cloudflare:workers";
-import { body, sessionInfo } from "./common.js";
+import { body, limiter, sessionInfo, TOO_FAST } from "./common.js";
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class Chat extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.sql = ctx.storage.sql;
+    this.sql = ctx.storage.sql; this.tooFast = limiter();
     this.sql.exec("CREATE TABLE IF NOT EXISTS seat(id TEXT PRIMARY KEY, kind TEXT, name TEXT, added INTEGER)");
     try { this.sql.exec("ALTER TABLE seat ADD COLUMN role TEXT"); } catch {} // step 2: a group's owner; already there after the first time
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
@@ -20,12 +20,12 @@ export class Chat extends DurableObject {
   know(id, name) { this.sql.exec("INSERT INTO known(id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", id, name); }
   seated(id) { return typeof id === "string" && this.sql.exec("SELECT 1 FROM seat WHERE id = ?", id).toArray().length > 0; }
   sockets(id) { return this.ctx.getWebSockets().filter((ws) => !id || ws.deserializeAttachment()?.who?.id === id); }
-  members() {
-    const on = new Set(this.sockets().map((ws) => ws.deserializeAttachment()?.who?.id).filter(Boolean));
+  members(gone) { // gone: a socket that is closing, already not here
+    const on = new Set(this.sockets().filter((ws) => ws !== gone).map((ws) => ws.deserializeAttachment()?.who?.id).filter(Boolean));
     return this.sql.exec("SELECT id, kind, name, role FROM seat ORDER BY added, id").toArray()
       .map(({ role, ...m }) => ({ ...m, ...(role && { role }), status: on.has(m.id) ? "online" : "offline" }));
   }
-  tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
+  tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.readyState !== 2 && ws.readyState !== 3 && ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
   post(sender, text) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
     const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
@@ -85,6 +85,7 @@ export class Chat extends DurableObject {
       return json(this.msgs("m.id IN (SELECT id FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY m.id", after));
     }
     if (url.pathname === "/send" && req.method === "POST") {
+      if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429);
       const id = this.post(who.id, sent.text);
       return id ? json({ id }) : json({ error: "text: 1–4000 characters" }, 400);
     }
@@ -107,7 +108,10 @@ export class Chat extends DurableObject {
       ws.send(JSON.stringify({ signedIn: true, as: who.id }));
       return this.tell({ members: this.members() });
     }
+    if (this.tooFast(me.id)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me.id, m.text);
   }
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} }
+  // Gone offline: the others see it now (#68), not at their next look.
+  webSocketClose(ws, code) { try { ws.close(code); } catch {} this.tell({ members: this.members(ws) }); }
+  webSocketError(ws) { this.tell({ members: this.members(ws) }); }
 }
