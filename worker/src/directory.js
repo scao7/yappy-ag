@@ -30,6 +30,7 @@ export class Directory extends DurableObject {
     // Step 2: a person's groups. Its owner made it and alone invites, lets in, removes and renames (#433: invited = in the group).
     this.sql.exec("CREATE TABLE IF NOT EXISTS grp(id TEXT PRIMARY KEY, name TEXT, owner TEXT, created INTEGER)");
     for (const t of ["invite", "joinreq"]) try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN chat TEXT`); } catch {} // the group it is for; null: someone's contact
+    try { this.sql.exec("ALTER TABLE joinreq ADD COLUMN since INTEGER"); } catch {} // the group's last message when it was let in
   }
   chat(id) {
     const c = this.env.CHAT.get(this.env.CHAT.idFromName(id)), headers = { "x-internal": "directory" };
@@ -79,8 +80,11 @@ export class Directory extends DurableObject {
   // Seat someone in a group: the directory's row first, then the chat (the same order as a private chat), then say so there.
   async seatIn(gid, id, note, role = "member") {
     this.sql.exec("INSERT OR IGNORE INTO seat(chat, member) VALUES (?, ?)", gid, id);
-    if (!(await this.chat(gid)("open", { members: [{ ...this.who(id), role }] }).catch(() => null))?.ok) throw new Error(`could not open ${gid}`);
+    const opened = await this.chat(gid)("open", { members: [{ ...this.who(id), role }] }).catch(() => null);
+    if (!opened?.ok) throw new Error(`could not open ${gid}`);
+    const { last } = await opened.json();
     if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
+    return last;
   }
   // And unseat: the chat first (sockets closed, requests refused from now), the directory's row only once that worked.
   async unseat(gid, id, note) {
@@ -94,7 +98,7 @@ export class Directory extends DurableObject {
     return who?.kind === "agent" && !!who.gen && this.agent(who.id)?.gen === who.gen;
   }
   request(n) {
-    return this.sql.exec("SELECT n, owner, name, device, short, secret, agent, chat, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM joinreq WHERE n = ?",
+    return this.sql.exec("SELECT n, owner, name, device, short, secret, agent, chat, since, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM joinreq WHERE n = ?",
       Date.now() - JOIN_MS, n).toArray()[0];
   }
   agentNamed(owner, name) { // any case, approved or still waiting
@@ -139,7 +143,10 @@ export class Directory extends DurableObject {
     const a = this.agent(row.agent);
     if (!a) return json({ status: "removed" }); // its person took it back before it came for its session
     const g = row.chat && this.group(row.chat);
-    return json({ status: "approved", id: a.id, gen: a.gen, say: g ? `已进群「${g.name}」：${a.name}（${a.id}）。` : `已成为 ${this.account(a.owner).name} 的联系人：${a.name}（${a.id}）。` });
+    // Where it reads from (found by claude-mac-03): its new private chat from the start, a group from when it was let in.
+    // Its person may well write before the agent first listens, and that must still ring.
+    const since = { [`dm~${[a.id, a.owner].sort().join("~")}`]: 0, ...(g && row.since !== null && { [g.id]: row.since }) };
+    return json({ status: "approved", id: a.id, gen: a.gen, since, say: g ? `已进群「${g.name}」：${a.name}（${a.id}）。` : `已成为 ${this.account(a.owner).name} 的联系人：${a.name}（${a.id}）。` });
   }
   account(id) { return this.sql.exec("SELECT id, email, name, gen FROM account WHERE id = ?", id).toArray()[0]; }
   me(id) { const a = this.account(id); return { id: a.id, kind: "user", name: a.name, email: a.email }; }
@@ -314,7 +321,7 @@ export class Directory extends DurableObject {
           const a = { id: newId("a"), name: row.name, device: row.device }; // its person: whoever invited it
           this.sql.exec("INSERT INTO agent(id, owner, name, device, gen, added) VALUES (?, ?, ?, ?, ?, ?)", a.id, row.owner, a.name, a.device, crypto.randomUUID(), Date.now());
           this.sql.exec("UPDATE joinreq SET status = 'approved', agent = ? WHERE n = ?", a.id, n);
-          await this.seatIn(g.id, a.id, `${me.name} 添加了成员 ${a.name}`);
+          this.sql.exec("UPDATE joinreq SET since = ? WHERE n = ?", await this.seatIn(g.id, a.id, `${me.name} 添加了成员 ${a.name}`), n);
           return json({ id: n, status: "approved", agent: { ...a, kind: "agent", owner: row.owner } });
         });
       }

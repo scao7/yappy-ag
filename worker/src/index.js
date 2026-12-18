@@ -62,7 +62,7 @@ export default {
       if (!(await contactJoin(req, url))) return room.fetch(req);
       // The directory hands an approved agent's id and generation over once; only this Worker signs sessions.
       const r = await dir.fetch(req), j = await r.clone().json();
-      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, session: await newSession(env, "agent", j.id, j.gen) }) : r;
+      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, since: j.since, session: await newSession(env, "agent", j.id, j.gen) }) : r;
     }
     // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
     // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
