@@ -312,12 +312,22 @@ test("a contact its person took back stops, and never signs in with gh as an old
   assert.match(closed.stderr, /claude-mac-01 和 Bob 的私聊关了/);
 });
 
-test("the hooks leave a contact alone: no busy, no card; only a listener that stopped running is sent back", t => {
+test("an account's agent sends its cards to its person, in their private chat; no busy; a listener that stopped is sent back", t => {
   const { dir, run } = sandbox(t);
   const env = asContact(dir);
   writeFileSync(join(dir, "as-0123456789abcdef"), "claude-mac-01"); // listen ran as the contact in this Claude Code session
   const bash = (command) => ({ tool_name: "Bash", tool_input: { command }, cwd: "/work", session_id: "0123456789abcdef" });
-  assert.equal(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "allow", env }), ""); // the normal prompt, as with no hooks
+  const lines = out => out.split("\n").filter(Boolean).map(l => JSON.parse(l)), said = out => lines(out).find(l => l.hookSpecificOutput).hookSpecificOutput;
+  assert.equal(run(["gate-hook"], { input: bash("git status"), approval: "allow", env }), ""); // nothing to ask
+  const ok = run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "allow", env });
+  assert.deepEqual(lines(ok)[0], { card: "Bash：gh pr merge 1\n在 /work", in: DM }); // never into a group, where everyone would see it
+  assert.deepEqual([said(ok).permissionDecision, said(ok).permissionDecisionReason], ["allow", "私聊里同意了 A7"]);
+  assert.equal(said(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "deny", env })).permissionDecisionReason, "私聊里拒绝了 A7，没有执行");
+  assert.equal(said(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "expired", env })).permissionDecision, "ask");
+  assert.match(said(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "down", env })).permissionDecisionReason, /^审批卡没发到私聊里/);
+  const asked = run(["approve-hook", "claude-mac-01"], { input: { tool_name: "Bash", tool_input: { command: "rm -rf build" }, cwd: "/work" }, approval: "deny", env });
+  assert.equal(lines(asked)[0].in, DM);
+  assert.match(said(asked).decision.message, /A7, by its person in private/);
   assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), "");
   writeFileSync(join(dir, "listening-claude-mac-01"), "999999999"); // its listener died: back to listen
   assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
@@ -425,4 +435,18 @@ test("a chat with nothing in it yet is marked from its start: what comes between
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n0`);
   const next = run(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "两次之间说的" }], messages: [] });
   assert.match(next, /^\[Yessir\] private message #1 from 「Bob」/);
+});
+
+test("in private, its person's answer to a card rings no one: the gate hook is waiting for it, not the agent", t => {
+  const { dir, run } = sandbox(t);
+  const out = run(["listen", "claude-mac-01"], { env: asContact(dir), history: [], messages: [
+    { id: 1, sender: "u:bbbbbbbbbbbb", text: "同意 A7" }, { id: 2, sender: "u:bbbbbbbbbbbb", text: " 拒绝 a8" }, { id: 3, sender: "u:bbbbbbbbbbbb", text: "同意，去做吧" }] });
+  assert.deepEqual(out.split("\n").map(l => l.match(/private message #(\d+)/)[1]), ["3"]);
+});
+
+test("join offers an account's agent the hooks too: its cards go to its person", t => {
+  const { home, exec } = sandbox(t);
+  mkdirSync(join(home, ".claude"));
+  const r = exec(["join", "https://group.test/invite/c_0123", "claude-mac-01"], { env: { TEST_JOIN: "approved" } });
+  assert.match(r.stdout, /账号的 agent 的卡发在它和主人的私聊里由主人点[\s\S]*没有改。要装，请你自己运行/);
 });

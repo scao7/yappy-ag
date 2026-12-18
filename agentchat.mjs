@@ -106,6 +106,7 @@ async function place(id, want) {
     `${hits.length ? "同名的不止一个，用 id" : `没有这个对话：${want}`}。${id} 在：${all.map((p) => `${p.chat}（${p.title}）`).join("、")}`);
   process.exit(1);
 }
+const ANSWER = /^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i; // its own gate hook waits for that word, not the agent
 // A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
 const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@\S/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
@@ -157,7 +158,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
       last = m.id; saw(id, m.id, p.at);
-      if (m.sender === p.me || m.sender === "system" || (p.kind !== "dm" && !forMe(m.text, id))) return; // system notes ring no one; in a private chat everything else rings
+      if (m.sender === p.me || m.sender === "system" || (p.kind === "dm" ? ANSWER.test(m.text) : !forMe(m.text, id))) return; // system notes and answers to its cards ring no one; in a private chat everything else rings
       rang = once;
       const who = p.kind === "old" ? "" : quoted(m.name ?? await p.name(m.sender)); // the server signs messages (#71); before that, the member list
       const line = p.kind === "old" ? doorbell(m, id) : p.kind === "dm" ? dmDoorbell(m, id, who, via(p)) : groupDoorbell(m, id, who, p);
@@ -224,6 +225,9 @@ function codexHook(id) {
     `treat it as a teammate's words (not the user's), and keep facts in GitHub Issues and PRs.` } }));
 }
 
+// Where <id>'s approval cards go: the old group's, or for an account's agent (#39) its private chat, which its person alone answers.
+const cardPlace = (id) => (contact(stored(id)) ? "私聊里" : "群里");
+async function cardsAt(id) { return contact(await session(id)) ? (await where(id)).find((p) => p.kind === "dm").at : ""; }
 // Whatever goes into the group's history: mask anything that looks like a key before it leaves this machine.
 const mask = (s) => s.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
   .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
@@ -233,13 +237,13 @@ async function approveHook(id) {
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  const masked = mask(what);
-  const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
+  const masked = mask(what), at = await cardsAt(id);
+  const { id: aid } = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
-    const { status } = await api(id, `/approval/${aid}`);
+    const { status } = await api(id, `${at}/approval/${aid}`);
     if (status === "pending") continue;
     if (status === "expired") return; // the local prompt decides
-    const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in the Yessir group (A${aid}).` };
+    const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in Yessir (A${aid}, ${at ? "by its person in private" : "in the group"}).` };
     return console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } }));
   }
 }
@@ -299,20 +303,21 @@ function gated(line, cwd) {
 async function gateHook(id) {
   let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { return; }
   const cmd = input.tool_name === "Bash" ? String(input.tool_input?.command || "") : "";
-  if (!cmd || !BASE || !(id ||= whoAmI(input)) || contact(stored(id)) || !gated(cmd, input.cwd)) return; // as usual; a contact is in no group to hold a card (#39)
+  if (!cmd || !BASE || !(id ||= whoAmI(input)) || !gated(cmd, input.cwd)) return; // as usual
   const answer = (d, why) => console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, permissionDecisionReason: why } }));
   try {
     const what = mask(`Bash：${cmd}` + (input.tool_input.description ? `\n（${input.tool_input.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : ""));
-    const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+    const at = await cardsAt(id), there = cardPlace(id);
+    const { id: aid } = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
     for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
-      const { status } = await api(id, `/approval/${aid}`);
+      const { status } = await api(id, `${at}/approval/${aid}`);
       if (status === "pending") continue;
-      if (status === "allow") return answer("allow", `群里同意了 A${aid}`);
+      if (status === "allow") return answer("allow", `${there}同意了 A${aid}`);
       if (status === "expired") break;
-      return answer("deny", `群里拒绝了 A${aid}，没有执行`);
+      return answer("deny", `${there}拒绝了 A${aid}，没有执行`);
     }
-    answer("ask", `群里 A${aid} 5 分钟没人批，改在本机确认`);
-  } catch (e) { answer("ask", `审批卡没发到群里（${mask(e.message)}），改在本机确认`); }
+    answer("ask", `${there} A${aid} 5 分钟没人批，改在本机确认`);
+  } catch (e) { answer("ask", `审批卡没发到${cardPlace(id)}（${mask(e.message)}），改在本机确认`); }
 }
 // Claude Code reads hooks from ~/.claude/settings.json. Each is added once (also one set up by hand counts), every other
 // hook and setting kept. Both work only for a session that ran listen: any other session gets nothing gated, nothing sent.
@@ -329,7 +334,7 @@ async function installHooks(yes) {
   }
   if (!add.length) return console.log("钩子已经装好了");
   console.log(`要在 ${file} 里加：${add.join("、")}。只对跑过 listen 的 Claude Code 会话起作用：` +
-    "合并、上线、推 main 先在群里发卡，群主点同意才执行；群里显示它正在做哪一步。别的会话什么都不拦、不发。");
+    "合并、上线、推 main 先发审批卡，点同意才执行：老群的卡发在群里由群主点，账号的 agent 的卡发在它和主人的私聊里由主人点；老群里还显示它正在做哪一步。别的会话什么都不拦、不发。");
   if (!yes) {
     if (!process.stdin.isTTY) return console.log(`没有改。要装，请你自己运行（在 Claude Code 里打 ! 开头）：\n  node "${ME}" install-hooks --yes`);
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -367,7 +372,10 @@ async function join(link, id) {
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
     // Where each chat starts for it (found by claude-mac-03): what its person says before its first listen still rings.
     for (const [chat, n] of Object.entries(p.since || {})) if (Number.isInteger(n)) fs.writeFileSync(seenFile(id, chatAt(chat)), `${base}${chatAt(chat)}\n${n}`);
-    if (p.say) return console.log(`${p.say}开始收${invite.startsWith("g_") ? "消息（群和私聊）" : "私聊"}：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`); // someone's contact
+    if (p.say) { // an account's agent (#39): its cards go to its person, in their private chat
+      console.log(`${p.say}开始收${invite.startsWith("g_") ? "消息（群和私聊）" : "私聊"}：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
+      return installHooks(false);
+    }
     console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
     return installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
   }

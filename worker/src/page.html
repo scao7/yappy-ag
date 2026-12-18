@@ -262,7 +262,7 @@ const glyph = (n) => { if (n === me) return "我"; if (n === "human") return "�
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = label(n); a.dataset.n = n; return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-const CARD = /^@([\w.-]+) \[审批 A(\d+)\] ([\w.-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
+const CARD = /^@([\w.:-]+) \[审批 A(\d+)\] ([\w.:-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
 const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*([AJ]?)(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
 // Who someone is from where I sit: 你 (or 我), 群主, or their name.
 const who = (n, mine = "你") => (n === me ? mine : n === "human" ? "群主" : label(n));
@@ -489,7 +489,7 @@ function chatList() {
 function lastLine(b, m) {
   b.at = m.id; b.when = m.at; const d = new Date(m.at);
   b.querySelector("time").textContent = d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.getMonth() + 1}/${d.getDate()}`;
-  const cm = m.text.match(CARD), jm = m.text.match(JOIN), what = cm ? `审批 A${cm[2]} · ${cm[3]} 想执行` : jm ? `入群申请 J${jm[2]} · ${jm[3]}` : null;
+  const cm = m.text.match(CARD), jm = m.text.match(JOIN), what = cm ? `审批 A${cm[2]} · ${name(cm[3])} 想执行` : jm ? `入群申请 J${jm[2]} · ${jm[3]}` : null;
   b.querySelector(".r2 span").textContent = m.sender === "system" ? what || m.text : `${name(m.sender)}: ${what || snippet(m)}`;
 }
 function chatLast(m) { const b = rows.get(room); read[room] = Math.max(read[room] || 0, m.id); if (b && m.id >= b.at) lastLine(b, m); }
