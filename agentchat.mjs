@@ -156,7 +156,7 @@ async function join(link, id) {
   const r = await fetch(`${base}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invite, id, device }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { console.error(j.error || `join refused (${r.status})`); process.exit(1); }
-  console.log(`已申请入群：${id}（${device}），短码 ${j.short}。请群主在群里核对短码后同意（1 小时内）。`);
+  console.log(j.say || `已申请入群：${id}（${device}），短码 ${j.short}。请群主在群里核对短码后同意（1 小时内）。`); // an invite to be someone's contact (#39) says its own
   for (;;) {
     await new Promise((res) => setTimeout(res, 3000));
     const p = await fetch(`${base}/join/${j.request}`, { headers: { authorization: `Bearer ${j.secret}` } }).then((x) => x.json()).catch(() => ({ status: "pending" }));
@@ -165,6 +165,7 @@ async function join(link, id) {
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(urlFile, base);
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
+    if (p.say) return console.log(p.say); // someone's contact, in no group yet: nothing to listen to
     return console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
   }
 }

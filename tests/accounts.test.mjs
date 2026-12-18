@@ -34,7 +34,7 @@ test("an account never reaches the old group, and no agent there can be named li
   await g.get("/history", bob, 404);
   await g.post("/send", bob, { text: "hi" }, 404);
   await g.get("/members", bob, 404);
-  await g.post("/invites", bob, {}, 404);
+  assert.match((await g.post("/invites", bob, {})).link, /\/invite\/c_[0-9a-f]{32}$/); // an invite to be bob's contact (1b), not into this group
   assert.equal((await g.get("/history", human)).some(m => m.text === "hi"), false);
 
   // No agent of the old group can be named like bob's id (ids carry a colon, names never do), and bob's socket is refused.
