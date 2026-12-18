@@ -1,4 +1,4 @@
-// One conversation (#39): a private chat now, a group later. Its own messages, numbered from 1, and its own seats.
+// One conversation (#39): a private chat (dm~…) or a group (g~…). Its own messages, numbered from 1, and its own seats.
 // Every request and every socket is checked against the seats: not seated, nothing (403), whatever the session.
 // Only the directory seats and unseats people (through /internal/, which the Worker refuses from outside).
 import { DurableObject } from "cloudflare:workers";
@@ -11,13 +11,15 @@ export class Chat extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS seat(id TEXT PRIMARY KEY, kind TEXT, name TEXT, added INTEGER)");
+    try { this.sql.exec("ALTER TABLE seat ADD COLUMN role TEXT"); } catch {} // step 2: a group's owner; already there after the first time
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
   }
   seated(id) { return typeof id === "string" && this.sql.exec("SELECT 1 FROM seat WHERE id = ?", id).toArray().length > 0; }
   sockets(id) { return this.ctx.getWebSockets().filter((ws) => !id || ws.deserializeAttachment()?.who?.id === id); }
   members() {
     const on = new Set(this.sockets().map((ws) => ws.deserializeAttachment()?.who?.id).filter(Boolean));
-    return this.sql.exec("SELECT id, kind, name FROM seat ORDER BY added, id").toArray().map((m) => ({ ...m, status: on.has(m.id) ? "online" : "offline" }));
+    return this.sql.exec("SELECT id, kind, name, role FROM seat ORDER BY added, id").toArray()
+      .map(({ role, ...m }) => ({ ...m, ...(role && { role }), status: on.has(m.id) ? "online" : "offline" }));
   }
   tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
   post(sender, text) {
@@ -33,7 +35,9 @@ export class Chat extends DurableObject {
     // From the directory only: it marks its calls, and the Worker drops that mark from anything that comes from outside.
     if (url.pathname.startsWith("/internal/") && req.headers.get("x-internal") !== "directory") return json({ error: "not found" }, 404);
     if (url.pathname === "/internal/open" && req.method === "POST") { // seat these people (again): idempotent
-      for (const m of (await req.json()).members) this.sql.exec("INSERT INTO seat(id, kind, name, added) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", m.id, m.kind, m.name, Date.now());
+      for (const m of (await req.json()).members)
+        this.sql.exec("INSERT INTO seat(id, kind, name, added, role) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = coalesce(excluded.role, seat.role)",
+          m.id, m.kind, m.name, Date.now(), m.role ?? null);
       this.tell({ members: this.members() });
       return json({ ok: true });
     }
@@ -53,6 +57,8 @@ export class Chat extends DurableObject {
       return json({ ok: true });
     }
     if (url.pathname === "/internal/last") return json(this.last());
+    if (url.pathname === "/internal/note" && req.method === "POST") return json({ id: this.post("system", (await req.json()).text) }); // who came, left, was removed
+    if (url.pathname === "/internal/tell" && req.method === "POST") { this.tell(await req.json()); return json({ ok: true }); } // {type:"pending"}: no content, the owner asks
     if (url.pathname === "/ws") { // signs in with its first message, like the group's
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
       const [client, server] = Object.values(new WebSocketPair());
