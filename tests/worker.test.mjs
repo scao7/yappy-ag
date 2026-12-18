@@ -69,7 +69,7 @@ function group(t) {
     sockets.push(ws);
     return ws;
   }
-  return { request, login, history, connect };
+  return { request, login, history, connect, env };
 }
 
 test("login rejects invalid credentials and a valid GitHub account other than the owner", async t => {
@@ -79,6 +79,12 @@ test("login rejects invalid credentials and a valid GitHub account other than th
     assert.equal(result.status, 403, token);
     assert.equal((await result.json()).session, undefined);
   }
+});
+
+test("a deploy that never set OWNER has no owner: nobody signs in as one", async t => {
+  const { request, env } = group(t);
+  delete env.OWNER;
+  assert.equal((await request("/login", "owner-token", { id: "alice" })).status, 403);
 });
 
 test("HTTP messages use the signed identity despite a forged sender and identity header", async t => {
