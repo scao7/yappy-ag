@@ -803,7 +803,7 @@ function profile(n) {
   const hero = el("div", "hero"), now = el("small", "now", n === me ? "" : said(n));
   hero.append(avatar(n), el("b", null, name(n)), el("small", null, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : where(n)), now);
   box.append(top, hero);
-  if (n !== me) { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
+  if (n !== me && cur()?.kind !== "dm") { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
   const item = (small, text, go) => { const it = el("button", "it"); it.type = "button"; it.append(el("small", null, small), el("span", null, text)); it.onclick = go; box.append(it); };
   if ((n === "human" || kinds[n] === "person") && cur()?.kind !== "dm") { // a person: their agents in this group (a private chat has none)
     const theirs = (roster || []).filter((a) => kinds[a] !== "person" && (owners[a] || "human") === n);
@@ -826,7 +826,7 @@ function members() {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
     if (n !== me) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
-      const at = el("button", "at", "@"); at.type = "button"; at.title = `@${ACCOUNT ? label(n) : n}`;
+      const at = el("button", "at", "@"); at.type = "button"; at.title = `@${ACCOUNT ? label(n) : n}`; at.setAttribute("aria-label", `@ ${name(n)}`);
       at.onclick = (e) => { e.stopPropagation(); if (!matchMedia("(min-width:1276px)").matches) $("info").classList.remove("on"); mention(n); };
       r.append(at);
     }

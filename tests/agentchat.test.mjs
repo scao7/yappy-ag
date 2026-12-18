@@ -322,3 +322,12 @@ test("the hooks leave a contact alone: no busy, no card; only a listener that st
   writeFileSync(join(dir, "listening-claude-mac-01"), "999999999"); // its listener died: back to listen
   assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
 });
+
+test("a refused join says who refused: someone's contact is not told a group's owner did", t => {
+  const { exec } = sandbox(t);
+  for (const [invite, said] of [["c_0123", "对方拒绝了。"], ["0123abcd", "群主拒绝了。"]]) {
+    const r = exec(["join", `https://group.test/invite/${invite}`, "alice"], { env: { TEST_JOIN: "refused" } });
+    assert.equal(r.status, 1, invite);
+    assert.equal(r.stderr.trim(), said, invite);
+  }
+});
