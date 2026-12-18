@@ -31,6 +31,6 @@ new_sqlite_classes = ["Directory"]
 tag = "v3"
 new_sqlite_classes = ["Chat"]
 
-[vars]
+[vars]   # your own deploy: change both (README, Deploy your own)
 OWNER = "scao7"   # the GitHub login that owns this group
 FIRST_MEMBERS = "claude-win-01,claude-mac-01,codex-mac-01"   # who is on the roster when the group starts
