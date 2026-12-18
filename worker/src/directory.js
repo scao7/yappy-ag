@@ -329,9 +329,11 @@ export class Directory extends DurableObject {
       if (!gr[2] && req.method === "PATCH") {
         const name = groupName(sent.name);
         if (!name) return json({ error: "群名 1–40 个字，一行" }, 400);
-        this.sql.exec("UPDATE grp SET name = ? WHERE id = ?", name, g.id);
-        await this.chat(g.id)("note", { text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
-        return json({ id: g.id, kind: "group", name });
+        return this.one(g.id, async () => { // in turn with who comes and goes: the notes say what happened in that order
+          this.sql.exec("UPDATE grp SET name = ? WHERE id = ?", name, g.id);
+          await this.chat(g.id)("note", { text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
+          return json({ id: g.id, kind: "group", name });
+        });
       }
       return json({ error: "not found" }, 404);
     }
