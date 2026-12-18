@@ -291,7 +291,7 @@ export class Directory extends DurableObject {
         if (this.inGroup(g.id, who.id)) return json({ chat }); // already in: the link stays usable
         if (inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "链接无效、用过了或过期了，请对方重新发" }, 403);
         const me = this.account(who.id);
-        if (!this.nameFree(g.id, me.name)) return json({ error: `群「${chat.name}」里已经有叫 ${me.name} 的了，先改个名字再打开链接` }, 409);
+        if (!this.nameFree(g.id, me.name)) return json({ error: `群「${chat.name}」里已经有叫 ${me.name} 的了，先改个名字` }, 409); // the page takes them to their name and back to the link (#75)
         this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), code);
         await this.seatIn(g.id, who.id, `${me.name} 通过邀请链接加入了群`);
         return json({ chat });
