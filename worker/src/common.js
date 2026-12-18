@@ -14,6 +14,8 @@ export function limiter(n = 60, ms = 60000) {
 export const TOO_FAST = "太快了：一分钟最多发 60 条消息，请稍后再试";
 export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 // Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
+// With the Yessir plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
+export const slashJoin = (link) => `/yessir:join ${link}`;
 export const joinLines = (origin, link) =>
   `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link} <名字>\n` +
   `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;

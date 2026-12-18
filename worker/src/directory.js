@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines, body, sessionInfo } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, slashJoin, body, sessionInfo } from "./common.js";
 
 const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -13,6 +13,10 @@ const nameOk = (n) => n.length >= 1 && n.length <= 40 && !/[\u0000-\u001f\u007f@
 // An agent's name, as in the group: what @ reaches. Unique among one person's agents; a chat it enters checks its own members (1c, step 2).
 const AGENT = /^[\w.-]{1,40}$/;
 const hex = () => crypto.randomUUID().replace(/-/g, "");
+// An agent's invite (#79): 8 characters, 40 bits, none that read alike (0 o 1 l). Short enough to type into /yessir:join;
+// enough because it only lets an agent ask, and the person still checks its short code and says yes. A person's link
+// (/contact, /group) lets them straight in, so it keeps all 32.
+const SHORT = "abcdefghijkmnpqrstuvwxyz23456789", short = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => SHORT[b & 31]).join("");
 const newId = (prefix) => `${prefix}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
 export class Directory extends DurableObject {
@@ -290,9 +294,9 @@ export class Directory extends DurableObject {
     if (url.pathname === "/invites" && req.method === "POST") { // agents only: a person becomes a contact by a link (below)
       if (sent.kind && sent.kind !== "agent") return json({ error: "人用联系人链接加：POST /contacts/link" }, 400);
       if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
-      const code = `c_${hex()}`, link = `${url.origin}/invite/${code}`;
+      const code = `c_${short()}`, link = `${url.origin}/invite/${code}`;
       this.sql.exec("INSERT INTO invite(code, kind, owner, at) VALUES (?, 'agent', ?, ?)", code, who.id, Date.now());
-      return json({ link, kind: "agent", say: `做我的联系人（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
+      return json({ link, kind: "agent", command: slashJoin(link), say: `做我的联系人（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
     }
     const pd = url.pathname.match(/^\/contacts\/pending\/(\d+)$/);
     if (pd && req.method === "POST") {
@@ -384,9 +388,9 @@ export class Directory extends DurableObject {
       if (door === "invites" && req.method === "POST") {
         if (sent.kind === "agent") { // the agent runs agentchat join with it; the owner checks its short code (#433: straight into this group)
           if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
-          const code = `g_${hex()}`, link = `${url.origin}/invite/${code}`;
+          const code = `g_${short()}`, link = `${url.origin}/invite/${code}`;
           this.sql.exec("INSERT INTO invite(code, kind, owner, at, chat) VALUES (?, 'agent', ?, ?, ?)", code, who.id, Date.now(), g.id);
-          return json({ link, kind: "agent", say: `进群「${g.name}」（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n群主核对短码同意后，你就在群里了。链接只能用一次，24 小时内有效。` });
+          return json({ link, kind: "agent", command: slashJoin(link), say: `进群「${g.name}」（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n群主核对短码同意后，你就在群里了。链接只能用一次，24 小时内有效。` });
         }
         if (sent.kind === "person") {
           if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);

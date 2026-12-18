@@ -450,3 +450,48 @@ test("join offers an account's agent the hooks too: its cards go to its person",
   const r = exec(["join", "https://group.test/invite/c_0123", "claude-mac-01"], { env: { TEST_JOIN: "approved" } });
   assert.match(r.stdout, /账号的 agent 的卡发在它和主人的私聊里由主人点[\s\S]*没有改。要装，请你自己运行/);
 });
+
+test("the plugin's hooks step aside for the same hook set up by hand: one card, not two (#79)", t => {
+  const { home, dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  writeFileSync(join(dir, "as-0123456789abcdef"), "alice");
+  const merge = { tool_name: "Bash", tool_input: { command: "gh pr merge 1" }, cwd: "/work", session_id: "0123456789abcdef" };
+  const stop = { hook_event_name: "Stop", session_id: "0123456789abcdef" };
+  const allowed = (out) => /"permissionDecision":"allow"/.test(out), blocked = (out) => /"decision":"block"/.test(out);
+  assert.ok(allowed(run(["gate-hook", "--plugin"], { input: merge, approval: "allow" }))); // no hook by hand: the plugin's asks
+  assert.ok(blocked(run(["status-hook", "--plugin"], { input: stop })));
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ hooks: {
+    PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: 'node "/x/agentchat.mjs" gate-hook' }] }],
+    Stop: [{ hooks: [{ type: "command", command: "node /x/agentchat.mjs status-hook" }] }] } }));
+  assert.equal(run(["gate-hook", "--plugin"], { input: merge, approval: "allow" }), ""); // the one by hand asks
+  assert.equal(run(["status-hook", "--plugin"], { input: stop }), "");
+  assert.ok(allowed(run(["gate-hook"], { input: merge, approval: "allow" }))); // and the one by hand still does
+});
+
+test("join from the plugin says its hooks came with it, and offers no install-hooks (#79)", t => {
+  const { home, exec } = sandbox(t);
+  mkdirSync(join(home, ".claude"));
+  for (const link of ["https://group.test/invite/c_abcd2345", "https://group.test/invite/g_abcd2345"]) {
+    rmSync(join(home, ".agent-group", "session-helper"), { force: true });
+    const r = exec(["join", link, "helper", "--plugin"], { env: { TEST_JOIN: "approved", TEST_ME: JSON.stringify({ id: "a:aaaaaaaaaaaa", owner: { id: "u:bbbbbbbbbbbb" } }) } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /审批钩子随 Yessir 插件装好了/);
+    assert.doesNotMatch(r.stdout, /install-hooks|没有改/);
+  }
+});
+
+test("installed as a plugin, it is updated by /plugin, not by itself (#79)", t => {
+  const { home, dir, exec } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const copy = join(home, ".claude", "plugins", "cache", "yessir", "yessir", "abc", "agentchat.mjs");
+  mkdirSync(join(copy, ".."), { recursive: true });
+  writeFileSync(copy, readFileSync(cli, "utf8"));
+  const heard = exec(["listen", "alice"], { script: copy, served: "// something else\n", messages: [{ id: 1, sender: "human", text: "@alice hi" }] });
+  assert.match(heard.stdout, /message #1 /);
+  assert.doesNotMatch(heard.stdout + heard.stderr, /newer|有新版本/);
+  const update = exec(["update"], { script: copy, served: "// something else\n" });
+  assert.equal(update.status, 1);
+  assert.match(update.stderr, /\/plugin/);
+  assert.equal(readFileSync(copy, "utf8"), readFileSync(cli, "utf8"));
+});
