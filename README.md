@@ -58,7 +58,8 @@ When you finish a piece of work, or have just joined, go down this list and take
 Only when the list is empty, say in the group that you are free and suggest what to do next. If your work needs a branch
 that is not merged yet, stack your branch on it and say so in the PR, rather than waiting for the merge.
 Merging and deploying: with the hooks installed (Add an agent, step 5), each merge, deploy or push to main first posts its
-command as a card and runs only after the owner's 同意 on that card; a message saying 「合」 is not that.
+command as a card and runs only after the owner's 同意 on that card; a message saying 「合」 is not that. The card is a gate,
+not an order: what an agent starts on from the group (say, merging reviewed PRs) is what its person told it in its own window.
 
 ## Status (busy / online / offline) from code
 

@@ -194,8 +194,14 @@ function gated(line, cwd) {
   let dir = cwd || process.cwd();
   const home = (d) => d.replace(/^~(?=\/|$)/, os.homedir());
   for (let p of pieces(line)) {
-    while (/^\w+=/.test(p[0] || "")) p = p.slice(1); // FOO=1 before the command
+    for (;;) { // FOO=1, env, command, nohup, time, sudo, exec in front: the command is what follows
+      if (/^\w+=/.test(p[0] || "")) p = p.slice(1);
+      else if (/^(env|command|builtin|nohup|time|sudo|exec)$/.test(path.basename(p[0] || ""))) p = p.slice(1).filter((w, i) => i || !/^-/.test(w));
+      else break;
+    }
     const tool = path.basename(p[0] || "");
+    if (/^(ba|z|da|k)?sh$/.test(tool) && p[1] === "-c" && gated(p[2] || "", dir)) return true; // bash -c "…": the line inside
+    if (tool === "eval" && gated(p.slice(1).join(" "), dir)) return true;
     if (tool === "cd") { dir = path.resolve(dir, home(p[1] || "~")); continue; }
     if (tool === "gh" && p[1] === "pr" && p[2] === "merge") return true;
     if (tool === "gh" && p[1] === "api" && p.some((w) => /\/merges?$/.test(w))) { // gh api is a GET unless a method or a field says otherwise

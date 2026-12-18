@@ -180,14 +180,15 @@ test("gate-hook: a merge, a deploy or a push to main waits for the owner's card;
   const lines = out => out.split("\n").filter(Boolean).map(l => JSON.parse(l));
   const decision = out => lines(out).find(l => l.hookSpecificOutput)?.hookSpecificOutput;
   for (const command of ["git push -u origin issue-40", "gh pr view 33", "npm test", "git status", "git push origin feature-main-fix",
-    "git push -u origin x && echo main", "gh api repos/o/r/pulls/3/merge", 'git commit -m "then git push origin main"', "npx wrangler dev"])
+    "git push -u origin x && echo main", "gh api repos/o/r/pulls/3/merge", 'git commit -m "then git push origin main"', "npx wrangler dev", 'bash -c "npm test"', "env FOO=1 git status"])
     assert.equal(run(["gate-hook"], { input: bash(command), approval: "allow" }), "", command);
   assert.equal(run(["gate-hook"], { input: { ...bash("x"), tool_name: "Edit", tool_input: { file_path: "x" } }, approval: "allow" }), "");
   const merged = run(["gate-hook"], { input: bash("gh pr merge 33 -R scao7/yessir --merge GH_TOKEN=ghp_abcdefgh12345678"), approval: "allow" });
   assert.match(lines(merged)[0].card, /^Bash：gh pr merge 33 -R scao7\/yessir --merge GH_TOKEN=\*\*\*\*\n（合并）\n在 \/work$/);
   assert.deepEqual(decision(merged), { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "群里同意了 A7" });
   for (const command of ["cd worker && ~/x/node_modules/.bin/wrangler deploy", "npx wrangler rollback a40327d8", "git push origin HEAD:master",
-    "gh api -X PUT repos/o/r/pulls/3/merge", "git -C ~/repo push origin main", "npm run deploy", "git push origin +main", "git push --all"])
+    "gh api -X PUT repos/o/r/pulls/3/merge", "git -C ~/repo push origin main", "npm run deploy", "git push origin +main", "git push --all",
+    `bash -c "cd worker && npx wrangler deploy"`, "env GH_TOKEN=x gh pr merge 1", "command git push origin main", "sudo -E npm run deploy", "eval gh pr merge 2"])
     assert.equal(decision(run(["gate-hook"], { input: bash(command), approval: "deny" })).permissionDecision, "deny", command);
   const repo = join(home, "repo"); // a bare push, or HEAD, goes to the branch checked out there
   spawnSync("git", ["init", "-q", "-b", "main", repo]);
