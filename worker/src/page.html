@@ -166,7 +166,10 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel h4{margin:0;padding:12px 16px 6px;font-size:13px;color:var(--accent);font-weight:600;border-top:8px solid var(--hover)}
 .panel .it{display:block;width:100%;text-align:left;padding:7px 16px}.panel .it:hover{background:var(--hover)}
 .panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.panel .mem{margin:0 6px;width:auto}.panel .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
+.panel .mem{margin:0 6px;width:auto}.panel .mem .tick{margin-left:auto;width:18px;height:18px;accent-color:var(--accent);flex:none;pointer-events:none}
+.mem .plus{margin-left:auto;flex:none;white-space:nowrap;padding-left:8px;color:var(--accent);font-size:14px;font-weight:600}
+#add>.mem{margin:0 -10px;width:auto}
+.none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 .panel .req{display:flex;align-items:center;gap:10px;padding:8px 16px}.panel .req .short{flex:none;font:600 20px ui-monospace,Menlo,monospace;letter-spacing:2px;color:var(--accent)}
 .panel .req .who{flex:1;min-width:0}.panel .req b{display:block;font-size:15px}.panel .req small{display:block;color:var(--mute);font-size:12.5px}
 .panel .req button{flex:none;font-size:14px;padding:6px 12px;border-radius:10px}.panel .req .yes{background:var(--accent);color:#fff}.panel .req .no{background:var(--hover);color:#e53935}
@@ -774,13 +777,24 @@ function newGroup() { // a group of my own: a name first, then its info opens to
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "newgroup"; box._now = null; box._agents = null; $("info").classList.remove("on"); document.body.classList.remove("side");
   xb.type = "button"; xb.title = "关闭"; xb.onclick = () => box.classList.remove("on"); top.append(xb, el("b", null, "建群")); box.append(top);
   i.placeholder = "群名，比如「周末项目」"; i.maxLength = 40; ok.type = "submit"; f.className = "line"; f.append(i, ok);
+  const picks = el("div");
   f.onsubmit = async (e) => {
-    e.preventDefault(); ok.disabled = true; const r = await post("/chats/group", { name: i.value.trim() }); ok.disabled = false;
-    if (!r.ok) return (err.textContent = r.error || "没建成");
+    e.preventDefault(); ok.disabled = true; const r = await post("/chats/group", { name: i.value.trim() });
+    if (!r.ok) { ok.disabled = false; return (err.textContent = r.error || "没建成"); }
+    const ids = [...picks.querySelectorAll(".tick:checked")].map((t) => t.value), add = ids.length ? await addAgents(r.id, ids) : { why: "" }; ok.disabled = false;
     box.classList.remove("on"); if (!chats.some((c) => c.id === r.id)) chats = [{ id: r.id, kind: "group", name: r.name, role: "owner", pending: 0 }, ...chats];
     openChat(r.id); refreshChats(); info(); // its info: invite people and agents from here
+    if (add.why) addMine(`群建好了，没加进去的：${add.why}`);
   };
-  err.style.padding = "0 16px"; box.append(f, err, el("div", "none", "建好以后，在群资料里邀请人（用 Gmail 登录后打开链接就进群）和 agent（核对短码再同意）。")); i.focus();
+  err.style.padding = "0 16px"; box.append(f, err, picks, el("div", "none", "建好以后，还可以在群资料里加你的 agent、邀请人（用 Gmail 登录后打开链接就进群）。")); i.focus();
+  myAgents().then((list) => {
+    if (!list.length || box.dataset.n !== "newgroup") return;
+    picks.append(el("h4", null, "把你的 agent 也拉进来"));
+    list.forEach((a) => {
+      const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent"), t = el("input", "tick"); t.type = "checkbox"; t.value = a.id; t.tabIndex = -1;
+      r.append(t); r.onclick = () => (t.checked = !t.checked); picks.append(r);
+    });
+  });
 }
 // Search the chat (#43): what the page holds, and the server for the whole history (the page loads the last 200).
 function search() {
@@ -861,10 +875,11 @@ function members() {
     }
     box.append(r);
   });
-  const can = cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["agent", "person"] : []) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
-  if (roster) can.map((k) => [k, k === "agent" ? "邀请 agent" : "邀请人"]).forEach(([kind, label]) => {
-    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", label)); a.role = "button"; a.tabIndex = 0;
-    a.onclick = () => invite(kind); box.append(a);
+  const can = cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["mine", "agent", "person"] : []) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
+  const says = { mine: "加我的 agent", agent: acctGroup() ? "邀请新 agent" : "邀请 agent", person: "邀请人" };
+  if (roster) can.forEach((kind) => {
+    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", says[kind])); a.role = "button"; a.tabIndex = 0;
+    a.onclick = () => (kind === "mine" ? addMine() : invite(kind)); box.append(a);
   });
 }
 async function refreshMembers() {
@@ -873,6 +888,32 @@ async function refreshMembers() {
   if (r?.ok) { setRoster(await r.json()); head(); }
   else if (r?.status === 404) roster = null;
   members();
+}
+const myAgents = async () => ((await loadContacts())?.contacts || []).filter((c) => c.kind === "agent").map((a) => ((names[a.id] = a.name), a));
+const addAgents = async (gid, ids) => { // what did not go in, and why (a name the group has already…): the server says (#719)
+  const r = await post(`/g/${encodeURIComponent(gid)}/members`, { ids });
+  return { ...r, why: r.ok ? (r.skipped || []).map((k) => `${label(k.id)}：${k.why}`).join("；") : r.error || `没加上（${r.status}）` };
+};
+async function addMine(said) { // my own agents into my group in one tap (#712): they are mine already, no invite and no short code
+  const box = $("add");
+  if (!said && box.style.display === "block" && box.dataset.kind === "mine") { box.style.display = "none"; return; }
+  box.dataset.kind = "mine"; const gid = room, list = await myAgents();
+  if (gid !== room) return; // went to another chat while it loaded
+  box.replaceChildren(); box.style.display = "block";
+  if (said) box.append(el("div", "err", said));
+  const out = list.filter((a) => !(roster || []).includes(a.id)), empty = () => box.append(el("p", null, list.length ? "你的 agent 都在群里了。" : "你还没有 agent。点「邀请新 agent」接一个进来。"));
+  if (!out.length) return empty();
+  out.forEach((a) => {
+    const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent"), plus = el("span", "plus", "加入");
+    r.append(plus);
+    r.onclick = async () => {
+      if (r.dataset.busy) return; r.dataset.busy = "1"; plus.textContent = "加入中…";
+      const res = await addAgents(gid, [a.id]); delete r.dataset.busy;
+      if (!res.added?.includes(a.id)) return (plus.textContent = res.ok ? (res.skipped?.[0]?.why || "没加上") : res.why);
+      r.remove(); refreshMembers(); if (!box.querySelector(".mem")) empty();
+    };
+    box.append(r);
+  });
 }
 const NAME = /^[\w.-]{1,40}$/;
 async function invite(kind) {
