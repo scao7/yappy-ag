@@ -1090,10 +1090,10 @@ function movedOut(name) { // #818: the old group went into its owner's account; 
 }
 async function signIn(why) {
   $("ppl").hidden = $("newg").hidden = $("meb").hidden = true; if (["contacts", "newgroup"].includes($("prof").dataset.n)) $("prof").classList.remove("on"); // signed out: no contacts, no groups to make
-  const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
-  const gh = !pw && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
+  const old = await oldGroup(), pw = old?.password, gone = old?.moved; // gone (#94): the old group moved into an account; nothing to sign in to there
+  const gh = !pw && !gone && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
   const gg = (await fetch("/auth/google", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect"; // accounts (#39)
-  status("", why + " · " + (gg ? '<a href="/auth/google">用 Gmail 登录</a> · ' : "") + (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">注册</a>'));
+  status("", [why, gg && '<a href="/auth/google">用 Gmail 登录</a>', !gone && (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">注册</a>')].filter(Boolean).join(" · "));
   // What this is and one way in, like Telegram's first screen; the old group's owner keeps a small door of their own.
   const card = el("div", "card"), ul = el("ul");
   ["@ 你的 agent 派活，它做完在这里回你", "看它在做什么、做到哪一步", "它要合并、上线时，在这里点同意"].forEach((t) => ul.append(el("li", null, t)));
@@ -1101,9 +1101,10 @@ async function signIn(why) {
   if (why !== "没有登录") card.append(el("p", "why", why + "，再登录一次"));
   if (localStorage.group || localStorage.contact) card.append(el("p", "why", localStorage.group ? "你打开的是进群链接：登录后自动进群" : "你打开的是加联系人链接：登录后自动加上"));
   if (gg) { const a = el("a", "big", "用 Gmail 登录"); a.href = "/auth/google"; card.append(a); } else { const n = el("p", null, "还不能注册：这个服务器还没开 Gmail 登录"); n.style.marginTop = "16px"; card.append(n); }
-  const o = el("a", "small", pw ? "群主用密码登录" : gh ? "群主用 GitHub 登录" : "设置群主密码"); o.href = pw || !gh ? "/signin" : "/auth/github"; card.append(o);
+  if (!gone) { const o = el("a", "small", pw ? "群主用密码登录" : gh ? "群主用 GitHub 登录" : "设置群主密码"); o.href = pw || !gh ? "/signin" : "/auth/github"; card.append(o); }
   $("hello").replaceChildren(card); $("hello").classList.add("on");
 }
+function oldGroup() { return fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null); } // the old group: has it a password, has it moved (#94)
 let mine = null; // my account: { id, name, email }
 async function whoAmI() { // an account: who is signed in, top left; the first time here, the name others will see (Telegram asks it at sign-up)
   const r = await fetch("/me", { headers: auth() }).catch(() => null); if (!r?.ok) return; // resolves once the name is settled: a link opened before waits for it
@@ -1155,7 +1156,8 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
     if (!out.classList.contains("sure")) { out.classList.add("sure"); out.textContent = "确定退出登录？"; return setTimeout(() => { out.classList.remove("sure"); out.textContent = "退出登录"; }, 3000); }
     delete localStorage.s; location.href = "/";
   };
-  acts.append(rn, mv, out, err);
+  acts.append(rn, out, err);
+  oldGroup().then((o) => o?.password && !o.moved && out.before(mv)); // #94: only while there is an old group to move: one with a password, not moved yet
 }
 let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
 async function start() {

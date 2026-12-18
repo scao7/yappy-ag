@@ -22,12 +22,14 @@ test("Bob, signed in with Gmail and knowing the old group's password, takes it: 
   await g.post("/move", alice, { password: PW }, 403);
   await g.post("/move", bob, { password: "not-the-password" }, 403); // wrong: 5 tries, then 15 minutes, as signing in
   assert.equal((await g.get("/history", alice)).length >= 2, true); // nothing moved
+  assert.equal((await g.get("/human/state")).moved, false); // #94: the page still offers the old group
 
   const moved = await g.post("/move", bob, { password: PW, name: "开发群" });
   assert.deepEqual([moved.name, moved.agents.human], ["开发群", bobId]);
   const aliceNow = moved.agents.alice;
   assert.match(aliceNow, /^a:[0-9a-f]{12}$/);
   await g.post("/move", bob, { password: PW }, 409);
+  assert.equal((await g.get("/human/state")).moved, true); // #94: no more moving, no more signing in to it from the first page
 
   const mine = (await g.get("/chats", bob)).find(c => c.id === moved.id);
   assert.deepEqual([mine.kind, mine.role], ["group", "owner"]);
