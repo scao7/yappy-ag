@@ -380,7 +380,12 @@ function show(m) {
     log.append(line); last = null;
     if (dm && kind === "A" && cards.has(n)) cardStatus(n);
     if (dm && kind === "J" && joins.has(n) && m.at - joins.get(n).at <= JOIN_MS) joinPaint(n, yes ? "approved" : "refused"); // too late: the server ignored it
-    if (!dm) { const added = m.text.match(/^(?:你|[\w.-]+ )添加了成员 ([\w.-]+)/); if (added) joins.forEach((j, id) => { if (j.agent === added[1] && j.status === "pending") joinPaint(id, "approved"); }); refreshMembers(); }
+    if (!dm) { const added = m.text.match(/^(?:你|[\w.-]+ )添加了成员 ([\w.-]+)/); if (added) joins.forEach((j, id) => { if (j.agent === added[1] && j.status === "pending") joinPaint(id, "approved"); });
+      // A removed person's waiting cards: the server refused their joins and handed their agents to the owner.
+      const gone = m.text.match(/^(?:你|[\w.-]+ )移除了成员 ([\w.-]+)/);
+      if (gone) { joins.forEach((j, id) => { if (j.to === gone[1] && j.status === "pending") joinPaint(id, "refused"); });
+        cards.forEach((c, id) => { if (c.to === gone[1]) { c.to = "human"; if (c.status === "pending") paint(id, "pending"); } }); }
+      refreshMembers(); }
     log.scrollTop = log.scrollHeight;
     return;
   }
