@@ -269,7 +269,7 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO human(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, String(v));
   }
   async humanRoutes(req, url) {
-    if (url.pathname === "/human/state") return json({ password: !!this.kv("hash"), gen: this.kv("gen") ?? "-" });
+    if (url.pathname === "/human/state") return json({ password: !!this.kv("hash"), gen: this.kv("gen") ?? "-", moved: !!this.kv("moved") }); // moved (#94): the page stops offering the old group
     const { password } = await body(req);
     if (typeof password !== "string" || password.length < 8 || password.length > 200) return json({ error: "密码至少 8 位" }, 400);
     if (url.pathname === "/human/setup") {
