@@ -234,6 +234,14 @@ function codexHook(id) {
 // Where <id>'s approval cards go: the old group's, or for an account's agent (#39) its private chat, which its person alone answers.
 const cardPlace = (id) => (contact(stored(id)) ? "私聊里" : "群里");
 async function cardsAt(id) { return contact(await session(id)) ? (await where(id)).find((p) => p.kind === "dm").at : ""; }
+// Send a card where it is answered; the old group moved (#720) signs it in again on the way as its person's agent, whose cards
+// go to their private chat: then once more, there. Both hooks send through here.
+async function sendCard(id, what) {
+  const card = (at) => api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+  let at = await cardsAt(id), made;
+  try { made = await card(at); } catch (e) { if (at || !contact(stored(id))) throw e; made = await card(at = await cardsAt(id)); }
+  return { aid: made.id, at };
+}
 // Whatever goes into the group's history: mask anything that looks like a key before it leaves this machine.
 const mask = (s) => s.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
   .replace(/(bearer\s+|(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi, "$1****");
@@ -243,10 +251,7 @@ async function approveHook(id) {
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  const masked = mask(what), card = (at) => api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
-  let at = await cardsAt(id), made;
-  try { made = await card(at); } catch (e) { if (at || !contact(stored(id))) throw e; made = await card(at = await cardsAt(id)); } // the old group moved (#720): signed in again as its person's agent, its card goes to their private chat
-  const { id: aid } = made;
+  const { aid, at } = await sendCard(id, mask(what));
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
     const { status } = await api(id, `${at}/approval/${aid}`);
     if (status === "pending") continue;
@@ -315,8 +320,7 @@ async function gateHook(id) {
   const answer = (d, why) => console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, permissionDecisionReason: why } }));
   try {
     const what = mask(`Bash：${cmd}` + (input.tool_input.description ? `\n（${input.tool_input.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : ""));
-    const at = await cardsAt(id), there = cardPlace(id);
-    const { id: aid } = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+    const { aid, at } = await sendCard(id, what), there = cardPlace(id);
     for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
       const { status } = await api(id, `${at}/approval/${aid}`);
       if (status === "pending") continue;
