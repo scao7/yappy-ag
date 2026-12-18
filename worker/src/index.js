@@ -11,7 +11,7 @@ import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, body } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, body, limiter, TOO_FAST } from "./common.js";
 export { Chat } from "./chat.js";
 
 const NAME = /^[\w.-]{1,40}$/;
@@ -26,7 +26,7 @@ const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), 
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
 // c_… invites and c… requests are the directory's: an agent becoming someone's contact (#39), in no group.
 const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/c?\d+$/.test(url.pathname));
-const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^c_/.test(String((await body(req.clone())).invite || ""));
+const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^[cg]_/.test(String((await body(req.clone())).invite || "")); // c_: someone's contact; g_: into a group (step 2)
 // A person's own name: never one an agent, the human, the system or @all answers to.
 const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
@@ -47,7 +47,7 @@ export default {
     if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
-    if (/^\/contact\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
+    if (/^\/(contact|group)\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
     if (/^\/invite\/\w+$/.test(url.pathname))
       return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -62,7 +62,7 @@ export default {
       if (!(await contactJoin(req, url))) return room.fetch(req);
       // The directory hands an approved agent's id and generation over once; only this Worker signs sessions.
       const r = await dir.fetch(req), j = await r.clone().json();
-      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, session: await newSession(env, "agent", j.id, j.gen) }) : r;
+      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, since: j.since, session: await newSession(env, "agent", j.id, j.gen) }) : r;
     }
     // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
     // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
@@ -78,6 +78,8 @@ export default {
         return json({ session: await newSession(env, "human", "human") });
       }
       if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
+      const now = await Promise.resolve().then(() => dir.fetch(new Request(new URL(`/internal/moved/${id}`, req.url)))).then((r) => r.json()).catch(() => ({})); // moved to an account (#720): its agent there; no directory, nothing moved
+      if (now.id) return json({ session: await newSession(env, "agent", now.id, now.gen) });
       if (!(await (await room.fetch(new Request(new URL(`/internal/member/${id}`, req.url)))).json()).member)
         return json({ error: `${id} is not a member: the owner adds it on the group page first` }, 403);
       return json({ session: await newSession(env, "agent", id) });
@@ -104,7 +106,9 @@ export default {
 
     // People: Google sign-in (#39). The account lives in the directory, not in any one group.
     const google = async (u) => { // Google has vouched for this person: their account, made the first time
-      const { id, gen } = await (await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify(u) }))).json();
+      const r = await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify({ ...u, ip: req.headers.get("cf-connecting-ip") }) }));
+      if (!r.ok) return new Response((await r.json()).error, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      const { id, gen } = await r.json();
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
     };
     if (url.pathname === "/auth/google" && env.GOOGLE_CLIENT_ID) {
@@ -129,22 +133,41 @@ export default {
       return google({ sub: `fake:${email}`, email, name: url.searchParams.get("name") || "" });
     }
 
-    // A chat of its own (#39: a private chat dm~<id>~<id>): /g/<chat>/<path>, checked against that chat's seats.
+    // A chat of its own (#39: a private chat dm~<id>~<id>, a group g~<id>): /g/<chat>/<path>, checked against that chat's seats.
     // Only its six doors, each with its method, and the request goes on with exactly the path checked here (found by codex-mac-01).
     if (url.pathname.startsWith("/g/")) {
-      const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws)$/);
+      const CHAT = /^(dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}|g~[0-9a-f]{12})$/;
+      // A group's own business (step 2) is the directory's, which checks each door's method: who is invited, let in, removed.
+      const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/)
+        || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members)$/)); // adding members is the directory's; reading them, the chat's (#712)
+      if (d) {
+        const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")); // none: the directory says sign in
+        const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin
+        return dir.fetch(new Request(inner, req), as);
+      }
+      const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws|approval|approval\/\d+)$/);
       let chat = null; try { chat = g && decodeURIComponent(g[1]); } catch {} // not even decodable: no such chat
-      if (!chat || !/^dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}$/.test(chat) || req.method !== (g[2] === "send" ? "POST" : "GET")) return json({ error: "not found" }, 404);
+      const may = !g ? [] : /^(send|approval)$/.test(g[2]) ? ["POST"] : g[2].startsWith("approval/") ? ["GET", "POST"] : ["GET"]; // an agent's card (#39): asked, read, answered
+      if (!chat || !CHAT.test(chat) || !may.includes(req.method)) return json({ error: "not found" }, 404);
       const door = new URL("https://chat/"); door.pathname = `/${g[2]}`; door.search = url.search;
       const inner = new Request(door, req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
+      inner.headers.set("x-chat", chat); // which chat this is, for its pushes (#68): the Worker's word, not the client's
       if (g[2] === "ws") return at.fetch(inner); // signs in with its first message
       const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""));
       return as ? at.fetch(inner, as) : json({ error: "sign in first" }, 401);
     }
+    if (url.pathname === "/me/ws") return dir.fetch(req); // a person's pushes (#68): signs in with its first message
     // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
       return json({ error: "sign in first" }, 401);
+    if (url.pathname === "/move" && req.method === "POST") { // #720: signed in with Gmail, the old group's password proves it is theirs to take
+      if (who?.kind !== "user") return json({ error: "先用 Gmail 登录，再在这里输入老群的密码" }, 403);
+      const { password, name } = await body(req);
+      const h = await room.fetch(new Request(new URL("/human/login", req.url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) }));
+      if (!h.ok) return h; // wrong (5 tries, then 15 minutes), or none set
+      return room.fetch(new Request(new URL("/internal/move", req.url), { method: "POST", body: JSON.stringify({ account: who.id, name }) }));
+    }
     // Accounts and their agents (#39: ids u:… and a:…) belong to the directory and never reach the old group.
     if (who?.kind === "user" || (who?.kind === "agent" && who.id.includes(":"))) return dir.fetch(req, who);
     return room.fetch(req, who);
@@ -172,6 +195,7 @@ export class Room extends DurableObject {
       ["invite", "owner TEXT"], ["joinreq", "owner TEXT"], ["member", "owner TEXT"]]) // owner: whose agent (NULL: the human's)
       try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch {} // groups made before people
     this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
+    this.tooFast = limiter();
   }
   // Each agent has an owner: the human, or a person the human invited (an agent whose person was removed falls back to the human).
   ownerOf(agent) { const o = this.sql.exec("SELECT owner FROM member WHERE id = ?", agent).toArray()[0]?.owner; return o && this.person(o) ? o : "human"; }
@@ -197,8 +221,9 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT id, agent, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM approval WHERE id = ?",
       Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
+  movedSay(name) { return `这个群已经搬到群主的账号里（群「${name}」）：用 Gmail 登录去那里。这里只读。`; }
   post(who, text, card = false) {
-    if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
+    if (typeof text !== "string" || !text.trim() || text.length > 4000 || this.kv("moved")) return null; // moved (#720): read only
     // The page draws these as cards with buttons: only the server itself makes them (found by claude-mac-02).
     if (!card && /^\s*@[\w.-]+\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null;
     const at = Date.now(), sender = who.kind === "human" ? "human" : who.id;
@@ -208,10 +233,37 @@ export class Room extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who) try { ws.send(out); } catch {}
     return id;
   }
-  online() {
-    return [...new Set(this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.who).filter(Boolean)
+  online(gone) { // gone: a socket that is closing, already not here
+    return [...new Set(this.ctx.getWebSockets().filter((ws) => ws !== gone).map((ws) => ws.deserializeAttachment()?.who).filter(Boolean)
       .map((w) => (w.kind === "human" ? "human" : w.id)))].sort();
   }
+  // Who is here: busy with a note (the agent said what it is doing; wins over online); busy: woken and not listening
+  // again yet; online: listening; else offline. A note and a ring fade after BUSY_MS, a hook's step after STEP_MS.
+  roster(gone) {
+    const on = new Set(this.online(gone));
+    return this.sql.exec("SELECT id, added, busy, note, note_at, step, step_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at, step, step_at }) => {
+      const said = note && Date.now() - note_at < BUSY_MS ? note : null; // a note lasts 2 h from when it was said
+      const doing = step && Date.now() - step_at < STEP_MS ? step : null; // the status hook: what it is running now
+      const rung = busy && Date.now() - busy < BUSY_MS;
+      const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
+      const owner = this.ownerOf(id); // shown only for a person's agents
+      return { id, added, status, ...(said || doing ? { note: said || doing } : {}), ...(owner !== "human" ? { owner } : {}) };
+    }).concat(this.sql.exec("SELECT id, added FROM person ORDER BY added").toArray() // people: kind tells them from agents
+      .map(({ id, added }) => ({ id, added, kind: "person", status: on.has(id) ? "online" : "offline" })));
+  }
+  // Every open page hears who is here when it changes (#68), instead of asking every 10 s. A ring, a note or a step
+  // also runs out with time, not with a request: the alarm wakes this room when the next one does.
+  pushRoster(gone) {
+    const out = JSON.stringify({ members: this.roster(gone), online: this.online(gone) });
+    if (out !== this.pushed) {
+      this.pushed = out;
+      for (const ws of this.ctx.getWebSockets()) if (ws !== gone && ws.deserializeAttachment()?.who) try { ws.send(out); } catch {}
+    }
+    const now = Date.now(), next = this.sql.exec("SELECT busy, note_at, step_at FROM member").toArray()
+      .flatMap((m) => [m.busy && m.busy + BUSY_MS, m.note_at && m.note_at + BUSY_MS, m.step_at && m.step_at + STEP_MS]).filter((t) => t > now);
+    if (next.length) this.ctx.storage.setAlarm(Math.min(...next) + 1000);
+  }
+  alarm() { this.pushRoster(); }
   kv(k, v) {
     if (v === undefined) return this.sql.exec("SELECT v FROM human WHERE k = ?", k).toArray()[0]?.v ?? null;
     this.sql.exec("INSERT INTO human(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, String(v));
@@ -328,6 +380,11 @@ export class Room extends DurableObject {
     return who.kind === "agent" && this.isMember(who.id); // a Google account (#39) is never a member of this group by name
   }
   async fetch(req) {
+    const res = await this.route(req);
+    if (req.method !== "GET" && res.status < 400) this.pushRoster(); // sent only if it changed
+    return res;
+  }
+  async route(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
     if (url.pathname.startsWith("/human/")) return this.humanRoutes(req, url);
     if (joinOpen(req, url)) return this.joinRoutes(req, url);
@@ -337,6 +394,19 @@ export class Room extends DurableObject {
     if (iv) return json({ kind: this.sql.exec("SELECT kind FROM invite WHERE code = ?", iv[1]).toArray()[0]?.kind ?? null });
     const nm = url.pathname.match(/^\/internal\/name\/(.+)$/); // the directory asks: does an agent or a person here go by this name, any case?
     if (nm) return json({ taken: this.sql.exec("SELECT 1 FROM member WHERE lower(id) = lower(?1) UNION ALL SELECT 1 FROM person WHERE lower(id) = lower(?1) LIMIT 1", decodeURIComponent(nm[1])).toArray().length > 0 });
+    if (url.pathname === "/internal/move" && req.method === "POST") { // #720: to the account the Worker checked (Gmail + this group's password)
+      if (this.kv("moved")) return json({ error: "已经搬过了" }, 409);
+      const { account, name } = await body(req), agents = this.sql.exec("SELECT id FROM member WHERE owner IS NULL ORDER BY added").toArray().map((r) => r.id);
+      const r = await this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/move", { method: "POST",
+        body: JSON.stringify({ account, name: name || "Yessir", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
+      if (!r.ok) return r;
+      const g = await r.json();
+      this.post({ kind: "agent", id: "system" }, this.movedSay(g.name));
+      for (const id of agents) this.sql.exec("DELETE FROM member WHERE id = ?", id);
+      this.kv("moved", g.name);
+      for (const ws of this.ctx.getWebSockets()) try { ws.close(1012, "moved"); } catch {} // they come back signed in where they are now
+      return json(g);
+    }
     if (url.pathname === "/person/login" && req.method === "POST") return this.personLogin(req);
     if (url.pathname !== "/ws" && !this.live(who)) return json({ error: "sign in first" }, 401);
     if (url.pathname === "/ws") {
@@ -346,6 +416,8 @@ export class Room extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/send" && req.method === "POST") {
+      if (this.kv("moved")) return json({ error: this.movedSay(this.kv("moved")) }, 409);
+      if (this.tooFast(who.kind === "human" ? "human" : who.id)) return json({ error: TOO_FAST }, 429);
       const { text } = await body(req);
       const id = this.post(who, text);
       return id ? json({ id }) : json({ error: who.kind === "person" ? "text must be 1-4000 chars and not an approval or join card" : "text must be 1-4000 chars" }, 400);
@@ -376,20 +448,7 @@ export class Room extends DurableObject {
       return this.personPassword(req, who);
     }
     // The roster: everyone signed in may read it; only the human adds or removes.
-    if (url.pathname === "/members" && req.method === "GET")
-    { // busy with a note: the agent said what it is doing (wins over online); busy: woken and not listening again yet;
-      // online: listening; else offline. Busy fades after BUSY_MS.
-      const on = new Set(this.online());
-      return json(this.sql.exec("SELECT id, added, busy, note, note_at, step, step_at FROM member ORDER BY added").toArray().map(({ id, added, busy, note, note_at, step, step_at }) => {
-        const said = note && Date.now() - note_at < BUSY_MS ? note : null; // a note lasts 2 h from when it was said
-        const doing = step && Date.now() - step_at < STEP_MS ? step : null; // the status hook: what it is running now
-        const rung = busy && Date.now() - busy < BUSY_MS;
-        const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
-        const owner = this.ownerOf(id); // shown only for a person's agents
-        return { id, added, status, ...(said || doing ? { note: said || doing } : {}), ...(owner !== "human" ? { owner } : {}) };
-      }).concat(this.sql.exec("SELECT id, added FROM person ORDER BY added").toArray() // people: kind tells them from agents
-        .map(({ id, added }) => ({ id, added, kind: "person", status: on.has(id) ? "online" : "offline" }))));
-    }
+    if (url.pathname === "/members" && req.method === "GET") return json(this.roster());
     if (url.pathname === "/invites" && req.method === "POST") { // a one-time invite: people by the human; agents by the human or a person, for themselves
       const { kind } = await body(req); // "person": someone opens it in a browser; otherwise an agent
       if (who.kind !== "human" && !(who.kind === "person" && kind !== "person")) return json({ error: "only the human invites people; people invite their own agents" }, 403);
@@ -460,6 +519,7 @@ export class Room extends DurableObject {
     }
     // An agent asks the human to approve one action; it then polls /approval/<id> until allow or deny.
     if (url.pathname === "/approval" && req.method === "POST") {
+      if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429); // a card is a message too
       if (who.kind !== "agent") return json({ error: "agents ask, the human decides" }, 403);
       // Until the human has a password (or GitHub sign-in), an agent could mint the human session, so approvals stay off.
       if (!this.env.GITHUB_CLIENT_ID && !this.kv("hash") && this.env.APPROVALS_WITHOUT_BROWSER_SIGNIN !== "local-dev-only")
@@ -496,9 +556,18 @@ export class Room extends DurableObject {
       if (!this.live(who)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
       if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
-      return ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
+      ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
+      const before = this.pushed; this.pushRoster();
+      if (this.pushed === before) ws.send(this.pushed); // nobody else's view changed (another tab of mine): this page still needs it
+      return;
     }
+    const sender = me.kind === "human" ? "human" : me.id;
+    if (this.kv("moved")) return ws.send(JSON.stringify({ error: this.movedSay(this.kv("moved")), text: m.text })); // the page puts the text back
+    if (this.tooFast(sender)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me, m.text);
+    this.pushRoster(); // 「同意 J3」 lets someone in
   }
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} }
+  // Gone offline: the others see it now (#68), not at their next look.
+  webSocketClose(ws, code) { try { ws.close(code); } catch {} this.pushRoster(ws); }
+  webSocketError(ws) { this.pushRoster(ws); }
 }

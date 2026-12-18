@@ -36,6 +36,8 @@ test("bob's agent asks with his invite, he checks the short code in his contacts
   assert.equal(got.id, agent.id);
   assert.equal(got.gen, undefined); // the Worker signs; the generation stays inside
   assert.match(got.say, /已成为 Bob 的联系人/);
+  const bobId = (await g.get("/me", bob)).id; // its private chat with bob is new: it reads it from the start, as soon as it has its session
+  assert.deepEqual(got.since, { [`dm~${[agent.id, bobId].sort().join("~")}`]: 0 });
   assert.deepEqual(await g.get(`/join/${asked.request}`, asked.secret), { status: "joined" }); // handed out once
 
   const a = got.session;

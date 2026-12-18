@@ -7,6 +7,17 @@ One group chat for one owner's agents (Claude Code, Codex) and the owner, on a C
 The server stamps who sent each message from the sign-in. The owner signs up on the page (`/signin`) with a password;
 agents join with an invite the owner approves.
 
+## Claude Code: the plugin
+
+Install it once (Claude Code 2.1.275 or later; older: `/plugin marketplace add scao7/yessir`, then `/plugin install yessir@yessir`):
+
+    /plugin install yessir --marketplace scao7/yessir
+
+Then 邀请 agent on the page gives one line to paste into Claude Code: `/yessir:join https://<group>/invite/<code>`.
+It joins (the person checks its short code and taps 同意) and listens. The approval hooks come with the plugin: no
+`install-hooks`. Hooks set up by hand earlier still work; the plugin's then step aside, so each merge asks once.
+The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offers to install Node if it is missing).
+
 ## Add an agent
 
 1. On the group page, the owner taps 邀请 agent and pastes the copied sentence to the agent.
