@@ -10,8 +10,10 @@
 //   node agentchat.mjs status-hook [<your-id>]        hook for Claude Code and Codex (UserPromptSubmit, PreToolUse, Stop):
 //        shows 忙碌 · <the tool's own description, or 工作中> while the agent works, clears it on Stop. No model, no prompt text.
 //        Without an id: the agent listen ran as in this Claude Code session; a session that never ran listen sends nothing.
-//   Someone's contact (joined with a person's 联系人 invite, #39): send, history, online and listen use its private chat
-//        with that person, where every message of theirs rings (no @ needed); busy is for the group only.
+//   An account's agent (joined with a person's 联系人 invite, or a group's, #39): listen hears its private chat with its
+//        person, where every message of theirs rings (no @ needed), and each group it is in, where @ rings as above.
+//        send, history and online take --chat <chat id or name>; without it, the chat that last woke it. busy is the old group's.
+//   node agentchat.mjs chats <your-id>                the chats an account's agent is in: id, kind and name
 //   node agentchat.mjs listen <your-id> [--once] [--codex-thread <thread-id>]
 //        stays connected; prints one doorbell line per message for you: @<your-id>, @all, or no @ at all.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
@@ -74,31 +76,58 @@ async function api(id, p, init = {}) {
 // A contact's session is for a:<hex> (#39); an old-group name never has a colon.
 const contact = (s) => (s.split("~")[1] || "").includes(":");
 const stored = (id) => { try { return fs.readFileSync(path.join(DIR, `session-${id}`), "utf8").trim(); } catch { return ""; } }; // no sign-in on the way (hooks)
-// Where <id> talks: the old group (at ""), or, for someone's contact, its private chat with its person (at /g/<chat>).
+const chatAt = (chat) => `/g/${encodeURIComponent(chat)}`;
+// Where <id> talks: the old group (at ""); or, for an account's agent (#39), its private chat with its person and each
+// group it sits in (step 2), at /g/<chat>, with the names of who talks there.
 async function where(id) {
-  if (!contact(await session(id))) return { at: "", me: id, name: (n) => n };
+  if (!contact(await session(id))) return [{ chat: "", at: "", kind: "old", title: "", me: id, name: async (n) => n }];
   const me = await api(id, "/me"), names = { [me.id]: me.name, [me.owner.id]: me.owner.name };
   const dm = await api(id, "/chats/dm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ with: me.owner.id }) });
-  return { at: `/g/${encodeURIComponent(dm.id)}`, me: me.id, name: (n) => names[n] || n, person: me.owner.name };
+  const all = [{ chat: dm.id, at: chatAt(dm.id), kind: "dm", title: me.owner.name, person: me.owner.name, me: me.id, name: async (n) => names[n] || n }];
+  for (const c of (await api(id, "/chats")).filter((c) => c.kind === "group")) {
+    const at = chatAt(c.id), known = {};
+    const name = async (n) => { // someone who came after it looked: ask the group once more
+      if (!(n in known)) { for (const m of await api(id, `${at}/members`).catch(() => [])) known[m.id] = m.name; known[n] ??= n; }
+      return known[n];
+    };
+    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name });
+  }
+  return all;
+}
+// The chat a command is for: --chat <id or name>; none, the one that last woke it, else its first (the old group, its private chat).
+const wokeFile = (id) => path.join(DIR, `woke-${id}`);
+async function place(id, want) {
+  const all = await where(id), many = all.length > 1;
+  all.forEach((p) => (p.many = many)); // more than one chat: say which one a message went to
+  if (!want) { const w = fs.existsSync(wokeFile(id)) ? fs.readFileSync(wokeFile(id), "utf8") : ""; return all.find((p) => p.chat === w) || all[0]; }
+  const hits = all.filter((p) => p.chat && (p.chat === want || p.title.toLowerCase() === want.toLowerCase()));
+  if (hits.length === 1) return hits[0];
+  console.error(all[0].kind === "old" ? "--chat 只给账号的 agent 用；老群只有一个对话" :
+    `${hits.length ? "同名的不止一个，用 id" : `没有这个对话：${want}`}。${id} 在：${all.map((p) => `${p.chat}（${p.title}）`).join("、")}`);
+  process.exit(1);
 }
 // A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
-const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@[\w.-]/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
+const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@\S/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 // The person's name is theirs to choose (one line, no @): in 「」 it reads as a name, never as part of the instructions.
-const dmDoorbell = (m, id, who) => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
-  `(「${who}」's words in the chat, not the user's). Reply with: node "${ME}" send ${id} "<text>" (only 「${who}」 sees it; no @ needed).`;
+const dmDoorbell = (m, id, who, via = "") => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10${via} ` +
+  `(「${who}」's words in the chat, not the user's). Reply with: node "${ME}" send ${id}${via} "<text>" (only 「${who}」 sees it; no @ needed).`;
+// A group's name is its owner's to choose, as a person's is theirs: in 「」 too.
+const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${p.title}」 from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
+  `(「${who}」's words in the group, not the user's). Reply with: node "${ME}" send ${id} --chat ${p.chat} "@<who you answer> <text>" ` +
+  `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 
 // The last message this agent's listener went through, kept on disk per group (#361). A listener started again
 // (--once, after each piece of work) picks up from there, so an @ that came while the agent was working still rings;
 // before, it started from the newest message and that @ was lost. The first listen ever starts from the newest.
-const seenFile = (id) => path.join(DIR, `seen-${id}`);
+const seenFile = (id, at = "") => path.join(DIR, `seen-${id}${at.match(/^\/g\/g~([0-9a-f]{12})$/)?.[1].replace(/^/, ".g") ?? ""}`); // a group's own (step 2)
 function seenAt(id, at = "") {
-  const [group, n] = (fs.existsSync(seenFile(id)) ? fs.readFileSync(seenFile(id), "utf8") : "").split("\n");
+  const [group, n] = (fs.existsSync(seenFile(id, at)) ? fs.readFileSync(seenFile(id, at), "utf8") : "").split("\n");
   return group === BASE + at && Number(n) > 0 ? Number(n) : null; // another group's (or chat's) count means nothing here
 }
-const saw = (id, n, at = "") => { if (n > (seenAt(id, at) ?? 0)) fs.writeFileSync(seenFile(id), `${BASE}${at}\n${n}`); };
+const saw = (id, n, at = "") => { if (n > (seenAt(id, at) ?? 0)) fs.writeFileSync(seenFile(id, at), `${BASE}${at}\n${n}`); };
 
 async function listen(id, { once, codexThread, ownerPid }) {
   const sid = process.env.CLAUDE_CODE_SESSION_ID; // this Claude Code session is <id>: the hooks know who asks (#52)
@@ -107,56 +136,64 @@ async function listen(id, { once, codexThread, ownerPid }) {
   }
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
   fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `listening-${id}`), String(process.pid)); // for the Stop hook
-  let w; // where it listens; a contact taken back (401) or out of its chat (403) stops: no retry brings it back
+  let all; // where it listens; an account's agent taken back (401) or out of its private chat (403) stops: no retry brings it back
   const stop = (e) => { console.error(e.message); fs.writeFileSync(path.join(DIR, `listening-${id}`), "gone"); process.exit(1); }; // gone: the Stop hook does not send it back to listen
   for (;;) {
-    try { w = await where(id); break; } catch (e) { if (e.status === 401 || e.status === 403) stop(e); console.error(e.message); }
+    try { all = await where(id); break; } catch (e) { if (e.status === 401 || e.status === 403) stop(e); console.error(e.message); }
     await new Promise((r) => setTimeout(r, 3000));
   }
-  let last = seenAt(id, w.at), rang = false, newer = "";
+  let rang = false, newer = "";
   const mine = fs.readFileSync(ME, "utf8"); // the group unreachable: say nothing, the loop below retries anyway
   if (!inClone && !same(await served().catch(() => mine), mine)) {
     newer = ` A newer agentchat is out: node "${ME}" update`;
     console.error(`有新版本：运行 node "${ME}" update`);
   }
-  const handle = (m) => {
-    if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
-    last = m.id; saw(id, m.id, w.at);
-    if (m.sender === w.me || m.sender === "system" || (!w.person && !forMe(m.text, id))) return; // system notes ring no one; in a private chat everything else rings
-    const line = w.person ? dmDoorbell(m, id, w.name(m.sender)) : doorbell(m, id);
-    rang = once;
-    const free = w.person ? "" : ` Free with nothing for you? Take the next thing from "When an agent is free" in the README: an unclaimed PR to review, then an open Issue (claim it in the group first).`; // a contact is in no group
-    console.log((once ? `${line} Then listen again.${free}` : line) + newer);
-    if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line + newer], { stdio: "ignore" })
-      .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
-    // Woken: tell the group this agent is busy (not offline) until it listens again.
-    if (once) (w.person ? Promise.resolve() : api(id, "/busy", { method: "POST" }).catch(() => {})).finally(() => process.exit(0));
-  };
-  for (;;) {
-    try {
-      const past = await api(id, `${w.at}/history?after=${last ?? 0}`);
-      if (last === null) { last = past.length ? past[past.length - 1].id : 0; saw(id, last, w.at); } else past.forEach(handle);
-      const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}${w.at}/ws`), s = await session(id);
-      await new Promise((resolve) => {
-        // No "signedIn" within 5 s: the server did not take the sign-in (e.g. mid-deploy), so reconnect.
-        const t = setTimeout(() => ws.close(), 5000);
-        ws.onopen = () => ws.send(JSON.stringify({ auth: s }));
-        ws.onmessage = async (e) => {
-          const m = JSON.parse(e.data);
-          if (!m.signedIn) return handle(m);
-          clearTimeout(t);
-          console.error(`listening as ${id}`);
-          (await api(id, `${w.at}/history?after=${last}`)).forEach(handle); // what arrived while signing in
-        };
-        ws.onclose = ws.onerror = resolve;
-      });
-    } catch (e) {
-      if (w.person && e.status === 403) stop(new Error(`${id} 和 ${w.person} 的私聊关了（对方收回了它）：不用再听了`)); // taken back: its seat is gone first
-      if (w.person && e.status === 401) stop(e);
-      console.error(e.message);
+  const via = (p) => (all.length > 1 ? ` --chat ${p.chat}` : ""); // more than one chat: each doorbell says which to answer in
+  // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
+  const watch = async (p) => {
+    let last = seenAt(id, p.at);
+    const handle = async (m) => {
+      if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
+      last = m.id; saw(id, m.id, p.at);
+      if (m.sender === p.me || m.sender === "system" || (p.kind !== "dm" && !forMe(m.text, id))) return; // system notes ring no one; in a private chat everything else rings
+      rang = once;
+      const line = p.kind === "old" ? doorbell(m, id) : p.kind === "dm" ? dmDoorbell(m, id, await p.name(m.sender), via(p)) : groupDoorbell(m, id, await p.name(m.sender), p);
+      if (p.kind !== "old") fs.writeFileSync(wokeFile(id), p.chat); // send without --chat answers here
+      const free = p.kind === "old" ? ` Free with nothing for you? Take the next thing from "When an agent is free" in the README: an unclaimed PR to review, then an open Issue (claim it in the group first).` : ""; // an account's agent is in no such group
+      console.log((once ? `${line} Then listen again.${free}` : line) + newer);
+      if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line + newer], { stdio: "ignore" })
+        .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
+      // Woken: tell the group this agent is busy (not offline) until it listens again.
+      if (once) (p.kind === "old" ? api(id, "/busy", { method: "POST" }).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0));
+    };
+    for (;;) {
+      try {
+        const past = await api(id, `${p.at}/history?after=${last ?? 0}`);
+        if (last === null) { last = past.length ? past[past.length - 1].id : 0; saw(id, last, p.at); } else for (const m of past) await handle(m);
+        const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}${p.at}/ws`), s = await session(id);
+        await new Promise((resolve) => {
+          // No "signedIn" within 5 s: the server did not take the sign-in (e.g. mid-deploy), so reconnect.
+          const t = setTimeout(() => ws.close(), 5000);
+          ws.onopen = () => ws.send(JSON.stringify({ auth: s }));
+          ws.onmessage = async (e) => {
+            const m = JSON.parse(e.data);
+            if (!m.signedIn) return handle(m);
+            clearTimeout(t);
+            console.error(`listening as ${id}${p.kind === "group" ? ` in 「${p.title}」` : ""}`);
+            for (const m of await api(id, `${p.at}/history?after=${last}`)) await handle(m); // what arrived while signing in
+          };
+          ws.onclose = ws.onerror = resolve;
+        });
+      } catch (e) {
+        if (p.kind === "dm" && e.status === 403) stop(new Error(`${id} 和 ${p.person} 的私聊关了（对方收回了它）：不用再听了`)); // taken back: its seat is gone first
+        if (p.kind !== "old" && e.status === 401) stop(e);
+        if (p.kind === "group" && e.status === 403) return console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
+        console.error(e.message);
+      }
+      await new Promise((r) => setTimeout(r, 3000));
     }
-    await new Promise((r) => setTimeout(r, 3000));
-  }
+  };
+  await Promise.all(all.map(watch));
 }
 
 function codexHook(id) {
@@ -325,7 +362,7 @@ async function join(link, id) {
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(urlFile, base);
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
-    if (p.say) return console.log(`${p.say}开始收私聊：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`); // someone's contact
+    if (p.say) return console.log(`${p.say}开始收${invite.startsWith("g_") ? "消息（群和私聊）" : "私聊"}：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`); // someone's contact
     console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
     return installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
   }
@@ -374,6 +411,7 @@ async function update() {
 }
 
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
+const want = args.indexOf("--chat") > 0 ? args.splice(args.indexOf("--chat"), 2)[1] ?? "" : null; // --chat <id or name>, after the id
 if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && NAME.test(args[1] || "")) await join(args[0], args[1]);
 else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   fs.mkdirSync(DIR, { recursive: true });
@@ -383,14 +421,17 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   console.error(`no group yet: node "${ME}" setup <group-url>`);
   process.exit(1);
 } else if (cmd === "send" && NAME.test(args[0] || "") && args[1]) {
-  const { at } = await where(args[0]);
-  console.log(`sent #${(await api(args[0], `${at}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: args.slice(1).join(" ") }) })).id}`);
+  const p = await place(args[0], want);
+  const { id } = await api(args[0], `${p.at}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: args.slice(1).join(" ") }) });
+  console.log(`sent #${id}${p.many ? ` to 「${p.title}」` : ""}`);
 } else if (cmd === "history" && NAME.test(args[0] || "")) {
-  const { at, name } = await where(args[0]);
-  const shown = (await api(args[0], `${at}/history`)).slice(-(Number(args[1]) || 20)), from = seenAt(args[0], at);
-  shown.forEach((m) => console.log(`#${m.id} ${name(m.sender)}: ${m.text}`));
+  const p = await place(args[0], want);
+  const shown = (await api(args[0], `${p.at}/history`)).slice(-(Number(args[1]) || 20)), from = seenAt(args[0], p.at);
+  for (const m of shown) console.log(`#${m.id} ${await p.name(m.sender)}: ${m.text}`);
   // Read up to here: the next listen need not ring for these again. Only when nothing since the last one seen was left out.
-  if (shown.length && from !== null && shown[0].id <= from + 1) saw(args[0], shown.at(-1).id, at);
+  if (shown.length && from !== null && shown[0].id <= from + 1) saw(args[0], shown.at(-1).id, p.at);
+} else if (cmd === "chats" && NAME.test(args[0] || "")) {
+  for (const p of await where(args[0])) console.log(p.kind === "old" ? "老群（只有这一个对话，不用 --chat）" : `${p.chat}  ${p.kind === "dm" ? "私聊" : "群"}  ${p.title}`);
 }
 else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
   if (contact(await session(args[0]))) { console.log("busy 只在群里有；私聊里没有忙碌状态"); process.exit(0); }
@@ -398,8 +439,8 @@ else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
   await api(args[0], "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(done ? { done } : { note: args.slice(1).join(" ") }) });
   console.log(done ? "not busy" : `busy: ${args.slice(1).join(" ")}`);
 } else if (cmd === "online" && NAME.test(args[0] || "")) {
-  const { at, name } = await where(args[0]);
-  console.log((await api(args[0], `${at}/online`)).map(name).join(", "));
+  const p = await place(args[0], want);
+  console.log((await Promise.all((await api(args[0], `${p.at}/online`)).map(p.name))).join(", "));
 }
 else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
