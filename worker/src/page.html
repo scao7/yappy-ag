@@ -468,6 +468,7 @@ async function contacts(d, said) {
     w.append(el("b", null, q.name), el("small", null, `${q.device} · 和它屏幕上的短码一样再同意`));
     const decide = async (decision) => {
       yes.disabled = no.disabled = true; const r = await post(`/contacts/pending/${q.id}`, { decision });
+      if (r.ok && r.agent) return dmWith(r.agent.id, () => contacts()); // invited from here: let in means a private chat with it, open now (#433)
       if (r.ok || r.status === 409) return contacts(); // 409: decided or ran out already
       yes.disabled = no.disabled = false; w.append(el("small", "err", r.error || "没成功"));
     };
@@ -488,11 +489,7 @@ async function contacts(d, said) {
       await refreshChats(); contacts();
     };
     row.role = "button"; row.tabIndex = 0; row.title = `和 ${c.name} 私聊`;
-    row.onclick = async () => { // open (or reopen) our private chat and go there
-      const r = await post("/chats/dm", { with: c.id });
-      if (!r.ok) return w.append(el("small", "err", r.error || "打不开私聊"));
-      box.classList.remove("on"); await refreshChats(); openChat(r.id);
-    };
+    row.onclick = () => dmWith(c.id, (why) => w.append(el("small", "err", why)));
     row.append(avatar(c.id), w, rm); box.append(row);
   });
   box.append(el("h4", null, "加联系人"));
@@ -510,6 +507,11 @@ async function contacts(d, said) {
     box.append(b);
   }
   box.append(out);
+}
+async function dmWith(id, failed) { // open (or reopen) our private chat and go there
+  const r = await post("/chats/dm", { with: id });
+  if (!r.ok) return failed(r.error || "打不开私聊");
+  $("prof").classList.remove("on"); await refreshChats(); openChat(r.id);
 }
 async function acceptLink() { // a contact link opened before (or while) signing in
   const code = localStorage.contact; if (!code || !s) return;
