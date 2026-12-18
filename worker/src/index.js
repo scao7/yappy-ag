@@ -149,7 +149,7 @@ export class Room extends DurableObject {
     const j = /^\s*(同意|批准|allow|拒绝|deny)\s*J(\d+)\s*$/i.exec(text);
     if (j) {
       const allow = /^(同意|批准|allow)$/i.test(j[1]), owner = this.joinOwner(Number(j[2]));
-      return me === owner || (me === "human" && !allow) ? this.decideJoin(Number(j[2]), allow) : undefined;
+      return me === owner || (me === "human" && !allow) ? this.decideJoin(Number(j[2]), allow, me) : undefined;
     }
     const m = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i.exec(text);
     if (!m) return;
@@ -236,7 +236,8 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT id, agent, device, short, secret, kind, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM joinreq WHERE id = ?",
       Date.now() - JOIN_MS, id).toArray()[0];
   }
-  decideJoin(id, allow) {
+  // The notice says who let it in: 「human 添加了成员 X」 or 「bob 添加了成员 X」, so a person adding their own agent is not shown as the owner's act.
+  decideJoin(id, allow, by) {
     const row = this.joinRow(id);
     if (row?.status !== "pending") return row;
     if (allow && row.kind === "person") { // the name may have been taken since the request: then nobody is added
@@ -247,7 +248,7 @@ export class Room extends DurableObject {
     this.sql.exec("UPDATE joinreq SET status = ?, hash = NULL, salt = NULL WHERE id = ?", allow ? "approved" : "refused", id);
     if (allow) {
       if (row.kind !== "person") this.sql.exec("INSERT OR IGNORE INTO member(id, added, owner) VALUES (?, ?, ?)", row.agent, Date.now(), this.joinOwner(id) === "human" ? null : this.joinOwner(id));
-      this.post({ kind: "agent", id: "system" }, `你添加了成员 ${row.agent}（${row.device}）`);
+      this.post({ kind: "agent", id: "system" }, `${by} 添加了成员 ${row.agent}（${row.device}）`);
     }
     return this.joinRow(id);
   }
@@ -385,7 +386,7 @@ export class Room extends DurableObject {
       if (!NAME.test(id || "") || ["human", "system"].includes(id)) return json({ error: "id must be a name (letters, digits, . _ -)" }, 400);
       if (this.taken(id)) return json({ error: `${id} is already a member` }, 409);
       this.sql.exec("INSERT INTO member(id, added) VALUES (?, ?)", id, Date.now());
-      this.post({ kind: "agent", id: "system" }, `你添加了成员 ${id}`);
+      this.post({ kind: "agent", id: "system" }, `human 添加了成员 ${id}`);
       return json({ id });
     }
     const del = url.pathname.match(/^\/members\/([\w.-]+)$/);
@@ -393,6 +394,7 @@ export class Room extends DurableObject {
       // The human removes anyone; a person removes only their own agents.
       if (who.kind !== "human" && !(who.kind === "person" && this.isMember(del[1]) && this.ownerOf(del[1]) === who.id))
         return json({ error: "only the human, or the agent's own person, removes members" }, 403);
+      const by = who.kind === "human" ? "human" : who.id;
       if (this.person(del[1])) { // a person: their sessions end with the row
         this.sql.exec("DELETE FROM person WHERE id = ?", del[1]);
         // Nothing of theirs passes to someone who takes the name later: their agents go to the human,
@@ -401,13 +403,13 @@ export class Room extends DurableObject {
         this.sql.exec("UPDATE invite SET used = ? WHERE owner = ? AND used IS NULL", Date.now(), del[1]);
         this.sql.exec("UPDATE joinreq SET status = 'refused', owner = NULL WHERE owner = ? AND status = 'pending'", del[1]);
         this.closeSockets("person", del[1], "removed");
-        this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
+        this.post({ kind: "agent", id: "system" }, `${by} 移除了成员 ${del[1]}`);
         return json({ removed: del[1] });
       }
       if (!this.isMember(del[1])) return json({ error: `${del[1]} is not a member` }, 404);
       this.sql.exec("DELETE FROM member WHERE id = ?", del[1]);
       for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.who?.id === del[1]) try { ws.close(1008, "removed"); } catch {}
-      this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
+      this.post({ kind: "agent", id: "system" }, `${by} 移除了成员 ${del[1]}`);
       return json({ removed: del[1] });
     }
     // An agent asks the human to approve one action; it then polls /approval/<id> until allow or deny.

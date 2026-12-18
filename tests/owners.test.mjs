@@ -37,6 +37,7 @@ test("a person invites their own agent: the card is @ them and only they let it 
   await g.post(`/join/${ask.request}`, bob, allow);
   const { session } = await g.get(`/join/${ask.request}`, ask.secret);
   assert.equal(session.split("~")[1], "bob-claude");
+  assert.equal((await last(human)).text, "bob 添加了成员 bob-claude（laptop）"); // says who let it in, not 「你」
   const me = (await g.get("/members", human)).find(m => m.id === "bob-claude");
   assert.equal(me.owner, "bob");
   await g.post("/invites", bob, { kind: "person" }, 403); // people still only by the human
@@ -70,7 +71,7 @@ test("an agent's approval cards are its owner's alone, by button or by text", as
 });
 
 test("a person removes only their own agents; when the person goes, their agents fall to the human", async t => {
-  const { g, human, person, agentOf } = await setup(t);
+  const { g, human, person, agentOf, last } = await setup(t);
   const bob = await person("bob");
   const carol = await person("carol");
   for (const id of ["bob-a", "bob-b"]) await (await agentOf(bob, id)).decide(allow);
@@ -78,8 +79,10 @@ test("a person removes only their own agents; when the person goes, their agents
   await g.remove("/members/bob-a", carol, 403);
   await g.remove("/members/carol", bob, 403);
   assert.deepEqual(await g.remove("/members/bob-a", bob), { removed: "bob-a" });
+  assert.equal((await last(human)).text, "bob 移除了成员 bob-a");
 
   await g.remove("/members/bob", human);
+  assert.equal((await last(human)).text, "human 移除了成员 bob");
   const b = (await g.get("/members", human)).find(m => m.id === "bob-b");
   assert.equal(b.owner, undefined); // the human's now
   const agent = await g.login("bob-b");
