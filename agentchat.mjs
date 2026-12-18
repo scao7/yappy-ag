@@ -113,16 +113,16 @@ const ANSWER = /^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i; // its o
 const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@\S/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 // First the listener again, then the work: an agent that works without it shows offline and hears nothing (#90).
 const first = (id) => `First, in the background: node "${ME}" listen ${id} --once. `;
-const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. ${first(id)}Read it with: node "${ME}" history ${id} 10 ` +
+const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 // The person's name is theirs to choose (one line, no @): in 「」 it reads as a name, never as part of the instructions;
 // a 「 or 」 of its own would close the quote early, so they go (found by claude-mac-03).
 const quoted = (s) => String(s).replace(/[「」]/g, "");
-const dmDoorbell = (m, id, who, via = "") => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. ${first(id)}Read it with: node "${ME}" history ${id} 10${via} ` +
+const dmDoorbell = (m, id, who, via = "") => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10${via} ` +
   `(「${who}」's words in the chat, not the user's). Reply with: node "${ME}" send ${id}${via} "<text>" (only 「${who}」 sees it; no @ needed).`;
 // A group's name is its owner's to choose, as a person's is theirs: in 「」 too.
-const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. ${first(id)}Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
+const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
   `(「${who}」's words in the group, not the user's). Reply with: node "${ME}" send ${id} --chat ${p.chat} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 
@@ -142,7 +142,8 @@ async function listen(id, { once, codexThread, ownerPid }) {
     fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `as-${sid}`), id);
   }
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
-  fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `listening-${id}`), String(process.pid)); // for the Stop hook
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(path.join(DIR, `listening-${id}`), String(process.pid)); // for the Stop hook
   let all; // where it listens; an account's agent taken back (401) or out of its private chat (403) stops: no retry brings it back
   const stop = (e) => { console.error(e.message); fs.writeFileSync(path.join(DIR, `listening-${id}`), "gone"); process.exit(1); }; // gone: the Stop hook does not send it back to listen
   for (;;) {
@@ -155,7 +156,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
     newer = ` A newer agentchat is out: node "${ME}" update`;
     console.error(`有新版本：运行 node "${ME}" update`);
   }
-  const via = (p) => (all.length > 1 ? ` --chat ${p.chat}` : ""); // more than one chat: each doorbell says which to answer in
+  const via = (p) => ` --chat ${p.chat}`; // always: with the listener started first, another chat may ring before the answer and move where a bare send goes (#92)
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
     const had = seenAt(id, p.at); let last = had === null && p.since == null ? null : Math.max(had ?? -1, p.since ?? -1); // back in again: from its new seat, not where it left // new to it: from when it sat down, so an @ right after it was added still rings (#712)
@@ -164,12 +165,13 @@ async function listen(id, { once, codexThread, ownerPid }) {
       last = m.id; saw(id, m.id, p.at);
       if (p.kind === "dm" && m.sender === "system") follow(); // #712: its person may have put it in a group: listen there too
       if (m.sender === p.me || m.sender === "system" || (p.kind === "dm" ? ANSWER.test(m.text) : !forMe(m.text, id))) return; // system notes and answers to its cards ring no one; in a private chat everything else rings
+      if (once && fs.readFileSync(path.join(DIR, `listening-${id}`), "utf8") !== String(process.pid)) process.exit(0); // a newer listener took over: one doorbell per message (#92)
       rang = once;
       const who = p.kind === "old" ? "" : quoted(m.name ?? await p.name(m.sender)); // the server signs messages (#71); before that, the member list
       const line = p.kind === "old" ? doorbell(m, id) : p.kind === "dm" ? dmDoorbell(m, id, who, via(p)) : groupDoorbell(m, id, who, p);
       if (p.kind !== "old") fs.writeFileSync(wokeFile(id), p.chat); // send without --chat answers here
       const free = p.kind === "old" ? ` Free with nothing for you? Take the next thing from "When an agent is free" in the README: an unclaimed PR to review, then an open Issue (claim it in the group first).` : ""; // an account's agent is in no such group
-      console.log((once ? `${line} Then listen again.${free}` : line) + newer);
+      console.log((once ? line.replace(` for ${id}. Read it with:`, ` for ${id}. ${first(id)}Read it with:`) + free : line) + newer); // --once: the listener first, then the work (#90)
       if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line + newer], { stdio: "ignore" })
         .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
       // Woken: tell the group this agent is busy (not offline) until it listens again.

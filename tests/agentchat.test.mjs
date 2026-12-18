@@ -279,11 +279,13 @@ test("someone's contact hears every message of its person's in their private cha
     { id: 3, sender: "u:bbbbbbbbbbbb", text: "@claude-mac-03 even this" },
   ] }).split("\n");
   assert.equal(out.length, 2, out.join("\n"));
-  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. First, in the background: node ".+" listen claude-mac-01 --once\. Read it with: node ".+" history claude-mac-01 10 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 "<text>"/);
+  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 --chat dm~\S+ \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 --chat dm~\S+ "<text>"/);
   assert.match(out[1], /private message #3 from 「Bob」/);
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n3`);
   const once = exec(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 4, sender: "u:bbbbbbbbbbbb", text: "while you worked" }], messages: [] });
-  assert.match(once.stdout.trim(), /private message #4 from 「Bob」.* Then listen again\.$/); // caught up from its own chat's mark; no group's to-do list
+  assert.match(once.stdout.trim(), /private message #4 from 「Bob」 for claude-mac-01\. First, in the background: node ".+" listen claude-mac-01 --once\. Read it with: node ".+" history claude-mac-01 10 --chat dm~/); // only one chat, still --chat: another may ring before the answer (#92)
+  assert.equal(once.stdout.match(/ listen /g).length, 1, once.stdout); // listen once, first: two listeners ring each message twice (#92)
+  assert.doesNotMatch(once.stdout, /Then listen again/); // caught up from its own chat's mark; no group's to-do list
   assert.doesNotMatch(once.stderr, /POST \/busy/); // busy is the group's only
 });
 
@@ -369,7 +371,7 @@ test("in a group it hears @ itself, @all and what has no @, from whoever by name
 
   // --once: the first ring, wherever; then send with no --chat answers there.
   const once = exec(["listen", "claude-mac-01", "--once"], { env: inGroup(dir, { history: [{ id: 7, sender: "u:bbbbbbbbbbbb", text: "@claude-mac-01 在吗" }], messages: [] }, { TEST_SESSION: SESSION }), history: [], messages: [] });
-  assert.match(once.stdout.trim(), /message #7 in 「晚饭 小组」 from 「Bob」.* Then listen again\.$/);
+  assert.match(once.stdout.trim(), /message #7 in 「晚饭 小组」 from 「Bob」 for claude-mac-01\. First, in the background: node ".+" listen claude-mac-01 --once\. Read it with/);
   assert.equal(readFileSync(join(dir, "woke-claude-mac-01"), "utf8"), GROUP);
   assert.equal(run(["send", "claude-mac-01", "在"], { env }), `{"sent":"在","chat":"${GROUP}"}\nsent #9 to 「晚饭 小组」`);
 });
