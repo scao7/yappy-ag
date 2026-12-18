@@ -15,6 +15,10 @@ class_name = "Room"
 name = "DIR"
 class_name = "Directory"   # people's accounts (#39)
 
+[[durable_objects.bindings]]
+name = "CHAT"
+class_name = "Chat"   # one per conversation: a private chat now (#39)
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -22,6 +26,10 @@ new_sqlite_classes = ["Room"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Directory"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Chat"]
 
 [vars]
 OWNER = "scao7"   # the GitHub login that owns this group
