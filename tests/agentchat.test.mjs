@@ -160,3 +160,12 @@ test("history moves the mark to what it showed, unless something in between was 
   assert.equal(seen(), "5");
   assert.match(run(["listen", "alice", "--once"], { messages: [], history: msgs }), /message #6 /); // read ones do not ring again
 });
+
+test("join never replaces an identity this machine already has under that name (found by claude-mac-03)", t => {
+  const { dir, exec } = sandbox(t);
+  writeFileSync(join(dir, "session-claude-mac-03"), "the-old-group-session");
+  const r = exec(["join", "https://group.test/invite/c_0123456789abcdef0123456789abcdef", "claude-mac-03"]); // asks nothing: the fixture would fail on /join
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /本机已经有 claude-mac-03 的身份.*换个名字/);
+  assert.equal(readFileSync(join(dir, "session-claude-mac-03"), "utf8"), "the-old-group-session");
+});
