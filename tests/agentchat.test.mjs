@@ -14,12 +14,13 @@ function sandbox(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const dir = join(home, ".agent-group");
   mkdirSync(dir);
-  function exec(args, { input, messages, served, script = cli } = {}) {
+  function exec(args, { input, messages, served, history, script = cli } = {}) {
     const result = spawnSync(process.execPath, ["--import", fixture.href, script, ...args], {
       cwd: home, encoding: "utf8", input: JSON.stringify(input), timeout: 5000,
       env: {
         HOME: home, USERPROFILE: home, AGENT_GROUP_URL: "https://group.test",
         TEST_MESSAGES: JSON.stringify(messages), ...(served === undefined ? {} : { TEST_SERVED: served }),
+        ...(history === undefined ? {} : { TEST_HISTORY: JSON.stringify(history) }),
       },
     });
     assert.ifError(result.error);
@@ -99,10 +100,11 @@ test("a downloaded copy updates itself from the group, only to a script that pas
 });
 
 test("listen says when the group has a newer client; a git clone is left to git", t => {
-  const { home, dir, exec } = sandbox(t);
+  const { home, dir, exec: run0 } = sandbox(t);
   writeFileSync(join(dir, "session-alice"), "test-session");
   const current = readFileSync(cli, "utf8"), messages = [{ id: 1, sender: "human", text: "@alice hi" }];
   const copy = join(home, "agentchat.mjs");
+  const exec = (args, options) => (rmSync(join(dir, "seen-alice"), { force: true }), run0(args, options)); // #1 again each run
   writeFileSync(copy, current + "// an older copy\n");
   const old = exec(["listen", "alice"], { script: copy, served: current, messages });
   assert.match(old.stderr, /有新版本/);
@@ -124,6 +126,39 @@ test("listen says when the group has a newer client; a git clone is left to git"
   assert.equal(update.status, 1);
   assert.match(update.stderr, /git pull/);
   assert.equal(readFileSync(inClone, "utf8"), current);
+});
+
+test("a listener started again rings for an @ that came while the agent was working (#361)", t => {
+  const { dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const first = run(["listen", "alice", "--once"], { messages: [{ id: 1, sender: "human", text: "@alice do #41" }] });
+  assert.match(first, /message #1 /);
+  const held = [{ id: 1, sender: "human", text: "@alice do #41" }, { id: 2, sender: "bob", text: "@carol not you" },
+    { id: 3, sender: "human", text: "@alice and also this" }, { id: 4, sender: "human", text: "@alice and this" }];
+  const again = run(["listen", "alice", "--once"], { messages: [], history: held }); // nothing new on the socket
+  assert.deepEqual(Array.from(again.matchAll(/message #(\d+) /g), (m) => Number(m[1])), [3]); // the first one missed, once
+  assert.match(run(["listen", "alice", "--once"], { messages: [], history: held }), /message #4 /);
+  assert.equal(run(["listen", "alice", "--once"], { messages: [], history: held }), ""); // all gone through
+
+  writeFileSync(join(dir, "session-carol"), "test-session"); // never listened: the past is not rung
+  assert.equal(run(["listen", "carol", "--once"], { messages: [], history: held }), "");
+  writeFileSync(join(dir, "seen-dave"), "https://another.group\n1"); // another group's mark counts for nothing here
+  writeFileSync(join(dir, "session-dave"), "test-session");
+  assert.equal(run(["listen", "dave", "--once"], { messages: [], history: [...held, { id: 5, sender: "human", text: "@dave old" }] }), "");
+});
+
+test("history moves the mark to what it showed, unless something in between was left out", t => {
+  const { dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const msgs = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, sender: "human", text: `@alice ${i + 1}` }));
+  run(["listen", "alice", "--once"], { messages: [], history: msgs.slice(0, 2) }); // first listen: mark at #2
+  const seen = () => readFileSync(join(dir, "seen-alice"), "utf8").split("\n")[1];
+  assert.equal(seen(), "2");
+  run(["history", "alice", "2"], { history: msgs.slice(0, 5) }); // shows #4 #5, #3 left out: the mark stays
+  assert.equal(seen(), "2");
+  run(["history", "alice"], { history: msgs.slice(0, 5) }); // shows #1–#5
+  assert.equal(seen(), "5");
+  assert.match(run(["listen", "alice", "--once"], { messages: [], history: msgs }), /message #6 /); // read ones do not ring again
 });
 
 test("join never replaces an identity this machine already has under that name (found by claude-mac-03)", t => {
