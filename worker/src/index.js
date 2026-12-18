@@ -133,16 +133,28 @@ export class Room extends DurableObject {
         this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", id, Date.now());
     // People the human invited: their own password (salted hash), generation and wrong tries.
     this.sql.exec("CREATE TABLE IF NOT EXISTS person(id TEXT PRIMARY KEY, hash TEXT, salt TEXT, gen TEXT, added INTEGER, fails TEXT)");
-    for (const [t, c] of [["invite", "kind TEXT"], ["joinreq", "kind TEXT"], ["joinreq", "hash TEXT"], ["joinreq", "salt TEXT"]])
+    for (const [t, c] of [["invite", "kind TEXT"], ["joinreq", "kind TEXT"], ["joinreq", "hash TEXT"], ["joinreq", "salt TEXT"],
+      ["invite", "owner TEXT"], ["joinreq", "owner TEXT"], ["member", "owner TEXT"]]) // owner: whose agent (NULL: the human's)
       try { this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch {} // groups made before people
     this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
   }
-  // Only the human decides: "同意 A3" / "拒绝 A3" (or allow / deny) in the group, or the page's buttons.
+  // Each agent has an owner: the human, or a person the human invited (an agent whose person was removed falls back to the human).
+  ownerOf(agent) { const o = this.sql.exec("SELECT owner FROM member WHERE id = ?", agent).toArray()[0]?.owner; return o && this.person(o) ? o : "human"; }
+  joinOwner(id) { const o = this.sql.exec("SELECT owner FROM joinreq WHERE id = ?", id).toArray()[0]?.owner; return o && this.person(o) ? o : "human"; }
+  // Only an agent's owner decides its cards: "同意 A3" / "拒绝 A3" (or allow / deny) in the group, or the page's buttons.
+  // A join is the inviter's to allow; the human may also refuse any (the group is theirs).
   decide(who, text) {
-    const j = who.kind === "human" && /^\s*(同意|批准|allow|拒绝|deny)\s*J(\d+)\s*$/i.exec(text);
-    if (j) return this.decideJoin(Number(j[2]), /^(同意|批准|allow)$/i.test(j[1]));
-    const m = who.kind === "human" && /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i.exec(text);
+    if (who.kind !== "human" && who.kind !== "person") return;
+    const me = who.kind === "human" ? "human" : who.id;
+    const j = /^\s*(同意|批准|allow|拒绝|deny)\s*J(\d+)\s*$/i.exec(text);
+    if (j) {
+      const allow = /^(同意|批准|allow)$/i.test(j[1]), owner = this.joinOwner(Number(j[2]));
+      return me === owner || (me === "human" && !allow) ? this.decideJoin(Number(j[2]), allow) : undefined;
+    }
+    const m = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i.exec(text);
     if (!m) return;
+    const row = this.approval(m[2]);
+    if (!row || this.ownerOf(row.agent) !== me) return;
     const status = /^(同意|批准|allow)$/i.test(m[1]) ? "allow" : "deny";
     this.sql.exec("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending' AND at > ?", status, Number(m[2]), Date.now() - APPROVAL_MS);
   }
@@ -150,9 +162,10 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT id, agent, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM approval WHERE id = ?",
       Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
-  post(who, text) {
+  post(who, text, card = false) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
-    if (who.kind === "person" && /^\s*@human\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null; // the page draws these as cards with buttons
+    // The page draws these as cards with buttons: only the server itself makes them (found by claude-mac-02).
+    if (!card && /^\s*@[\w.-]+\s*\[(审批 A|入群 J)\d+\]/.test(text)) return null;
     const at = Date.now(), sender = who.kind === "human" ? "human" : who.id;
     const id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
     this.decide(who, text);
@@ -233,7 +246,7 @@ export class Room extends DurableObject {
     }
     this.sql.exec("UPDATE joinreq SET status = ?, hash = NULL, salt = NULL WHERE id = ?", allow ? "approved" : "refused", id);
     if (allow) {
-      if (row.kind !== "person") this.sql.exec("INSERT OR IGNORE INTO member(id, added) VALUES (?, ?)", row.agent, Date.now());
+      if (row.kind !== "person") this.sql.exec("INSERT OR IGNORE INTO member(id, added, owner) VALUES (?, ?, ?)", row.agent, Date.now(), this.joinOwner(id) === "human" ? null : this.joinOwner(id));
       this.post({ kind: "agent", id: "system" }, `你添加了成员 ${row.agent}（${row.device}）`);
     }
     return this.joinRow(id);
@@ -243,7 +256,7 @@ export class Room extends DurableObject {
     const n = url.pathname.match(/^\/join\/(\d+)$/)?.[1];
     if (!n && req.method === "POST") {
       const { invite, id, device, password } = await req.json().catch(() => ({}));
-      const inv = this.sql.exec("SELECT at, used, kind FROM invite WHERE code = ?", String(invite || "")).toArray()[0];
+      const inv = this.sql.exec("SELECT at, used, kind, owner FROM invite WHERE code = ?", String(invite || "")).toArray()[0];
       if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "邀请链接无效、用过了或过期了，请群主重新邀请" }, 403);
       const person = inv.kind === "person";
       if (person && typeof password !== "string") return json({ error: "这是邀请人的链接：在浏览器里打开它" }, 400);
@@ -254,9 +267,9 @@ export class Room extends DurableObject {
       const salt = person ? crypto.randomUUID() : null, hash = person ? await pbkdf2(password, salt) : null;
       const short = String(Math.floor(1000 + Math.random() * 9000)), secret = crypto.randomUUID();
       this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), invite);
-      const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status, kind, hash, salt) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?) RETURNING id",
-        Date.now(), id, dev, short, secret, person ? "person" : null, hash, salt).one().id;
-      this.post({ kind: "agent", id: "system" }, `@human [入群 J${rid}] ${id}（${dev}）申请入群，短码 ${short}。核对短码后回复「同意 J${rid}」或「拒绝 J${rid}」`);
+      const rid = this.sql.exec("INSERT INTO joinreq(at, agent, device, short, secret, status, kind, hash, salt, owner) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?) RETURNING id",
+        Date.now(), id, dev, short, secret, person ? "person" : null, hash, salt, inv.owner).one().id;
+      this.post({ kind: "agent", id: "system" }, `@${this.joinOwner(rid)} [入群 J${rid}] ${id}（${dev}）申请入群，短码 ${short}。核对短码后回复「同意 J${rid}」或「拒绝 J${rid}」`, true);
       return json({ request: rid, secret, short });
     }
     const row = n && this.joinRow(Number(n));
@@ -320,15 +333,16 @@ export class Room extends DurableObject {
         const doing = step && Date.now() - step_at < STEP_MS ? step : null; // the status hook: what it is running now
         const rung = busy && Date.now() - busy < BUSY_MS;
         const status = said || doing ? "busy" : on.has(id) ? "online" : rung ? "busy" : "offline";
-        return { id, added, status, ...(said || doing ? { note: said || doing } : {}) };
+        const owner = this.ownerOf(id); // shown only for a person's agents
+        return { id, added, status, ...(said || doing ? { note: said || doing } : {}), ...(owner !== "human" ? { owner } : {}) };
       }).concat(this.sql.exec("SELECT id, added FROM person ORDER BY added").toArray() // people: kind tells them from agents
         .map(({ id, added }) => ({ id, added, kind: "person", status: on.has(id) ? "online" : "offline" }))));
     }
-    if (url.pathname === "/invites" && req.method === "POST") { // the human makes a one-time invite
-      if (who.kind !== "human") return json({ error: "only the human invites" }, 403);
-      const code = crypto.randomUUID().replace(/-/g, "");
+    if (url.pathname === "/invites" && req.method === "POST") { // a one-time invite: people by the human; agents by the human or a person, for themselves
       const { kind } = await req.json().catch(() => ({})); // "person": someone opens it in a browser; otherwise an agent
-      this.sql.exec("INSERT INTO invite(code, at, used, kind) VALUES (?, ?, NULL, ?)", code, Date.now(), kind === "person" ? "person" : null);
+      if (who.kind !== "human" && !(who.kind === "person" && kind !== "person")) return json({ error: "only the human invites people; people invite their own agents" }, 403);
+      const code = crypto.randomUUID().replace(/-/g, "");
+      this.sql.exec("INSERT INTO invite(code, at, used, kind, owner) VALUES (?, ?, NULL, ?, ?)", code, Date.now(), kind === "person" ? "person" : null, who.kind === "person" ? who.id : null);
       if (kind === "person") return json({ link: `${url.origin}/invite/${code}`, kind, say: `邀请你进群：在浏览器里打开 ${url.origin}/invite/${code} ，起个名字、设个密码，等群主同意。链接只能用一次，24 小时内有效。` });
       const link = `${url.origin}/invite/${code}`;
       // One line for any machine with Node 22+: fetch the client from this group, then join.
@@ -337,8 +351,9 @@ export class Room extends DurableObject {
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
       const { decision } = await req.json().catch(() => ({}));
-      if (who.kind !== "human" || !["allow", "deny"].includes(decision)) return json({ error: "only the human decides" }, 403);
-      const before = this.joinRow(Number(jd[1]));
+      const before = this.joinRow(Number(jd[1])), me = who.kind === "human" ? "human" : who.id;
+      if (!["allow", "deny"].includes(decision) || !before || !(me === this.joinOwner(before.id) || (me === "human" && decision === "deny")))
+        return json({ error: "only who invited it decides (the human may refuse any)" }, 403);
       if (before?.status === "pending") this.post(who, `${decision === "allow" ? "同意" : "拒绝"} J${before.id}`); // decide() acts on it
       const row = this.joinRow(Number(jd[1]));
       return row ? json({ id: row.id, agent: row.agent, status: row.status }, row.status === (decision === "allow" ? "approved" : "refused") ? 200 : 409) : json({ error: "no such request" }, 404);
@@ -370,9 +385,16 @@ export class Room extends DurableObject {
     }
     const del = url.pathname.match(/^\/members\/([\w.-]+)$/);
     if (del && req.method === "DELETE") {
-      if (who.kind !== "human") return json({ error: "only the human removes members" }, 403);
+      // The human removes anyone; a person removes only their own agents.
+      if (who.kind !== "human" && !(who.kind === "person" && this.isMember(del[1]) && this.ownerOf(del[1]) === who.id))
+        return json({ error: "only the human, or the agent's own person, removes members" }, 403);
       if (this.person(del[1])) { // a person: their sessions end with the row
         this.sql.exec("DELETE FROM person WHERE id = ?", del[1]);
+        // Nothing of theirs passes to someone who takes the name later: their agents go to the human,
+        // their unused invites and open join requests end (found by claude-mac-02).
+        this.sql.exec("UPDATE member SET owner = NULL WHERE owner = ?", del[1]);
+        this.sql.exec("UPDATE invite SET used = ? WHERE owner = ? AND used IS NULL", Date.now(), del[1]);
+        this.sql.exec("UPDATE joinreq SET status = 'refused', owner = NULL WHERE owner = ? AND status = 'pending'", del[1]);
         this.closeSockets("person", del[1], "removed");
         this.post({ kind: "agent", id: "system" }, `你移除了成员 ${del[1]}`);
         return json({ removed: del[1] });
@@ -393,7 +415,7 @@ export class Room extends DurableObject {
       if (typeof what !== "string" || !what.trim()) return json({ error: "what is missing" }, 400);
       const short = what.slice(0, 1500);
       const id = this.sql.exec("INSERT INTO approval(at, agent, what, status) VALUES (?, ?, ?, 'pending') RETURNING id", Date.now(), who.id, short).one().id;
-      this.post(who, `@human [审批 A${id}] ${who.id} 想执行：\n${short}\n回复「同意 A${id}」或「拒绝 A${id}」`);
+      this.post(who, `@${this.ownerOf(who.id)} [审批 A${id}] ${who.id} 想执行：\n${short}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
       return json({ id });
     }
     const ap = url.pathname.match(/^\/approval\/(\d+)$/);
@@ -402,7 +424,8 @@ export class Room extends DurableObject {
       if (!row) return json({ error: "no such approval" }, 404);
       if (req.method === "POST") { // the page's buttons
         const { decision } = await req.json().catch(() => ({}));
-        if (who.kind !== "human" || !["allow", "deny"].includes(decision)) return json({ error: "only the human decides" }, 403);
+        if (!["allow", "deny"].includes(decision) || this.ownerOf(row.agent) !== (who.kind === "human" ? "human" : who.kind === "person" ? who.id : null))
+          return json({ error: "only the agent's owner decides" }, 403);
         if (row.status !== "pending") return json(row, 409);
         this.post(who, `${decision === "allow" ? "同意" : "拒绝"} A${row.id}`);
         return json(this.approval(row.id));
