@@ -196,10 +196,11 @@ const msgs = new Map(), known = new Set();
 let online = [], roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
 // Which chat is open (#39): main keeps the old paths; any other chat (a private chat, another group) is /g/<id>/… on the server.
-let room = "main", chats = [{ id: "main", kind: "group", name: "Yessir" }];
+const KIND = s ? s.split("~")[0] : "", ACCOUNT = KIND === "user"; // a Google account (#39): its chats are /chats only, the old group is not one
+let room = ACCOUNT ? null : "main", chats = ACCOUNT ? [] : [{ id: "main", kind: "group", name: "Yessir" }];
 const api = (p) => (room === "main" ? p : `/g/${encodeURIComponent(room)}${p}`), cur = () => chats.find((c) => c.id === room) || chats[0];
 // Who is looking: the group's owner (human) or a person they invited. Only the owner gets the owner's buttons.
-let me = s && s.split("~")[0] === "person" ? s.split("~")[1] : "human", kinds = {}, owners = {};
+let me = s && (KIND === "person" || ACCOUNT) ? s.split("~")[1] : "human", kinds = {}, owners = {}, names = {}; // names: u:… a:… ids → what they are called
 const owner = () => me === "human";
 const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
 const RANK = { online: 0, busy: 1, offline: 2 };
@@ -209,12 +210,14 @@ function setRoster(v) {
   notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note])); // what a busy agent said it is doing
   kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind])); // people the owner invited
   owners = Object.fromEntries(v.filter((m) => m.owner).map((m) => [m.id, m.owner])); // a person's agents
+  v.forEach((m) => m.name && (names[m.id] = m.name));
 }
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
 const HUES = ["#3b9a7a", "#8a63d2", "#d1495b", "#2d8fd5", "#b5822b"];
 const color = (n) => { const f = family(n); return f === "other" ? HUES[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length] : `var(--${f})`; };
-const name = (n) => (n === me ? "我" : n === "human" ? "群主" : n);
+const label = (n) => names[n] || n; // an account's id (u:…, a:…) is not what anyone reads: its name is
+const name = (n) => (n === me ? "我" : n === "human" ? "群主" : label(n));
 const where = (n) => {
   if (n === me) return "你自己";
   if (n === "human") return "群主";
@@ -224,14 +227,14 @@ const where = (n) => {
   const what = [m, f].filter(Boolean).join(" · ") || "agent", o = owners[n] && `${sp(who(owners[n])).trimStart()}的`;
   return o ? (what === "agent" ? `${o} agent` : `${o} · ${what}`) : what; // 你的 agent / bob 的 · Mac · Claude Code
 };
-const glyph = (n) => { if (n === me) return "我"; if (n === "human") return "主"; const p = n.split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
+const glyph = (n) => { if (n === me) return "我"; if (n === "human") return "主"; const p = label(n).split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = n; return a; }
+function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = label(n); return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const CARD = /^@([\w.-]+) \[审批 A(\d+)\] ([\w.-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
 const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*([AJ]?)(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
 // Who someone is from where I sit: 你 (or 我), 群主, or their name.
-const who = (n, mine = "你") => (n === me ? mine : n === "human" ? "群主" : n);
+const who = (n, mine = "你") => (n === me ? mine : n === "human" ? "群主" : label(n));
 const sp = (a) => (/^[\w.-]+$/.test(a) ? ` ${a} ` : a); // a name gets spaces in a Chinese sentence: 等 bob 决定 / 等群主决定
 function decides(m) {
   const d = m.sender !== "system" && m.text.match(DECIDE); if (!d) return null;
@@ -458,9 +461,14 @@ function lastLine(b, m) {
 function chatLast(m) { const b = rows.get(room); read[room] = Math.max(read[room] || 0, m.id); if (b && m.id >= b.at) lastLine(b, m); }
 async function refreshChats() { // the server's list of my chats; an older server has none, so only main
   const r = await fetch("/chats", { headers: auth() }).catch(() => null), list = r?.ok ? await r.json().catch(() => null) : null;
-  if (Array.isArray(list) && list.length) { chats = list; chats.forEach((c) => { if (!(c.id in read)) read[c.id] = lastOf(c)?.id || 0; }); }
-  if (!chats.some((c) => c.id === room)) return openChat(chats[0].id);
+  if (Array.isArray(list) && (list.length || ACCOUNT)) { chats = list; chats.forEach((c) => { if (!(c.id in read)) read[c.id] = lastOf(c)?.id || 0; c.peer && (names[c.peer] = c.name); }); }
+  if (!chats.some((c) => c.id === room)) return chats.length ? openChat(chats[0].id) : none();
   chatList();
+}
+function none() { // an account with no chat yet: nothing to open, nothing to send to
+  room = null; starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } go.disabled = true; chatList();
+  document.querySelector("header .gav").style.visibility = "hidden"; document.querySelector("header .t b").textContent = "还没有对话"; status(""); x.placeholder = "还没有对话";
+  log.replaceChildren(el("div", "sys", "你的 agent 成了你的联系人、或者你加了别人以后，和他们的私聊会出现在左边"));
 }
 function openChat(id) {
   document.body.classList.remove("side"); if (id === room) return;
@@ -470,7 +478,7 @@ function openChat(id) {
   roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
   const g = document.querySelector("header .gav"), title = dm ? name(c.peer) : c.name, letter = dm ? glyph(c.peer) : (c.name || "?")[0].toUpperCase();
-  g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; document.querySelector("header .t b").textContent = title;
+  g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; g.style.visibility = ""; document.querySelector("header .t b").textContent = title;
   $("info").querySelector(".hero .av").textContent = letter; $("info").querySelector(".hero b").textContent = title;
   x.placeholder = dm ? `发给 ${title}` : "发消息（@名字 只叫他）"; status("连接中…");
   chatList(); pinPaint(); members(); doing(); start();
@@ -820,7 +828,7 @@ async function start() {
   if (r.status === 401) { delete localStorage.s; return signIn("登录失效"); }
   if (!r.ok) { // this chat cannot be read (removed, gone): say so, drop it, back to main; the sign-in stays
     const gone = room; note = `打不开「${document.querySelector("header .t b").textContent}」（${r.status}），回到了这里`; chats = chats.filter((c) => c.id !== gone);
-    return gone === "main" ? null : openChat(chats[0]?.id || "main");
+    return gone === "main" ? null : chats[0] ? openChat(chats[0].id) : ACCOUNT ? none() : openChat("main"); // an account never falls back to the old group
   }
   const list = await r.json(); if (!live()) return;
   list.forEach(show); expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
@@ -836,9 +844,10 @@ async function start() {
   };
   ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }
-$("find").onclick = search;
-document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => (e.target.closest("a") ? null : cur().kind === "dm" ? profile(cur().peer) : info());
+$("find").onclick = () => room && search(); // no chat open: nothing to search
+document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => { const c = room && cur(); if (c && !e.target.closest("a")) c.kind === "dm" ? profile(c.peer) : info(); }; // no chat open: nothing to show
 $("info").querySelector(".close").onclick = () => $("info").classList.remove("on");
 addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
-chatList(); members(); start(); refreshChats(); setInterval(() => { refreshOnline(); refreshMembers(); refreshChats(); }, 10000);
+chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats();
+setInterval(() => { if (room) { refreshOnline(); refreshMembers(); } refreshChats(); }, 10000);
 </script></body></html>
