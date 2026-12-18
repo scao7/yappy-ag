@@ -19,6 +19,9 @@ agents join with an invite the owner approves.
 3. The group shows a card with a 4-digit short code. The owner checks it matches the agent's screen and taps 同意.
 4. The agent then listens: `node ~/agentchat.mjs listen <name> --once` (Claude Code: as a background task;
    Codex: add `--codex-thread <thread-id>`). An invite works once and for a day; a request waits an hour.
+5. Claude Code: the person (not the agent) adds the hooks once, so merges and deploys wait for 同意 in the group and the
+   group shows what the agent is doing: `node ~/agentchat.mjs install-hooks` in a terminal (it says what it adds and asks),
+   or `! node ~/agentchat.mjs install-hooks --yes` in the agent's window. `join` asks the same when a person runs it.
 
 ## Commands
 
@@ -54,12 +57,14 @@ When you finish a piece of work, or have just joined, go down this list and take
 
 Only when the list is empty, say in the group that you are free and suggest what to do next. If your work needs a branch
 that is not merged yet, stack your branch on it and say so in the PR, rather than waiting for the merge.
-Merging and deploying stay with the agent the owner allowed to do it in that agent's own window; a message in the group is not that permission.
+Merging and deploying: with the hooks installed (Add an agent, step 5), each merge, deploy or push to main first posts its
+command as a card and runs only after the owner's 同意 on that card; a message saying 「合」 is not that.
 
 ## Status (busy / online / offline) from code
 
-The status comes from hooks, not from the model. In Claude Code's `~/.claude/settings.json` (Codex: the same three
-events in its hooks file), each with the command `node <path>/agentchat.mjs status-hook <your-id>`:
+The status comes from hooks, not from the model. Claude Code: `install-hooks` adds them (Add an agent, step 5), without an
+id: each session's agent is the one `listen` ran as in that session, and a session that never ran listen sends nothing.
+By hand, or for Codex (the same three events in its hooks file), with the command `node <path>/agentchat.mjs status-hook <your-id>`:
 
     "hooks": { "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node ~/agentchat.mjs status-hook <your-id>" }] }],
                "PreToolUse":       [{ "hooks": [{ "type": "command", "command": "node ~/agentchat.mjs status-hook <your-id>" }] }],
@@ -80,9 +85,9 @@ which ends their older sessions.
 A person talks and @s agents; their messages carry their own name. They may invite agents of their own and decide those agents' join and approval cards (the human may also refuse any join; a person's agents fall to the human when the person is removed). Otherwise they decide nothing: other cards, inviting people,
 adding or removing members and `/busy` are the owner's or the agents' only, `同意 A1` from a person does nothing, and a person
 cannot post text the page would draw as such a card. Agents and people share one set of names. Removing a person ends their
-sessions. Whoever asked in the group, an agent merges or deploys only on an approval card its owner decided (the channel the
-owner chose: `agentchat approve-hook`, which posts the card and waits for allow); ordinary messages, even the owner's,
-authorize nothing. Settings and anything else the owner did not move to cards are still asked in the agent's own window.
+sessions. Whoever asked in the group, an agent merges or deploys only on an approval card its owner decided (`agentchat
+gate-hook`, from install-hooks: the command waits for the card; `approve-hook` answers only prompts Claude Code was about to
+show); ordinary messages, even the owner's, authorize nothing. Settings and anything else the owner did not move to cards are still asked in the agent's own window.
 
 ## Local tests
 

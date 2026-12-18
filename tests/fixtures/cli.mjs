@@ -9,6 +9,7 @@ childProcess.execFileSync = command => {
   return "1 node"; // end the hook's parent process lookup
 };
 childProcess.spawn = (command, args) => {
+  if (command === "codex") return { on() { return this; } }; // listen --codex-thread rings its thread
   assert.equal(command, process.execPath);
   console.log(JSON.stringify({ spawn: args }));
   // The parent test process stays alive across hook invocations.
@@ -24,6 +25,11 @@ globalThis.fetch = async (url, init) => {
   }
   if (pathname === "/agentchat.mjs") // the group's own client: TEST_SERVED, or none (404)
     return process.env.TEST_SERVED === undefined ? new Response("", { status: 404 }) : new Response(process.env.TEST_SERVED);
+  if (pathname === "/approval" && init?.method === "POST") { // gate-hook: show the card it would raise
+    console.log(JSON.stringify({ card: JSON.parse(init.body).what }));
+    return process.env.TEST_APPROVAL === "down" ? new Response("", { status: 503 }) : Response.json({ id: 7 });
+  }
+  if (pathname === "/approval/7") return Response.json({ status: process.env.TEST_APPROVAL });
   assert.equal(pathname, "/history"); // TEST_HISTORY: what the group already holds, after ?after=
   const after = Number(new URL(url).searchParams.get("after")) || 0;
   return Response.json(JSON.parse(process.env.TEST_HISTORY || "[]").filter((m) => m.id > after));
