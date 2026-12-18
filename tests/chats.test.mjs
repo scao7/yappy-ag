@@ -85,6 +85,8 @@ test("nobody outside a private chat reads it, searches it, writes to it or liste
   await g.get(at("/history"), null, 401);
   assert.deepEqual((await g.get(at("/history"), bob)).map(m => m.text), ["pineapple in private"]);
   assert.equal((await g.get("/history", human)).some(m => m.text === "pineapple in private"), false);
+  assert.deepEqual((await g.get("/search?q=pineapple", human)).map(m => m.text), ["pineapple in the old group"]); // each search, its own chat
+  assert.deepEqual((await g.get(at("/search?q=pineapple"), a.session)).map(m => m.text), ["pineapple in private"]);
   assert.deepEqual(await g.get("/chats", carol), []);
 
   // The chat's own doors stay shut from outside; only well-formed private chats exist.
@@ -120,4 +122,65 @@ test("bob takes his agent back, or drops carol: their private chat closes for bo
   await g.post("/contacts/accept", carol, { code: again.code });
   assert.equal((await g.post("/chats/dm", carol, { with: ids.bob })).id, withCarol);
   assert.deepEqual((await g.get(c("/history"), bob)).map(m => m.text), ["hi bob"]); // what they said is still theirs
+});
+
+test("a path that only looks like a chat's own reaches nothing inside it (found by codex-mac-01)", async t => {
+  const { g, bob, carol, agentOf, ids } = await setup(t);
+  const a = await agentOf(bob, "claude-mac-01");
+  const dm = (await g.post("/chats/dm", bob, { with: a.id })).id, enc = encodeURIComponent(dm);
+  await g.post(`/g/${enc}/send`, bob, { text: "private" });
+  for (const p of [`//x/internal/open`, `//x/internal/leave`, `/x/../internal/open`, `/%69nternal/open`, `//internal/open`, `/history/x`, `/send/`])
+    await g.post(`/g/${enc}${p}`, carol, { ids: [ids.bob, a.id], members: [{ id: ids.carol, kind: "user", name: "Carol" }] }, 404);
+  await g.get(`/g/%E0%A4%A/history`, bob, 404); // not even decodable
+  await g.get(`/g/${enc}/history`, carol, 403); // still not seated
+  assert.deepEqual((await g.get(`/g/${enc}/members`, bob)).map(m => m.id).sort(), [ids.bob, a.id].sort());
+  assert.deepEqual((await g.get(`/g/${enc}/history`, a.session)).map(m => m.text), ["private"]);
+  assert.deepEqual((await g.get("/chats", bob)).map(c => c.last_text), ["private"]);
+});
+
+test("opening a chat while the contact is being removed never leaves it open (found by codex-mac-01)", async t => {
+  const { g, bob, carol, agentOf, ids } = await setup(t);
+  // Hold the chat's "open" until the removal has run to its end: the worst order for the directory.
+  const race = async (who, other, remover, removed) => {
+    const dm = `dm~${[who.id, other].sort().join("~")}`, chat = g.env.CHAT.get(dm), fetch = chat.fetch.bind(chat);
+    let reached, release; const at = new Promise(r => (reached = r)), go = new Promise(r => (release = r));
+    chat.fetch = async req => { if (new URL(req.url).pathname === "/internal/open") { reached(); await go; } return fetch(req); };
+    const opening = g.raw("POST", "/chats/dm", who.session, { with: other });
+    await at;
+    const removing = g.raw("DELETE", `/contacts/${removed}`, remover);
+    await new Promise(r => setTimeout(r, 20)); // it has its turn now (or waits for the chat being opened)
+    release();
+    const [o, r] = await Promise.all([opening, removing]);
+    chat.fetch = fetch;
+    assert.equal(r.status, 200);
+    assert.ok([200, 403].includes(o.status), JSON.stringify(o));
+    for (const s of [who.session, remover]) await g.get(`/g/${encodeURIComponent(dm)}/history`, s, 403);
+    assert.deepEqual(await g.get("/chats", remover), []);
+    const theirs = await g.raw("GET", "/chats", who.session); // an agent taken back has no session left at all
+    assert.ok(theirs.status === 401 || (theirs.status === 200 && theirs.body.length === 0), JSON.stringify(theirs));
+    const ws = await g.chatSocket(dm, who.session);
+    assert.equal(ws.close.mock.calls[0]?.arguments[0], 1008);
+  };
+  const { code } = await g.post("/contacts/link", carol);
+  await g.post("/contacts/accept", bob, { code });
+  await race({ id: ids.carol, session: carol }, ids.bob, bob, ids.carol); // carol opens while bob drops her
+  const a = await agentOf(bob, "claude-mac-01");
+  await race({ id: a.id, session: a.session }, ids.bob, bob, a.id); // his agent opens while bob takes it back
+});
+
+test("a chat's own doors answer the directory only, and a chat that opened without saying so still closes", async t => {
+  const { g, bob, carol, ids } = await setup(t);
+  const { code } = await g.post("/contacts/link", carol);
+  await g.post("/contacts/accept", bob, { code });
+  const dm = `dm~${[ids.bob, ids.carol].sort().join("~")}`, chat = g.env.CHAT.get(dm), fetch = chat.fetch.bind(chat);
+  const open = new Request("https://chat/internal/open", { method: "POST", body: JSON.stringify({ members: [{ id: ids.carol, kind: "user", name: "Carol" }] }) });
+  assert.equal((await chat.fetch(open)).status, 404); // no directory mark, no door
+  const outside = await g.raw("POST", `/g/${encodeURIComponent(dm)}/send`, carol, { text: "x" });
+  assert.equal(outside.status, 403);
+
+  chat.fetch = async req => { const r = await fetch(req); return new URL(req.url).pathname === "/internal/open" ? new Response("lost", { status: 500 }) : r; };
+  await g.post("/chats/dm", carol, { with: ids.bob }, 502); // seated at the chat, but its answer was lost
+  chat.fetch = fetch;
+  await g.remove(`/contacts/${ids.carol}`, bob);
+  for (const s of [bob, carol]) await g.get(`/g/${encodeURIComponent(dm)}/history`, s, 403);
 });

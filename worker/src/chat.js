@@ -30,7 +30,8 @@ export class Chat extends DurableObject {
 
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
-    // From the directory only.
+    // From the directory only: it marks its calls, and the Worker drops that mark from anything that comes from outside.
+    if (url.pathname.startsWith("/internal/") && req.headers.get("x-internal") !== "directory") return json({ error: "not found" }, 404);
     if (url.pathname === "/internal/open" && req.method === "POST") { // seat these people (again): idempotent
       for (const m of (await req.json()).members) this.sql.exec("INSERT INTO seat(id, kind, name, added) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", m.id, m.kind, m.name, Date.now());
       this.tell({ members: this.members() });
@@ -58,13 +59,14 @@ export class Chat extends DurableObject {
       this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
     }
+    const body = req.method === "POST" ? await req.json().catch(() => ({})) : null; // read first: nothing is awaited between the seat check and what it allows
     if (!this.seated(who?.id)) return json({ error: "not in this chat" }, 403);
     if (url.pathname === "/history" && req.method === "GET") {
       const after = Number(url.searchParams.get("after")) || 0;
       return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
     }
     if (url.pathname === "/send" && req.method === "POST") {
-      const id = this.post(who.id, (await req.json().catch(() => ({}))).text);
+      const id = this.post(who.id, body.text);
       return id ? json({ id }) : json({ error: "text: 1–4000 characters" }, 400);
     }
     if (url.pathname === "/search" && req.method === "GET") {

@@ -52,7 +52,7 @@ export default {
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
-    const to = (s) => ({ fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); if (who) f.headers.set("x-who", JSON.stringify(who)); return s.fetch(f); } });
+    const to = (s) => ({ fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); f.headers.delete("x-internal"); if (who) f.headers.set("x-who", JSON.stringify(who)); return s.fetch(f); } });
     const room = to(stub), dir = to({ fetch: (r) => env.DIR.get(env.DIR.idFromName("dir")).fetch(r) }); // the directory only when asked
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
     if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
@@ -129,12 +129,14 @@ export default {
     }
 
     // A chat of its own (#39: a private chat dm~<id>~<id>): /g/<chat>/<path>, checked against that chat's seats.
-    const g = url.pathname.match(/^\/g\/([^/]+)(\/[\w/]*)$/);
-    if (g) {
-      const chat = decodeURIComponent(g[1]);
-      if (!/^dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}$/.test(chat) || /^\/internal(\/|$)/.test(g[2])) return json({ error: "not found" }, 404);
-      const inner = new Request(new URL(g[2] + url.search, url), req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
-      if (g[2] === "/ws") return at.fetch(inner); // signs in with its first message
+    // Only its six doors, each with its method, and the request goes on with exactly the path checked here (found by codex-mac-01).
+    if (url.pathname.startsWith("/g/")) {
+      const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws)$/);
+      let chat = null; try { chat = g && decodeURIComponent(g[1]); } catch {} // not even decodable: no such chat
+      if (!chat || !/^dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}$/.test(chat) || (g[2] === "send") !== (req.method === "POST")) return json({ error: "not found" }, 404);
+      const door = new URL("https://chat/"); door.pathname = `/${g[2]}`; door.search = url.search;
+      const inner = new Request(door, req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
+      if (g[2] === "ws") return at.fetch(inner); // signs in with its first message
       const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""));
       return as ? at.fetch(inner, as) : json({ error: "sign in first" }, 401);
     }

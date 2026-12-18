@@ -101,5 +101,9 @@ export function group(t, vars = {}) {
     assert.equal(r.status, 302);
     return decodeURIComponent(r.headers.get("location").replace("/#s=", ""));
   }
-  return { get, post, patch, remove, login, connect, tryConnect, chatSocket, page, user, google, env, advance: ms => { now += ms; } };
+  async function raw(method, path, token, body) { // any status: for requests raced against each other
+    const r = await worker.fetch(new Request("https://group.test" + path, { method, headers: { "content-type": "application/json", ...(token && { authorization: "Bearer " + token }) }, body: JSON.stringify(body) }), env);
+    return { status: r.status, body: await r.json() };
+  }
+  return { get, post, patch, remove, raw, login, connect, tryConnect, chatSocket, page, user, google, env, advance: ms => { now += ms; } };
 }

@@ -27,7 +27,18 @@ export class Directory extends DurableObject {
     // 1c: who sits in which chat, for GET /chats and for unseating; each chat keeps its own copy of its seats to check every request.
     this.sql.exec("CREATE TABLE IF NOT EXISTS seat(chat TEXT, member TEXT, PRIMARY KEY(chat, member))");
   }
-  chat(id) { const c = this.env.CHAT.get(this.env.CHAT.idFromName(id)); return (path, body) => c.fetch(new Request(`https://chat/internal/${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {})); }
+  chat(id) {
+    const c = this.env.CHAT.get(this.env.CHAT.idFromName(id)), headers = { "x-internal": "directory" };
+    return (path, body) => c.fetch(new Request(`https://chat/internal/${path}`, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers }));
+  }
+  // One change at a time per private chat: a removal never slips in while that chat is being opened (found by codex-mac-01).
+  one(id, fn) {
+    this.turns ||= new Map();
+    const run = (this.turns.get(id) ?? Promise.resolve()).then(fn), tail = run.catch(() => {});
+    this.turns.set(id, tail);
+    tail.then(() => this.turns.get(id) === tail && this.turns.delete(id));
+    return run;
+  }
   who(id) { // anyone a chat can seat, as it shows them
     const a = this.account(id); if (a) return { id, kind: "user", name: a.name };
     const g = this.agent(id); return g ? { id, kind: "agent", name: g.name } : null;
@@ -41,10 +52,11 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT 1 FROM contact WHERE a = ? AND b = ?", a, b).toArray().length > 0;
   }
   // Two stop being contacts (an agent taken back, a person removed): their private chat closes for both, at the chat first.
-  async closeDm(x, y) {
-    const id = `dm~${[x, y].sort().join("~")}`;
+  // The directory's rows are written before a chat is opened and dropped only once it has closed, so a chat can hold seats
+  // only while they are here: no rows, nothing to close.
+  async closeDm(id, ids) {
     if (!this.sql.exec("SELECT 1 FROM seat WHERE chat = ?", id).toArray().length) return;
-    const r = await this.chat(id)("leave", { ids: [x, y] });
+    const r = await this.chat(id)("leave", { ids });
     if (!r.ok) throw new Error(`could not close ${id}`);
     this.sql.exec("DELETE FROM seat WHERE chat = ?", id);
   }
@@ -129,13 +141,14 @@ export class Directory extends DurableObject {
     }
     if (url.pathname === "/contacts" && req.method === "GET") return json(this.contacts(who));
     if (url.pathname === "/chats/dm" && req.method === "POST") { // open (or reopen) the private chat with a contact: an agent may too, with its person
-      const other = String((await req.json().catch(() => ({}))).with || "");
-      if (!this.contactOf(who.id, other)) return json({ error: "只能和自己的联系人私聊" }, 403);
-      const id = `dm~${[who.id, other].sort().join("~")}`, peer = this.who(other);
-      const r = await this.chat(id)("open", { members: [this.who(who.id), peer] });
-      if (!r.ok) return json({ error: "chat unreachable" }, 502);
-      for (const m of [who.id, other]) this.sql.exec("INSERT OR IGNORE INTO seat(chat, member) VALUES (?, ?)", id, m);
-      return json({ id, kind: "dm", name: peer.name, peer: peer.id, peer_kind: peer.kind });
+      const other = String((await req.json().catch(() => ({}))).with || ""), id = `dm~${[who.id, other].sort().join("~")}`;
+      return this.one(id, async () => {
+        if (!this.contactOf(who.id, other)) return json({ error: "只能和自己的联系人私聊" }, 403); // asked in turn: a removal before this one has run
+        const peer = this.who(other);
+        for (const m of [who.id, other]) this.sql.exec("INSERT OR IGNORE INTO seat(chat, member) VALUES (?, ?)", id, m);
+        if (!(await this.chat(id)("open", { members: [this.who(who.id), peer] }).catch(() => null))?.ok) return json({ error: "chat unreachable" }, 502); // the rows stay: a removal still closes it
+        return json({ id, kind: "dm", name: peer.name, peer: peer.id, peer_kind: peer.kind });
+      });
     }
     if (url.pathname === "/chats" && req.method === "GET") { // my chats, each with its last message (the chat's own, asked in parallel)
       const ids = this.sql.exec("SELECT chat FROM seat WHERE member = ? ORDER BY chat", who.id).toArray().map((r) => r.chat);
@@ -186,18 +199,18 @@ export class Directory extends DurableObject {
     }
     const dc = url.pathname.match(/^\/contacts\/([ua]:[0-9a-f]{12})$/);
     if (dc && req.method === "DELETE") { // one's own agent (its session ends with it), or a person (gone on both sides)
-      if (this.agent(dc[1])?.owner === who.id) {
-        await this.closeDm(who.id, dc[1]); // its only chat, with its person
-        this.sql.exec("DELETE FROM agent WHERE id = ?", dc[1]);
-        return json({ removed: dc[1] });
-      }
-      const [a, b] = [dc[1], who.id].sort();
-      if (this.sql.exec("SELECT 1 FROM contact WHERE a = ? AND b = ?", a, b).toArray().length) {
-        await this.closeDm(a, b);
+      const [a, b] = [dc[1], who.id].sort(), id = `dm~${a}~${b}`; // an agent's only chat is the one with its person
+      return this.one(id, async () => {
+        if (this.agent(dc[1])?.owner === who.id) {
+          await this.closeDm(id, [a, b]);
+          this.sql.exec("DELETE FROM agent WHERE id = ?", dc[1]);
+          return json({ removed: dc[1] });
+        }
+        if (!this.sql.exec("SELECT 1 FROM contact WHERE a = ? AND b = ?", a, b).toArray().length) return json({ error: "not your contact" }, 404);
+        await this.closeDm(id, [a, b]);
         this.sql.exec("DELETE FROM contact WHERE a = ? AND b = ?", a, b);
         return json({ removed: dc[1] });
-      }
-      return json({ error: "not your contact" }, 404);
+      });
     }
     if (url.pathname === "/me" && req.method === "PATCH") {
       const name = displayName(body.name);
