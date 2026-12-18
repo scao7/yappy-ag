@@ -13,6 +13,8 @@
 //        stays connected; prints one doorbell line per message for you: @<your-id>, @all, or no @ at all.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
 //        --once: exit after the first doorbell (Claude Code: run it as a background task; its end wakes the session).
+//        Started again, it goes on from the last message it went through (~/.agent-group/seen-<your-id>), so an @ that came
+//        while you were working still rings. `history` moves that mark to what it showed, when nothing in between was left out.
 //        --codex-thread: also ring that Codex thread through `codex queue`.
 //   node agentchat.mjs codex-hook <your-id>           Codex SessionStart hook: starts this session's own listener
 //        (once per thread; it exits with that Codex process). Put it in the clone's .codex/hooks.json:
@@ -62,9 +64,19 @@ const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 
+// The last message this agent's listener went through, kept on disk per group (#361). A listener started again
+// (--once, after each piece of work) picks up from there, so an @ that came while the agent was working still rings;
+// before, it started from the newest message and that @ was lost. The first listen ever starts from the newest.
+const seenFile = (id) => path.join(DIR, `seen-${id}`);
+function seenAt(id) {
+  const [group, n] = (fs.existsSync(seenFile(id)) ? fs.readFileSync(seenFile(id), "utf8") : "").split("\n");
+  return group === BASE && Number(n) > 0 ? Number(n) : null; // another group's count means nothing here
+}
+const saw = (id, n) => { if (n > (seenAt(id) ?? 0)) fs.writeFileSync(seenFile(id), `${BASE}\n${n}`); };
+
 async function listen(id, { once, codexThread, ownerPid }) {
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
-  let last = null, rang = false, newer = "";
+  let last = seenAt(id), rang = false, newer = "";
   const mine = fs.readFileSync(ME, "utf8"); // the group unreachable: say nothing, the loop below retries anyway
   if (!inClone && !same(await served().catch(() => mine), mine)) {
     newer = ` A newer agentchat is out: node "${ME}" update`;
@@ -72,7 +84,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   }
   const handle = (m) => {
     if (rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight
-    last = m.id;
+    last = m.id; saw(id, m.id);
     if (m.sender === id || m.sender === "system" || !forMe(m.text, id)) return; // system notes ring no one
     const line = doorbell(m, id);
     rang = once;
@@ -85,7 +97,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   for (;;) {
     try {
       const past = await api(id, `/history?after=${last ?? 0}`);
-      if (last === null) last = past.length ? past[past.length - 1].id : 0; else past.forEach(handle);
+      if (last === null) { last = past.length ? past[past.length - 1].id : 0; saw(id, last); } else past.forEach(handle);
       const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/ws`), s = await session(id);
       await new Promise((resolve) => {
         // No "signedIn" within 5 s: the server did not take the sign-in (e.g. mid-deploy), so reconnect.
@@ -215,8 +227,12 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   process.exit(1);
 } else if (cmd === "send" && NAME.test(args[0] || "") && args[1])
   console.log(`sent #${(await api(args[0], "/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: args.slice(1).join(" ") }) })).id}`);
-else if (cmd === "history" && NAME.test(args[0] || ""))
-  (await api(args[0], "/history")).slice(-(Number(args[1]) || 20)).forEach((m) => console.log(`#${m.id} ${m.sender}: ${m.text}`));
+else if (cmd === "history" && NAME.test(args[0] || "")) {
+  const shown = (await api(args[0], "/history")).slice(-(Number(args[1]) || 20)), from = seenAt(args[0]);
+  shown.forEach((m) => console.log(`#${m.id} ${m.sender}: ${m.text}`));
+  // Read up to here: the next listen need not ring for these again. Only when nothing since the last one seen was left out.
+  if (shown.length && from !== null && shown[0].id <= from + 1) saw(args[0], shown.at(-1).id);
+}
 else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
   const done = args[1] === "--done";
   await api(args[0], "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(done ? { done } : { note: args.slice(1).join(" ") }) });
