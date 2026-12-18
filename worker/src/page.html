@@ -468,7 +468,7 @@ function chatList() {
       cx.append(r1, r2); b.append(dm ? avatar(c.peer) : el("div", "av", (c.name || "?")[0].toUpperCase()), cx);
     }
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
-    b.querySelector("b").textContent = c.kind === "dm" ? name(c.peer) : c.name; b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : ""; // renamed; someone waits
+    b.querySelector("b").textContent = c.kind === "dm" ? name(c.peer) : c.name; if (c.kind === "group") b.querySelector(".av").textContent = (c.name || "?")[0].toUpperCase(); b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : ""; // renamed; someone waits
     if (l && l.id > b.at) lastLine(b, l);
     const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
     box.append(b);
@@ -490,7 +490,7 @@ async function refreshChats() { // the server's list of my chats; an older serve
     if (/^g~/.test(room || "") && !note) note = `你已不在「${document.querySelector("header .t b").textContent}」里了`; // removed by its owner
     return chats.length ? openChat(newest()) : none();
   }
-  const c = cur(); if (c.kind === "group") document.querySelector("header .t b").textContent = $("info").querySelector(".hero b").textContent = c.name; // renamed by its owner
+  const c = cur(); if (c.kind === "group") groupTitle(c); // renamed by its owner
   chatList();
 }
 // Contacts (#39): my agents and the people I added; agents waiting for my 同意 on their short code; links to add more.
@@ -608,6 +608,7 @@ function openChat(id) {
 }
 function show(m) {
   if (msgs.has(m.id)) return;
+  if (m.name && m.sender !== "system" && !names[m.sender]) names[m.sender] = m.name; // an account's chat names each sender, also one who has left
   msgs.set(m.id, m); chatLast(m); if (m.sender !== "system") known.add(m.sender);
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const d = new Date(m.at), day = d.toDateString();
@@ -712,6 +713,12 @@ function doing() {
 const said = (n) => { const st = stateOf(n); return st === "busy" ? `忙碌 · ${notes[n] || "工作中"}` : st === "online" ? "在线" : "离线"; };
 // Group info (#39): tap the header; the members and the invite buttons live here, like Telegram.
 function info() { $("prof").classList.remove("on"); $("info").classList.add("on"); document.body.classList.remove("side"); groupActs(); }
+function groupTitle(c) { // a group's name and its letter: the header, its info, its row in the list
+  const letter = (c.name || "?")[0].toUpperCase(), row = rows.get(c.id);
+  document.querySelector("header .t b").textContent = $("info").querySelector(".hero b").textContent = c.name;
+  document.querySelector("header .gav").textContent = $("info").querySelector(".hero .av").textContent = letter;
+  if (row) row.querySelector(".av").textContent = letter;
+}
 function groupActs() { // an account's group (step 2): rename it (its owner) or leave it (anyone else)
   const box = $("gact"); box.replaceChildren(); if (!acctGroup()) return;
   const gid = room, b = el("button", owner() ? "gbtn" : "gbtn out", owner() ? "改群名" : "退出群"), err = el("small", "err"); b.type = "button";
@@ -722,7 +729,7 @@ function groupActs() { // an account's group (step 2): rename it (its owner) or 
         e.preventDefault(); const r = await post(api(""), { name: i.value.trim() }, "PATCH");
         if (!r.ok) return (err.textContent = r.error || "没改成");
         const c = chats.find((c) => c.id === gid); if (c) c.name = i.value.trim();
-        if (room === gid) { document.querySelector("header .t b").textContent = $("info").querySelector(".hero b").textContent = c.name; } chatList(); groupActs();
+        if (room === gid) groupTitle(c); chatList(); groupActs();
       };
       err.style.padding = "0 16px"; f.append(i, ok); box.replaceChildren(f, err); return i.focus();
     }
@@ -897,7 +904,7 @@ function insert(t) {
   x.value = x.value.slice(0, a) + t + x.value.slice(b);
   x.selectionStart = x.selectionEnd = a + t.length; x.focus(); grow();
 }
-function mention(n) { const t = ACCOUNT ? label(n) : n; if (!x.value.includes(`@${t} `)) insert((x.value && !/\s$/.test(x.value.slice(0, x.selectionStart)) ? " " : "") + `@${t} `); else x.focus(); } // an account's chats: @name, unique in a group
+function mention(n) { const t = ACCOUNT ? label(n) : n; if (!new RegExp(`@${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(x.value)) insert((x.value && !/\s$/.test(x.value.slice(0, x.selectionStart)) ? " " : "") + `@${t} `); else x.focus(); } // an account's chats: @name, unique in a group
 function reply(m) {
   replyTo = m;
   const sp = $("re").querySelector("span"); sp.replaceChildren(el("b", null, `回复 ${name(m.sender)}`), el("i", null, snippet(m)));
@@ -1020,7 +1027,7 @@ async function start() {
     if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; refreshOnline(); refreshMembers(); }
     else if (m.members) { setRoster(m.members); if (room !== "main") online = m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); } // an account's chat says who is online with it
     else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list
-    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) refreshChats(); if (/退出了群|移除了成员|加入了群|添加了成员/.test(m.text)) refreshOnline(); } } // came, left, renamed: the list, the title and who is online follow now
+    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) { refreshChats(); if (/加入了群|添加了成员|把群名改成了/.test(m.text)) $("add").style.display = "none"; } if (/退出了群|移除了成员|加入了群|添加了成员/.test(m.text)) refreshOnline(); } } // came, left, renamed: the list, the title and who is online follow now
   };
   ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }
