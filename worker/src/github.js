@@ -1,11 +1,12 @@
 // Only explicitly shared repositories may be previewed. Never fetch a URL supplied by a message.
-const LINK = /https:\/\/github\.com\/([a-z0-9-]+\/[\w.-]+)\/(pull|issues)\/([1-9]\d{0,14})\/?(?=$|[\s?#<>()（）"'.,;:!?。，；：！？])/gi;
+const LINK = /https:\/\/github\.com\/([a-z0-9-]+\/[\w.-]+)\/(pull|issues)\/([1-9]\d{0,14})\/?(?=$|[\s?#<>()（）"'.,;:!?。，；：！？、])/gi;
 
 async function lookup(token, repo, kind, number) {
   const endpoint = kind === "pull" ? "pulls" : "issues";
   const r = await fetch("https://api.github.com/repos/" + repo + "/" + endpoint + "/" + number, {
     headers: { authorization: "Bearer " + token, "user-agent": "yessir", accept: "application/vnd.github+json" },
-    redirect: "error", signal: AbortSignal.timeout(5000),
+    // Workers supports manual redirects. Reject 3xx below without forwarding the token.
+    redirect: "manual", signal: AbortSignal.timeout(5000),
   });
   if (!r.ok) return null;
   const item = await r.json();
@@ -13,7 +14,7 @@ async function lookup(token, repo, kind, number) {
   const pr = kind === "pull" || !!item.pull_request;
   const merged = item.merged || item.merged_at || item.pull_request?.merged_at;
   const state = pr && merged ? "merged" : pr && item.state === "open" && item.draft ? "draft" : item.state;
-  return { repo, number, pr, title: item.title, state };
+  return { repo, number: Number(number), pr, title: item.title, state };
 }
 
 // One bounded cache per Room. Cache the pending promise too, for simultaneous readers.

@@ -369,7 +369,7 @@ function lock(id, pick) {
 const REPLY = /^((?:@[\w.-]+[\s,，]*)*)回\s*#(\d+)\s*[：:]?\s*/;
 
 function inline(text, into) {
-  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)|(https?:\/\/[^\s<>()（）"']+[^\s<>()（）"'.,;:!?。，；：！？])/g;
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)|(https?:\/\/[^\s<>()（）"'。，；：！？、]+[^\s<>()（）"'.,;:!?。，；：！？、])/g;
   let i = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > i) into.append(text.slice(i, m.index));

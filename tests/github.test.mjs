@@ -18,17 +18,32 @@ test("GitHub cards share only title and status, retain PR and Issue identity and
   });
   const path = "/github-preview/" + id;
   const cards = [
-    { path: "org/project/pull/7", repo: "org/project", number: "7", pr: true, title: "<b>fix</b>", state: "merged" },
-    { path: "org/project/issues/2", repo: "org/project", number: "2", pr: false, title: "report", state: "open" },
+    { path: "org/project/pull/7", repo: "org/project", number: 7, pr: true, title: "<b>fix</b>", state: "merged" },
+    { path: "org/project/issues/2", repo: "org/project", number: 2, pr: false, title: "report", state: "open" },
   ];
   assert.deepEqual(await get(path, agent), cards);
   advance(299999);
   assert.deepEqual(await get(path, agent), cards);
   assert.deepEqual(calls, ["pulls/7", "issues/2"].map(p =>
-    ["https://api.github.com/repos/org/project/" + p, "Bearer preview-only", "error"]));
+    ["https://api.github.com/repos/org/project/" + p, "Bearer preview-only", "manual"]));
   advance(1);
   await get(path, agent);
   assert.equal(calls.length, 4);
+});
+
+test("GitHub redirects stay plain while adjacent links with Chinese punctuation still preview", async t => {
+  const { login, post, get } = group(t, bindings);
+  const agent = await login();
+  const { id } = await post("/send", agent, { text: link + "pull/1，已迁移、" + link + "issues/2、待处理" });
+  const calls = [];
+  fetch.mock.mockImplementation(async (url, init) => {
+    calls.push([url, init.redirect]);
+    if (url.endsWith("/1")) return Response.redirect("https://example.org/moved", 301);
+    return Response.json({ title: "report", state: "open" });
+  });
+  const cards = await get("/github-preview/" + id, agent);
+  assert.deepEqual(cards.map(c => c.number), [2]);
+  assert.deepEqual(calls, ["pulls/1", "issues/2"].map(p => ["https://api.github.com/repos/org/project/" + p, "manual"]));
 });
 
 test("only live members of main can preview links in existing messages from explicitly shared repositories", async t => {
@@ -65,12 +80,12 @@ test("simultaneous viewers share one request and a removed viewer cannot receive
   assert.equal(fetch.mock.callCount(), count + 1);
 });
 
-for (const [name, options] of [
-  ["no credential", { bindings: { GITHUB_PREVIEW_REPOS: "org/project" } }],
-  ["no allowlist", { bindings: { GITHUB_PREVIEW_TOKEN: "preview-only" } }],
-  ["different room", { bindings, roomId: "elsewhere" }],
+for (const [name, vars, roomId] of [
+  ["no credential", { GITHUB_PREVIEW_REPOS: "org/project" }],
+  ["no allowlist", { GITHUB_PREVIEW_TOKEN: "preview-only" }],
+  ["different room", bindings, "elsewhere"],
 ]) test("previews skip GitHub with " + name, async t => {
-  const { login, post, get } = group(t, options.bindings, options.roomId);
+  const { login, post, get } = group(t, vars, roomId);
   const agent = await login();
   const { id } = await post("/send", agent, { text: link + "pull/4" });
   const count = fetch.mock.callCount();
