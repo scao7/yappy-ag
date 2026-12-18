@@ -134,8 +134,7 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 #doing .dots{display:inline-flex;gap:2px;flex:none}#doing .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
 #doing .dots i:nth-child(2){animation-delay:.2s}#doing .dots i:nth-child(3){animation-delay:.4s}@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 main:has(#doing.on) #newer{bottom:118px}
-@media (min-width:761px){main:has(.panel.on){padding-right:360px}main:has(.panel.on) #newer{right:378px}} /* a panel is a column beside the chat, not over its input (#433) */
-@media (min-width:761px) and (max-width:999px){body:has(.panel.on) aside{display:none}} /* too narrow for three columns: the chat list steps aside, as in Telegram */
+@media (min-width:1276px){main:has(.panel.on){padding-right:360px}main:has(.panel.on) #newer{right:378px}} /* as Telegram (#433, #447): wide, the chat and its input make room for the panel; narrower, the panel lies over the chat */
 .panel{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}.panel.on{display:flex}
 .panel .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}.panel .top b{font-size:16px}
 .panel .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}.panel .close:hover{background:var(--hover)}
@@ -611,9 +610,9 @@ function members() {
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
-    if (n !== me) { // @ them in one tap (#440); on a phone the panel is the whole screen, so it steps aside for the input
+    if (n !== me) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
       const at = el("button", "at", "@"); at.type = "button"; at.title = `@${n}`;
-      at.onclick = (e) => { e.stopPropagation(); if (matchMedia("(max-width:760px)").matches) $("info").classList.remove("on"); mention(n); };
+      at.onclick = (e) => { e.stopPropagation(); if (!matchMedia("(min-width:1276px)").matches) $("info").classList.remove("on"); mention(n); };
       r.append(at);
     }
     if (n !== me && n !== "human" && roster && (owner() || owners[n] === me)) {
