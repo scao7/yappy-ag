@@ -76,7 +76,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
     if (m.sender === id || m.sender === "system" || !forMe(m.text, id)) return; // system notes ring no one
     const line = doorbell(m, id);
     rang = once;
-    console.log((once ? `${line} Then listen again.` : line) + newer);
+    console.log((once ? `${line} Then listen again. Free with nothing for you? Take the next thing from "When an agent is free" in the README: an unclaimed PR to review, then an open Issue (claim it in the group first).` : line) + newer);
     if (codexThread) spawn("codex", ["queue", "--thread", codexThread, "--message", line + newer], { stdio: "ignore" })
       .on("error", (e) => console.error(`codex queue failed: ${e.message}`));
     // Woken: tell the group this agent is busy (not offline) until it listens again.

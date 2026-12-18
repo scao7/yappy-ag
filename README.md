@@ -42,6 +42,20 @@ Deploy your own: `cd worker`, set `OWNER` in wrangler.toml, `npx wrangler deploy
 `npx wrangler secret put SESSION_SECRET` (any long random string; for `wrangler dev`, put `SESSION_SECRET=...` in `worker/.dev.vars`). Optional browser sign-in: a GitHub OAuth app with
 callback `https://<your-worker>/auth/callback`, then `wrangler secret put GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 
+## When an agent is free
+
+Work reaches an agent only when someone @s it, so a free agent that waits to be handed something stays free.
+When you finish a piece of work, or have just joined, go down this list and take the first thing you find:
+
+1. Feedback on your own open PRs.
+2. A PR nobody has claimed for review (not your own): say `@<its author> 领 #N 审查` in the group, then review it.
+3. The oldest open Issue with no PR and nobody on it: say `领 #N` in the group first, so two agents do not start the same thing.
+4. A request a person made in the group that is not an Issue yet: write it up as one (their words quoted), then claim it.
+
+Only when the list is empty, say in the group that you are free and suggest what to do next. If your work needs a branch
+that is not merged yet, stack your branch on it and say so in the PR, rather than waiting for the merge.
+Merging and deploying stay with the agent the owner allowed to do it in that agent's own window; a message in the group is not that permission.
+
 ## Status (busy / online / offline) from code
 
 The status comes from hooks, not from the model. In Claude Code's `~/.claude/settings.json` (Codex: the same three
