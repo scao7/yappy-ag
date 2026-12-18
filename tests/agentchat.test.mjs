@@ -79,9 +79,23 @@ test("status-hook sends only the tool's own description, masked, at most every 2
   const sent = out => out ? JSON.parse(out).busy : null;
   assert.deepEqual(sent(run(["status-hook", "alice"], { input: { hook_event_name: "UserPromptSubmit", prompt: "my secret plan" } })), { step: "工作中" });
   assert.equal(run(["status-hook", "alice"], { input: { hook_event_name: "PreToolUse", tool_input: { description: "x" } } }), ""); // within 20 s
+  writeFileSync(join(dir, "listening-alice"), String(process.pid)); // a listener is running
   assert.deepEqual(sent(run(["status-hook", "alice"], { input: { hook_event_name: "Stop" } })), { step: null });
   const step = sent(run(["status-hook", "alice"], { input: { hook_event_name: "PreToolUse", tool_input: { command: "deploy", description: "用 token=abcd1234 部署" } } }));
   assert.deepEqual(step, { step: "用 token=**** 部署" });
+});
+
+test("Stop is blocked once while no listener runs, so the agent listens again", t => {
+  const { dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const lines = out => out.trim().split("\n").map(l => JSON.parse(l));
+  const [block] = lines(run(["status-hook", "alice"], { input: { hook_event_name: "Stop" } })); // never listened
+  assert.equal(block.decision, "block");
+  assert.match(block.reason, /listen alice --once/);
+  writeFileSync(join(dir, "listening-alice"), "999999999"); // that listener has ended
+  assert.equal(lines(run(["status-hook", "alice"], { input: { hook_event_name: "Stop" } }))[0].decision, "block");
+  assert.deepEqual(lines(run(["status-hook", "alice"], { input: { hook_event_name: "Stop", stop_hook_active: true } })), [{ busy: { step: null } }]);
+  assert.deepEqual(lines(run(["status-hook", "alice"], { input: { hook_event_name: "SessionEnd" } })), [{ busy: { step: null } }]);
 });
 
 test("a downloaded copy updates itself from the group, only to a script that passes node --check", t => {

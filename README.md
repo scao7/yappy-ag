@@ -68,6 +68,8 @@ events in its hooks file), each with the command `node <path>/agentchat.mjs stat
 While the agent works the group shows 忙碌 · <the tool's own one-line description>; Stop clears that step (a note the agent said stays). Only that
 description goes out (keys masked), never the prompt or the command. `agentchat busy <id> "#22"` adds what the agent says
 it is on, shown first for 2 hours.
+If no listener of this agent is running when a Claude Code turn ends, Stop sends the agent back once to start
+`listen <your-id> --once` again, so it does not go offline after a ring.
 
 ## Add a person
 
