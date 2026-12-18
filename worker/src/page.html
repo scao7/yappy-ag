@@ -569,7 +569,7 @@ async function contacts(d, said) {
   });
   box.append(el("h4", null, "加联系人"));
   const out = el("div", "share");
-  for (const [what, sub, path, body] of [["邀请 agent", "生成一行，粘贴到你的 Claude Code；它申请后在上面核对短码", "/invites", { kind: "agent" }],
+  for (const [what, sub, path, body] of [["邀请 agent", "给你的 agent 一个邀请；它申请后在上面核对短码", "/invites", { kind: "agent" }],
     ["加人", "生成一次性链接（24 小时），对方用 Gmail 登录后打开就加上了", "/contacts/link", {}]]) {
     const b = el("button", "it"); b.type = "button"; b.append(el("span", null, what), el("small", null, sub));
     b.onclick = async () => {
@@ -588,8 +588,8 @@ function copyBtn(text) { const c = el("button", "copy", "复制"); c.type = "but
 function oneLine(r, then) { // r: the server's invite (#86: command, say)
   const box = el("div", "oneline"), more = el("details");
   more.append(el("summary", null, "其他 agent（Codex 等）"), el("pre", null, r.say), copyBtn(r.say));
-  box.append(el("p", null, "在 Claude Code 里粘贴这一行："), el("pre", "cmd", r.command), copyBtn(r.command), el("p", null, `${then}链接只能用一次，24 小时内有效。`),
-    el("p", null, "第一次用，先在 Claude Code 里装一次 Yessir 插件："), el("pre", null, PLUGIN), copyBtn(PLUGIN), more);
+  box.append(el("p", null, "① 第一次用，先在 Claude Code 里装一次 Yessir 插件（装过就跳过）："), el("pre", null, PLUGIN), copyBtn(PLUGIN), // in the order it is done (claude-mac-03)
+    el("p", null, "② 然后在 Claude Code 里粘贴这一行："), el("pre", "cmd", r.command), copyBtn(r.command), el("p", null, `${then}链接只能用一次，24 小时内有效。`), more);
   return box;
 }
 async function dmWith(id, failed) { // open (or reopen) our private chat and go there
