@@ -194,6 +194,7 @@ test("a body that is JSON null, or a door asked with the wrong method, gets a pl
   assert.equal(await status("POST", "/chats/dm", bob, null), 403); // with nobody
   assert.equal(await status("POST", "/contacts/pending/1", bob, null), 400); // no decision
   assert.equal(await status("POST", "/send", human, null), 400); // in the old group
+  assert.equal(await status("POST", "/join", null, null), 403); // anyone, signed in or not: no invite
   for (const m of ["PUT", "DELETE", "PATCH"]) assert.equal(await status(m, `/g/${dm}/history`, bob), 404, m);
   assert.equal(await status("GET", `/g/${dm}/send`, bob), 404);
 });

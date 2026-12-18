@@ -25,7 +25,7 @@ const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), 
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
 // c_… invites and c… requests are the directory's: an agent becoming someone's contact (#39), in no group.
 const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/c?\d+$/.test(url.pathname));
-const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^c_/.test(String((await req.clone().json().catch(() => ({}))).invite || ""));
+const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^c_/.test(String((await body(req.clone())).invite || ""));
 // A person's own name: never one an agent, the human, the system or @all answers to.
 const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
