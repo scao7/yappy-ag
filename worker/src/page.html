@@ -92,7 +92,10 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .txt a{color:var(--accent)}
 .acts{align-self:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--pill);color:#fff;font-size:15px;opacity:0;transition:opacity .15s}
 .msg:hover .acts{opacity:1}
-@media (hover:none){.acts{display:none}.msg.sel .acts{display:block;opacity:1}.bubble{touch-action:manipulation}}
+@media (hover:none){.acts{display:none}.msg.sel .acts{display:block;opacity:1}.bubble{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  .bubble pre,.bubble code{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}}
+#hold{position:fixed;z-index:9;min-width:150px;background:var(--bg);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.22);padding:5px;display:none}#hold.on{display:block}
+#hold button{display:block;width:100%;text-align:left;padding:9px 14px;border-radius:8px;font-size:15px}#hold button:active{background:var(--hover)}
 .card .ct{font-size:13.5px;color:var(--mute);margin-bottom:4px}.card .ct b{color:var(--text);font-weight:600;margin-right:6px}
 .card pre{white-space:pre-wrap;word-break:break-all;margin:4px 0}
 .card .st{font-size:13.5px;color:var(--mute);margin-top:4px}
@@ -500,6 +503,7 @@ function show(m) {
   b.append(body, stamp(holder || body, `#${m.id}  ${hhmm(d)}`));
   b.ondblclick = () => reply(m);
   b.onclick = (e) => { if (!e.target.closest("a,button") && matchMedia("(hover:none)").matches) { log.querySelector(".msg.sel")?.classList.remove("sel"); row.classList.add("sel"); } };
+  hold(b, m);
   col.append(b); if (kb) col.append(kb);
   const acts = el("button", "acts", "↩"); acts.type = "button"; acts.title = "回复"; acts.onclick = () => reply(m);
   row.append(col, acts); log.append(row);
@@ -683,6 +687,35 @@ function reply(m) {
   if (m.sender !== me) mention(m.sender); else x.focus();
 }
 function unreply() { replyTo = null; $("re").style.display = "none"; }
+// Long-press a message on a phone (#334): a small menu, 回复 or 复制, like Telegram. Code and links keep the phone's own long-press.
+const menu = el("div"); menu.id = "hold"; document.body.append(menu);
+const shutMenu = () => menu.classList.remove("on");
+function hold(b, m) {
+  let t = 0, x0 = 0, y0 = 0, held = false;
+  b.addEventListener("touchstart", (e) => {
+    held = false; if (e.touches.length !== 1 || e.target.closest("a,button,pre,code")) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t = setTimeout(() => { held = true; holdMenu(b, m); }, 450);
+  }, { passive: true });
+  b.addEventListener("touchmove", (e) => { if (Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 10) clearTimeout(t); }, { passive: true });
+  b.addEventListener("touchend", (e) => { clearTimeout(t); if (held) e.preventDefault(); }); // no tap after a hold
+  b.addEventListener("touchcancel", () => clearTimeout(t));
+  b.addEventListener("contextmenu", (e) => { if (held || (matchMedia("(hover:none)").matches && !e.target.closest("a,pre,code"))) e.preventDefault(); });
+}
+function holdMenu(b, m) {
+  menu.replaceChildren();
+  [["回复", () => reply(m)], ["复制", () => copyText(m.text.replace(REPLY, "$1"))]].forEach(([t, f]) => {
+    const k = el("button", null, t); k.type = "button"; k.onclick = () => { shutMenu(); f(); }; menu.append(k);
+  });
+  menu.classList.add("on"); navigator.vibrate?.(10);
+  const r = b.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+  menu.style.top = `${r.top - h - 6 > 8 ? r.top - h - 6 : Math.min(r.bottom + 6, innerHeight - h - 8)}px`;
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); } catch { const a = el("textarea"); a.value = t; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); }
+}
+addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) shutMenu(); }, true);
+log.addEventListener("scroll", shutMenu);
 $("rex").onclick = () => { unreply(); x.focus(); };
 
 let pick = [], at = 0;
