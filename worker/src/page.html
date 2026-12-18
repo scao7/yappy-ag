@@ -27,6 +27,9 @@ aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-i
 #hello .small{display:inline-block;margin-top:16px;color:var(--accent);font-size:14px;text-decoration:none}
 #hello form{display:block;margin:0;padding:0}#hello input{width:100%;margin-top:22px;font:inherit;font-size:17px;color:inherit;background:var(--hover);border:0;border-radius:12px;padding:12px 14px;outline:none;text-align:center}
 body.empty header,body.empty #f{display:none}
+#moved{display:none}body.moved #f{display:none} /* #818: the old group moved and reads only: where it went and the way out, in place of the box */
+body.moved #moved{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 14px calc(12px + env(safe-area-inset-bottom));padding:12px 16px;background:var(--bg);border-radius:18px;box-shadow:var(--shadow);text-align:center;font-size:14px;line-height:1.4;color:var(--mute)}
+#moved a{padding:9px 22px;border-radius:12px;background:var(--accent);color:#fff;font-size:15px;font-weight:600;text-decoration:none}
 .idle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:90%}
 .idle span{background:rgba(0,0,0,.22);color:#fff;font-size:14px;padding:4px 12px;border-radius:14px;text-align:center}
 .start{padding:28px 14px;color:var(--mute);font-size:14px;line-height:1.6}.start b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}
@@ -221,6 +224,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
 <button id="go" disabled title="发送（Enter）"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.3 10l12.5 2-12.5 2z"/></svg></button></form>
+<div id="moved"></div>
 </main>
 <div id="hello"></div>
 <script>
@@ -643,7 +647,7 @@ function none() { // an account with no chat yet: nothing to open, nothing to se
 function openChat(id) {
   document.body.classList.remove("side"); const c = chats.find((x) => x.id === id);
   if (id === room || !c) return; // not in my list (yet): stay where I am
-  document.body.classList.remove("empty");
+  document.body.classList.remove("empty", "moved");
   room = id; const dm = c.kind === "dm";
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
@@ -1079,6 +1083,11 @@ function head() {
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
   status((roster ? `${roster.length + (roster.includes(me) ? 0 : 1)} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
 }
+function movedOut(name) { // #818: the old group went into its owner's account; nothing can be sent here, so say where and give the way there
+  const to = el("a", null, owner() ? "去我的 Gmail 账号" : "用 Gmail 登录"); to.href = "/auth/google"; // coming back, the Gmail sign-in takes this one's place
+  $("moved").replaceChildren(el("span", null, owner() ? `老群已经搬到你的 Gmail 账号里（群「${name}」），这里只读。` : `这个群已经搬到群主的账号里（群「${name}」），这里只读。`), to);
+  document.body.classList.add("moved");
+}
 async function signIn(why) {
   $("ppl").hidden = $("newg").hidden = $("meb").hidden = true; if (["contacts", "newgroup"].includes($("prof").dataset.n)) $("prof").classList.remove("on"); // signed out: no contacts, no groups to make
   const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
@@ -1169,7 +1178,7 @@ async function start() {
   ws.onmessage = (e) => {
     if (!live()) return sock.close(); // a socket of a chat no longer open
     const m = JSON.parse(e.data);
-    if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; } // who is here comes next, and again whenever it changes (#68)
+    if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; if (m.moved) movedOut(m.moved); } // who is here comes next, and again whenever it changes (#68)
     else if (m.members) { setRoster(m.members); online = m.online || m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); }
     else if (m.error) { status(m.error); setTimeout(head, 5000); if (m.text && !x.value.trim()) { x.value = m.text; grow(); } } // too fast: not sent, the text back in the box
     else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list
