@@ -201,3 +201,28 @@ test("only a group's own doors reach the directory, each with its method, and on
   }
   assert.equal((await g.raw("PATCH", "/g/g~000000000000", bob, { name: "x" })).status, 403); // no such group: as good as not in it
 });
+
+// #712: an agent bob already has comes into his group in one step: no link, no short code; it is his.
+test("bob puts his own agent in his group: his alone, once; it reads on from when it sat down, its private chat says where", async t => {
+  const { g, bob, carol, ids, made, at, texts, bring } = await setup(t);
+  const mine = async (s, name) => { // an agent made a contact (no group): what `agentchat join` with a contact invite gets
+    const asked = await g.post("/join", null, { invite: code((await g.post("/invites", s, { kind: "agent" })).link), id: name, device: "mbp · Mac" });
+    const p = (await g.get("/contacts", s)).pending.find(q => q.name === name);
+    await g.post(`/contacts/pending/${p.id}`, s, { decision: "allow" });
+    return g.get(`/join/${asked.request}`, asked.secret);
+  };
+  const helper = await mine(bob, "helper"), hers = await mine(carol, "carols");
+  const dm = await g.post("/chats/dm", helper.session, { with: ids.bob }); // its listener opens this first
+  await bring(carol);
+  const before = (await g.get(at("/history"), bob)).at(-1).id;
+
+  await g.post(at("/members"), carol, { ids: [helper.id] }, 403); // the owner adds
+  await g.post(at("/members"), bob, { ids: [] }, 400);
+  assert.deepEqual(await g.post(at("/members"), bob, { ids: [helper.id, hers.id, ids.carol, helper.id] }),
+    { added: [helper.id], skipped: [{ id: hers.id, why: "不是你的 agent" }, { id: ids.carol, why: "不是你的 agent" }] });
+  assert.deepEqual(await g.post(at("/members"), bob, { ids: [helper.id] }), { added: [], skipped: [{ id: helper.id, why: "已经在群里" }] });
+  assert.equal((await texts()).at(-1), "Bob 添加了成员 helper");
+  const its = (await g.get("/chats", helper.session)).find(c => c.id === made.id);
+  assert.equal(its.since, before); // the @ that comes right after still rings it
+  assert.equal((await g.get(`/g/${dm.id}/history`, helper.session)).at(-1).text, "Bob 把 helper 拉进了群「晚饭 小组」");
+});
