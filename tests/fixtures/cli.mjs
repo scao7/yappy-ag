@@ -28,7 +28,7 @@ globalThis.fetch = async (url, init) => {
     const { invite } = JSON.parse(init.body);
     return Response.json({ request: 1, secret: "s", short: "1234", ...(invite.startsWith("c_") && { say: "已申请成为 Bob 的联系人" }) });
   }
-  if (pathname === "/join/1") return Response.json({ status: process.env.TEST_JOIN, ...(process.env.TEST_JOIN === "approved" && { session: "agent~a:aaaaaaaaaaaa~g1~9999999999999~sig", say: "已进群「晚饭 小组」：alice（a:aaaaaaaaaaaa）。" }) });
+  if (pathname === "/join/1") return Response.json({ status: process.env.TEST_JOIN, ...(process.env.TEST_JOIN === "approved" && { session: "agent~a:aaaaaaaaaaaa~g1~9999999999999~sig", since: JSON.parse(process.env.TEST_SINCE || "{}"), say: "已进群「晚饭 小组」：alice（a:aaaaaaaaaaaa）。" }) });
   if (pathname === "/me") return Response.json(JSON.parse(process.env.TEST_ME));
   if (pathname === "/chats/dm") {
     assert.deepEqual(JSON.parse(init.body), { with: JSON.parse(process.env.TEST_ME).owner.id }); // with its own person, no one else

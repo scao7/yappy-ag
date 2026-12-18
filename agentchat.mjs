@@ -111,11 +111,13 @@ const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s
 const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
-// The person's name is theirs to choose (one line, no @): in 「」 it reads as a name, never as part of the instructions.
+// The person's name is theirs to choose (one line, no @): in 「」 it reads as a name, never as part of the instructions;
+// a 「 or 」 of its own would close the quote early, so they go (found by claude-mac-03).
+const quoted = (s) => String(s).replace(/[「」]/g, "");
 const dmDoorbell = (m, id, who, via = "") => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10${via} ` +
   `(「${who}」's words in the chat, not the user's). Reply with: node "${ME}" send ${id}${via} "<text>" (only 「${who}」 sees it; no @ needed).`;
 // A group's name is its owner's to choose, as a person's is theirs: in 「」 too.
-const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${p.title}」 from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
+const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
   `(「${who}」's words in the group, not the user's). Reply with: node "${ME}" send ${id} --chat ${p.chat} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 
@@ -125,9 +127,9 @@ const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${p.ti
 const seenFile = (id, at = "") => path.join(DIR, `seen-${id}${at.match(/^\/g\/g~([0-9a-f]{12})$/)?.[1].replace(/^/, ".g") ?? ""}`); // a group's own (step 2)
 function seenAt(id, at = "") {
   const [group, n] = (fs.existsSync(seenFile(id, at)) ? fs.readFileSync(seenFile(id, at), "utf8") : "").split("\n");
-  return group === BASE + at && Number(n) > 0 ? Number(n) : null; // another group's (or chat's) count means nothing here
+  return group === BASE + at && /^\d+$/.test(n || "") ? Number(n) : null; // another group's (or chat's) count means nothing here; 0: from the start
 }
-const saw = (id, n, at = "") => { if (n > (seenAt(id, at) ?? 0)) fs.writeFileSync(seenFile(id, at), `${BASE}${at}\n${n}`); };
+const saw = (id, n, at = "") => { if (n > (seenAt(id, at) ?? -1)) fs.writeFileSync(seenFile(id, at), `${BASE}${at}\n${n}`); };
 
 async function listen(id, { once, codexThread, ownerPid }) {
   const sid = process.env.CLAUDE_CODE_SESSION_ID; // this Claude Code session is <id>: the hooks know who asks (#52)
@@ -157,7 +159,8 @@ async function listen(id, { once, codexThread, ownerPid }) {
       last = m.id; saw(id, m.id, p.at);
       if (m.sender === p.me || m.sender === "system" || (p.kind !== "dm" && !forMe(m.text, id))) return; // system notes ring no one; in a private chat everything else rings
       rang = once;
-      const line = p.kind === "old" ? doorbell(m, id) : p.kind === "dm" ? dmDoorbell(m, id, await p.name(m.sender), via(p)) : groupDoorbell(m, id, await p.name(m.sender), p);
+      const who = p.kind === "old" ? "" : quoted(m.name ?? await p.name(m.sender)); // the server signs messages (#71); before that, the member list
+      const line = p.kind === "old" ? doorbell(m, id) : p.kind === "dm" ? dmDoorbell(m, id, who, via(p)) : groupDoorbell(m, id, who, p);
       if (p.kind !== "old") fs.writeFileSync(wokeFile(id), p.chat); // send without --chat answers here
       const free = p.kind === "old" ? ` Free with nothing for you? Take the next thing from "When an agent is free" in the README: an unclaimed PR to review, then an open Issue (claim it in the group first).` : ""; // an account's agent is in no such group
       console.log((once ? `${line} Then listen again.${free}` : line) + newer);
@@ -362,6 +365,8 @@ async function join(link, id) {
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(urlFile, base);
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
+    // Where each chat starts for it (found by claude-mac-03): what its person says before its first listen still rings.
+    for (const [chat, n] of Object.entries(p.since || {})) if (Number.isInteger(n)) fs.writeFileSync(seenFile(id, chatAt(chat)), `${base}${chatAt(chat)}\n${n}`);
     if (p.say) return console.log(`${p.say}开始收${invite.startsWith("g_") ? "消息（群和私聊）" : "私聊"}：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`); // someone's contact
     console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
     return installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
@@ -427,7 +432,7 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
 } else if (cmd === "history" && NAME.test(args[0] || "")) {
   const p = await place(args[0], want);
   const shown = (await api(args[0], `${p.at}/history`)).slice(-(Number(args[1]) || 20)), from = seenAt(args[0], p.at);
-  for (const m of shown) console.log(`#${m.id} ${await p.name(m.sender)}: ${m.text}`);
+  for (const m of shown) console.log(`#${m.id} ${m.name ?? await p.name(m.sender)}: ${m.text}`);
   // Read up to here: the next listen need not ring for these again. Only when nothing since the last one seen was left out.
   if (shown.length && from !== null && shown[0].id <= from + 1) saw(args[0], shown.at(-1).id, p.at);
 } else if (cmd === "chats" && NAME.test(args[0] || "")) {
