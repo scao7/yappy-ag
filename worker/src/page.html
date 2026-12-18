@@ -178,13 +178,13 @@ function joinCard(id, agent, device, short, at) {
   t.append(el("b", null, `入群申请 J${id}`), `${agent} · ${device}`);
   code.append(el("small", null, "短码"), short);
   box.append(t, code, st);
-  joins.set(id, { box, st, kb, at, agent }); joinPaint(id, Date.now() - at > JOIN_MS ? "expired" : "pending");
+  joins.set(id, { box, st, kb, at, agent }); joinPaint(id, "pending"); // expiry is swept after the history, so a decision in it counts first
   return [box, kb];
 }
 function joinPaint(id, status, note) { stick(() => joinPaint1(id, status, note)); }
 function joinPaint1(id, status, note) {
   const j = joins.get(id); if (!j) return;
-  if (j.status && j.status !== "pending" && status === "pending") return;
+  if (j.status && j.status !== "pending") return; // the first decision wins, as on the server
   j.status = status; j.kb.replaceChildren();
   j.st.className = "st " + ({ approved: "allow", joined: "allow", refused: "deny" }[status] || "");
   if (status === "pending" && !owner()) j.st.textContent = "等群主核对短码";
@@ -202,7 +202,8 @@ async function joinDecide(id, decision) {
   if (r?.ok || r?.status === 409) { joinPaint(id, (await r.json()).status); refreshMembers(); }
   else joinPaint(id, "pending", r ? `没成功（${r.status}），再点一次` : "连不上服务器，再点一次");
 }
-setInterval(() => joins.forEach((j, id) => { if (j.status === "pending" && Date.now() - j.at > JOIN_MS) joinPaint(id, "expired"); }), 60e3);
+const expireJoins = () => joins.forEach((j, id) => { if (j.status === "pending" && Date.now() - j.at > JOIN_MS) joinPaint(id, "expired"); });
+setInterval(expireJoins, 60e3);
 function card(id, agent, what, at) {
   const box = el("div", "card"), t = el("div", "ct"), st = el("div", "st"), kb = el("div", "kb");
   t.append(el("b", null, `审批 A${id}`), `${name(agent)} 想执行`);
@@ -330,7 +331,7 @@ function show(m) {
     const line = el("div", "sys", `${hhmm(d)} · ${text}`); line.id = "m" + m.id;
     log.append(line); last = null;
     if (dm && kind === "A" && cards.has(n)) cardStatus(n);
-    if (dm && kind === "J") joinPaint(n, yes ? "approved" : "refused");
+    if (dm && kind === "J" && joins.has(n) && m.at - joins.get(n).at <= JOIN_MS) joinPaint(n, yes ? "approved" : "refused"); // too late: the server ignored it
     if (!dm) { const added = m.text.match(/^你添加了成员 ([\w.-]+)/); if (added) joins.forEach((j, id) => { if (j.agent === added[1] && j.status === "pending") joinPaint(id, "approved"); }); refreshMembers(); }
     log.scrollTop = log.scrollHeight;
     return;
@@ -535,7 +536,7 @@ async function start() {
   const r = await fetch("/history", { headers: { authorization: "Bearer " + s } }).catch(() => null);
   if (!r) { status("连不上，重试中…"); return setTimeout(start, 3000); }
   if (!r.ok) { delete localStorage.s; return signIn("登录失效"); }
-  (await r.json()).forEach(show);
+  (await r.json()).forEach(show); expireJoins();
   log.scrollTop = log.scrollHeight;
   ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
   ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); status("登录中…"); };
