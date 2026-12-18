@@ -26,6 +26,12 @@ aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-i
 #hello .big,.hi .big{display:block;width:100%;margin-top:24px;padding:13px;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;text-decoration:none;text-align:center}
 #hello .small{display:inline-block;margin-top:16px;color:var(--accent);font-size:14px;text-decoration:none}
 #hello form{display:block;margin:0;padding:0}#hello input{width:100%;margin-top:22px;font:inherit;font-size:17px;color:inherit;background:var(--hover);border:0;border-radius:12px;padding:12px 14px;outline:none;text-align:center}
+body.empty header,body.empty #f{display:none}
+.idle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:90%}
+.idle span{background:rgba(0,0,0,.22);color:#fff;font-size:14px;padding:4px 12px;border-radius:14px;text-align:center}
+.start{padding:28px 14px;color:var(--mute);font-size:14px;line-height:1.6}.start b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}
+.start a{color:var(--accent);font-weight:600;cursor:pointer;text-decoration:none}
+@media (max-width:760px){body.empty aside{transform:none}}
 .hi{margin:56px auto 0;width:min(340px,90%);background:var(--bg);border-radius:16px;padding:22px 20px 18px;text-align:center;box-shadow:var(--shadow)}.hi b{font-size:17px}
 .hi p{color:var(--mute);font-size:14px;line-height:1.5;margin:8px 0 0;text-align:left}.hi .big{margin-top:16px}.hi .big+.big{margin-top:10px;background:var(--hover);color:var(--accent)}
 #newg[hidden]{display:none}#newg{font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#newg:hover{background:var(--hover)}
@@ -202,7 +208,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
   form{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}#pick{left:8px}
 }
 </style></head><body>
-<aside><h1><button type="button" id="meb" hidden title="我"></button>对话<button type="button" id="ppl" hidden>联系人<i class="badge"></i></button><button type="button" id="newg" hidden title="建一个群，再邀请人和 agent">建群</button></h1><div id="chats"></div></aside>
+<aside><h1><button type="button" id="meb" hidden title="我"></button><span id="h1t">对话</span><button type="button" id="ppl" hidden>联系人<i class="badge"></i></button><button type="button" id="newg" hidden title="建一个群，再邀请人和 agent">建群</button></h1><div id="chats"></div></aside>
 <main>
 <header><button id="menu" title="对话">☰</button><div class="gav">Y</div><div class="t"><b>Yessir</b><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
 <div id="pin"></div>
@@ -477,6 +483,12 @@ const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(
 function chatList() {
   const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
   rows.forEach((b, id) => { if (!chats.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
+  box.querySelector(".start")?.remove();
+  if (ACCOUNT && !chats.length) {
+    const t = el("div", "start"), p = el("a", null, "联系人"), g = el("a", null, "建群"); p.onclick = () => contacts(); g.onclick = newGroup;
+    t.append(el("b", null, "还没有对话"), "点上面的「", p, "」，加你的 agent（Claude Code、Codex 等）或同事，就能私聊；点「", g, "」，把大家拉进一个群一起干活。");
+    box.append(t);
+  }
   [...chats].sort((a, b) => when(b) - when(a)).forEach((c) => {
     let b = rows.get(c.id);
     if (!b) {
@@ -621,15 +633,17 @@ async function acceptGroup() { // a group's link opened before (or while) signin
 function none() { // an account with no chat yet: nothing to open, nothing to send to
   if (room === null && !note && log.dataset.none) return chatList(); // already showing: keep what it says (why a chat went)
   room = null; log.dataset.none = "1"; starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } go.disabled = true; chatList();
-  document.querySelector("header .gav").style.visibility = "hidden"; document.querySelector("header .t b").textContent = "还没有对话"; status(""); x.placeholder = "还没有对话";
-  const hi = el("div", "hi"), a = el("button", "big", "加联系人"), g = el("button", "big", "建群"); a.type = g.type = "button"; a.onclick = () => contacts(); g.onclick = newGroup;
-  hi.append(el("b", null, "还没有对话"), el("p", null, "加联系人：你的 agent（Claude Code、Codex 等）或同事，加上后就能私聊。"), el("p", null, "建群：把你的 agent 和同事拉进同一个群，一起干活。"), a, g);
-  log.replaceChildren(hi);
-  if (note) { log.append(el("div", "sys", note)); note = ""; } // why the chat that was open is gone
+  document.body.classList.add("empty"); // no title, no search, no box to type in: there is nothing to send to (#704)
+  $("info").classList.remove("on"); // the info of a chat that is gone (contacts or my own panel stay: I may be using them)
+  const idle = el("div", "idle");
+  if (note) { idle.append(el("span", null, note)); note = ""; } // why the chat that was open is gone
+  idle.append(el("span", null, chats.length ? "选一个对话开始" : "加个联系人或建个群，就能开始聊天"));
+  log.replaceChildren(idle);
 }
 function openChat(id) {
   document.body.classList.remove("side"); const c = chats.find((x) => x.id === id);
   if (id === room || !c) return; // not in my list (yet): stay where I am
+  document.body.classList.remove("empty");
   room = id; const dm = c.kind === "dm";
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
@@ -1171,7 +1185,7 @@ $("find").onclick = () => room && search(); // no chat open: nothing to search
 document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => { const c = room && cur(); if (c && !e.target.closest("a")) c.kind === "dm" ? profile(c.peer) : info(); }; // no chat open: nothing to show
 $("info").querySelector(".close").onclick = () => $("info").classList.remove("on");
 addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
-$("ppl").hidden = $("newg").hidden = !ACCOUNT; $("ppl").onclick = () => contacts(); $("newg").onclick = newGroup; $("meb").onclick = mePanel;
+$("ppl").hidden = $("newg").hidden = !ACCOUNT; $("h1t").hidden = ACCOUNT; $("ppl").onclick = () => contacts(); $("newg").onclick = newGroup; $("meb").onclick = mePanel;
 chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats(); refreshContacts(); (ACCOUNT ? whoAmI() : Promise.resolve()).then(() => { acceptLink(); acceptGroup(); }); // a new account names itself first, then the link it came by
 // My chats and contacts (#68, part 2): the server says when they change, on one socket of my own; nothing asked on a timer.
 // {changed}: ask once; {chat, last}: a new message somewhere, drawn as it comes. Signed in again: ask once, for what was missed.
