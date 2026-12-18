@@ -77,6 +77,7 @@ const saw = (id, n) => { if (n > (seenAt(id) ?? 0)) fs.writeFileSync(seenFile(id
 async function listen(id, { once, codexThread, ownerPid }) {
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
   let last = seenAt(id), rang = false, newer = "";
+  fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `listening-${id}`), String(process.pid)); // for the Stop hook
   const mine = fs.readFileSync(ME, "utf8"); // the group unreachable: say nothing, the loop below retries anyway
   if (!inClone && !same(await served().catch(() => mine), mine)) {
     newer = ` A newer agentchat is out: node "${ME}" update`;
@@ -186,6 +187,8 @@ async function join(link, id) {
 
 // Status from code, not from the model: each step says what it is (at most every 20 s), Stop says done.
 // Only the tool's own one-line description goes out (masked), never the user's prompt or a command.
+const alive = (file) => { try { process.kill(Number(fs.readFileSync(file, "utf8")), 0); return true; } catch { return false; } };
+
 async function statusHook(id) {
   let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
   const stop = /^(Stop|SessionEnd)$/.test(input.hook_event_name || "");
@@ -194,6 +197,9 @@ async function statusHook(id) {
     try { if (Date.now() - fs.statSync(mark).mtimeMs < 20000) return; } catch {}
     fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(mark, "");
   } else fs.rmSync(mark, { force: true });
+  // Claude Code: a --once listener ends at each ring; don't let the turn end until it listens again.
+  if (input.hook_event_name === "Stop" && !input.stop_hook_active && !alive(path.join(DIR, `listening-${id}`)))
+    console.log(JSON.stringify({ decision: "block", reason: `Yessir 监听没在跑，群里会显示你离线。先后台运行：node "${ME}" listen ${id} --once` }));
   const step = mask(String(input.tool_input?.description || "工作中"));
   await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: stop ? null : step }),
     signal: AbortSignal.timeout(3000) }); // a slow network must not hold up every tool call
