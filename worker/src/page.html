@@ -52,7 +52,7 @@ aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-i
 .mem.add{color:var(--accent)}.mem.add .av{background:none;border:1.5px dashed currentColor;color:var(--accent);font-size:22px;font-weight:400}
 #add{display:none;padding:4px 16px 14px}#add form,form.line{display:flex;gap:6px;padding:0}form.line{padding:12px 16px 4px}
 #add input,form.line input{flex:1;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--hover);border:0;border-radius:10px;padding:7px 10px;outline:none}
-#add form button,form.line button{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--accent);color:#fff}
+#add form button,form.line button{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--accent);color:#fff}form.line button.sure{background:#e53935;white-space:nowrap}
 #add .err{color:#e53935;font-size:13px;padding-top:4px}#add p{font-size:13px;color:var(--mute);margin:8px 0 6px}
 #add pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0}#add .copy{font-size:14px;color:var(--accent);padding-top:6px}
 .av{position:relative;width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
@@ -1098,7 +1098,20 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "me"; box._now = null; box._agents = null; $("info").classList.remove("on"); document.body.classList.remove("side");
   xb.type = "button"; xb.title = "关闭"; xb.onclick = () => box.classList.remove("on"); top.append(xb, el("b", null, "我")); av.style.background = color(me);
   hero.append(av, el("b", null, mine?.name || ""), el("small", null, mine?.email || "")); box.append(top, hero, acts);
-  const rn = el("button", "gbtn", "改名字"), out = el("button", "gbtn out", "退出登录"); rn.type = out.type = "button";
+  const rn = el("button", "gbtn", "改名字"), mv = el("button", "gbtn", "把老群搬到这个账号"), out = el("button", "gbtn out", "退出登录"); rn.type = mv.type = out.type = "button";
+  mv.onclick = () => { // #720: the old group (signed in with its password) comes into this account; its password says it is mine to take (#83)
+    const say = el("div", "none", "老群就是用群主密码登录的那个群。输入它的密码，整个搬进这个账号：消息原样搬过来，里面的 agent 变成你名下的（不用重新加），老群以后只能看。");
+    const f = el("form", "line"), i = el("input"), ok = el("button", null, "搬过来"); i.type = "password"; i.autocomplete = "current-password"; i.placeholder = "老群的密码"; i.required = true; ok.type = "submit";
+    f.onsubmit = async (e) => {
+      e.preventDefault(); err.textContent = "";
+      if (!ok.classList.contains("sure")) { ok.classList.add("sure"); ok.textContent = "确定？不能撤回"; return setTimeout(() => { ok.classList.remove("sure"); ok.textContent = "搬过来"; }, 4000); }
+      ok.disabled = true; const r = await post("/move", { password: i.value }); ok.disabled = false;
+      if (!r.ok || !r.id) { err.textContent = r.error || `没搬成（${r.status}）`; return err.scrollIntoView({ block: "nearest" }); }
+      box.classList.remove("on"); if (!chats.some((c) => c.id === r.id)) chats = [{ id: r.id, kind: "group", name: r.name, role: "owner", pending: 0 }, ...chats];
+      openChat(r.id); refreshChats(); refreshContacts(); // its agents are mine now
+    };
+    err.style.padding = "0 16px"; f.append(i, ok); acts.replaceChildren(say, f, err); i.focus();
+  };
   rn.onclick = () => {
     const f = el("form"), i = el("input"), ok = el("button", null, "改名"); f.className = "line"; i.value = mine?.name || ""; i.maxLength = 40; ok.type = "submit";
     f.onsubmit = async (e) => { e.preventDefault(); const r = await post("/me", { name: i.value.trim() }, "PATCH"); if (!r.ok) return (err.textContent = r.error || "没改成"); await whoAmI(); mePanel(); };
@@ -1108,7 +1121,7 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
     if (!out.classList.contains("sure")) { out.classList.add("sure"); out.textContent = "确定退出登录？"; return setTimeout(() => { out.classList.remove("sure"); out.textContent = "退出登录"; }, 3000); }
     delete localStorage.s; location.href = "/";
   };
-  acts.append(rn, out, err);
+  acts.append(rn, mv, out, err);
 }
 let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
 async function start() {
