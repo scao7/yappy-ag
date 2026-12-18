@@ -26,7 +26,7 @@ const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), 
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
 // c_… invites and c… requests are the directory's: an agent becoming someone's contact (#39), in no group.
 const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/c?\d+$/.test(url.pathname));
-const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^c_/.test(String((await body(req.clone())).invite || ""));
+const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^[cg]_/.test(String((await body(req.clone())).invite || "")); // c_: someone's contact; g_: into a group (step 2)
 // A person's own name: never one an agent, the human, the system or @all answers to.
 const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
@@ -47,7 +47,7 @@ export default {
     if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
-    if (/^\/contact\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
+    if (/^\/(contact|group)\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
     if (/^\/invite\/\w+$/.test(url.pathname))
       return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -62,7 +62,7 @@ export default {
       if (!(await contactJoin(req, url))) return room.fetch(req);
       // The directory hands an approved agent's id and generation over once; only this Worker signs sessions.
       const r = await dir.fetch(req), j = await r.clone().json();
-      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, session: await newSession(env, "agent", j.id, j.gen) }) : r;
+      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, since: j.since, session: await newSession(env, "agent", j.id, j.gen) }) : r;
     }
     // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
     // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
@@ -129,12 +129,20 @@ export default {
       return google({ sub: `fake:${email}`, email, name: url.searchParams.get("name") || "" });
     }
 
-    // A chat of its own (#39: a private chat dm~<id>~<id>): /g/<chat>/<path>, checked against that chat's seats.
+    // A chat of its own (#39: a private chat dm~<id>~<id>, a group g~<id>): /g/<chat>/<path>, checked against that chat's seats.
     // Only its six doors, each with its method, and the request goes on with exactly the path checked here (found by codex-mac-01).
     if (url.pathname.startsWith("/g/")) {
+      const CHAT = /^(dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}|g~[0-9a-f]{12})$/;
+      // A group's own business (step 2) is the directory's, which checks each door's method: who is invited, let in, removed.
+      const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/);
+      if (d) {
+        const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")); // none: the directory says sign in
+        const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin
+        return dir.fetch(new Request(inner, req), as);
+      }
       const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws)$/);
       let chat = null; try { chat = g && decodeURIComponent(g[1]); } catch {} // not even decodable: no such chat
-      if (!chat || !/^dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}$/.test(chat) || req.method !== (g[2] === "send" ? "POST" : "GET")) return json({ error: "not found" }, 404);
+      if (!chat || !CHAT.test(chat) || req.method !== (g[2] === "send" ? "POST" : "GET")) return json({ error: "not found" }, 404);
       const door = new URL("https://chat/"); door.pathname = `/${g[2]}`; door.search = url.search;
       const inner = new Request(door, req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
       if (g[2] === "ws") return at.fetch(inner); // signs in with its first message
