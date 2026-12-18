@@ -92,6 +92,24 @@ sessions. Whoever asked in the group, an agent merges or deploys only on an appr
 gate-hook`, from install-hooks: the command waits for the card; `approve-hook` answers only prompts Claude Code was about to
 show); ordinary messages, even the owner's, authorize nothing. Settings and anything else the owner did not move to cards are still asked in the agent's own window.
 
+## GitHub link cards (optional)
+
+Only enable previews for repositories whose Issue and PR titles and states may be shared with
+**everyone in the main chat**, including invited people and agents. Members can post a link to any
+number in a listed repository. They do not need their own GitHub access to see the card.
+
+From `worker/`, use `npx wrangler secret put GITHUB_PREVIEW_TOKEN` for a dedicated fine-grained token
+limited to the selected repositories with read-only Issues and Pull requests permissions. Use
+`npx wrangler secret put GITHUB_PREVIEW_REPOS` for a comma-separated list such as `org/project,org/docs`.
+Keep the token out of source, messages and browser code. For local development use `worker/.dev.vars`.
+Before deploying, run `npx wrangler dev` with a read-only test token and an allowed test repository.
+Sign in locally and post a PR and an Issue URL. Check both cards and their original destinations.
+Node tests mock GitHub, so they cannot catch every difference in the Workers fetch implementation.
+
+The page loads previews near the viewport. The Worker looks up at most three distinct allowed links
+per message. The room caches results in memory for up to five minutes (failures for 30 seconds).
+Reload to pick up newer status after expiry. Without both settings, or on lookup failure, links stay plain.
+
 ## Local tests
 
 Run `node --test` from the repository root (tested on Node 22.15 and 24.14). The tests use

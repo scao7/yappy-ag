@@ -5,6 +5,7 @@
 //   or GitHub sign-in in the browser when GITHUB_CLIENT_ID is set. Until a password is set, the CLI may mint it.
 //   A person the human invited signs in with a name and a password of their own: they talk and @ agents, and decide nothing.
 import { DurableObject } from "cloudflare:workers";
+import { GitHubPreviews } from "./github.js";
 import PAGE from "./page.html";
 import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
@@ -156,6 +157,8 @@ export default {
 };
 
 export class Room extends DurableObject {
+  previews = new GitHubPreviews();
+
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
@@ -351,6 +354,15 @@ export class Room extends DurableObject {
       const { text } = await req.json().catch(() => ({}));
       const id = this.post(who, text);
       return id ? json({ id }) : json({ error: who.kind === "person" ? "text must be 1-4000 chars and not an approval or join card" : "text must be 1-4000 chars" }, 400);
+    }
+    const preview = url.pathname.match(/^\/github-preview\/([1-9]\d{0,14})$/);
+    if (preview && req.method === "GET") {
+      // This deployment's allowlist belongs to main. New groups must opt in separately.
+      const main = String(this.ctx.id) === String(this.env.ROOM.idFromName("main"));
+      const msg = main && this.sql.exec("SELECT text FROM msg WHERE id = ?", Number(preview[1])).toArray()[0];
+      const cards = msg ? await this.previews.forMessage(this.env, msg.text) : [];
+      if (!this.live(who)) return json({ error: "sign in first" }, 401);
+      return json(cards, 200, { "cache-control": "private, no-store" });
     }
     if (url.pathname === "/history") {
       const after = Number(url.searchParams.get("after")) || 0;
