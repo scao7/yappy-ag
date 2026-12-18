@@ -6,11 +6,16 @@ import { group } from "./fixtures/group.mjs";
 test("a person sends at most 20 invites an hour, of every kind; an hour later, more", async t => {
   const g = await group(t);
   const bob = await g.user("bob@gmail.com", "Bob");
-  for (let i = 0; i < 10; i++) { await g.post("/invites", bob, { kind: "agent" }); await g.post("/contacts/link", bob); }
+  const { id } = await g.post("/chats/group", bob, { name: "晚饭" }), at = `/g/${id}/invites`;
+  for (let i = 0; i < 5; i++) {
+    await g.post("/invites", bob, { kind: "agent" }); await g.post("/contacts/link", bob);
+    await g.post(at, bob, { kind: "agent" }); await g.post(at, bob, { kind: "person" });
+  }
   const more = await g.raw("POST", "/contacts/link", bob);
   assert.equal(more.status, 429);
   assert.match(more.body.error, /太快了/);
-  assert.equal((await g.raw("POST", "/invites", bob, { kind: "agent" })).status, 429);
+  for (const [path, body] of [["/invites", { kind: "agent" }], [at, { kind: "agent" }], [at, { kind: "person" }]])
+    assert.equal((await g.raw("POST", path, bob, body)).status, 429, `${path} ${body.kind}`);
   const carol = await g.user("carol@gmail.com", "Carol");
   await g.post("/contacts/link", carol); // someone else is not held up
   g.advance(3600001);
