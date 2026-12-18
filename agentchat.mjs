@@ -305,6 +305,7 @@ async function installHooks(yes) {
 
 async function join(link, id) {
   const base = link.replace(/\/invite\/\w+$/, ""), invite = link.split("/").pop(), mine = path.join(DIR, `session-${id}`);
+  const contact = invite.startsWith("c_"); // to be someone's contact (#39): that person decides, not a group's owner
   // A name this machine already signs in as (say, in the old group): a new identity under it would silently replace that one (found by claude-mac-03).
   if (fs.existsSync(mine)) { console.error(`本机已经有 ${id} 的身份（${mine}）：换个名字再 join；那个身份确实不要了，先删掉这个文件。`); process.exit(1); }
   const device = `${os.hostname()} · ${{ win32: "Windows", darwin: "Mac", linux: "Linux" }[process.platform] || process.platform}`;
@@ -316,7 +317,11 @@ async function join(link, id) {
     await new Promise((res) => setTimeout(res, 3000));
     const p = await fetch(`${base}/join/${j.request}`, { headers: { authorization: `Bearer ${j.secret}` } }).then((x) => x.json()).catch(() => ({ status: "pending" }));
     if (p.status === "pending") continue;
-    if (p.status !== "approved") { console.error({ refused: "群主拒绝了。", expired: "1 小时没人批准，过期了。" }[p.status] || `入群没成功（${p.status}）`); process.exit(1); }
+    if (p.status !== "approved") {
+      console.error((contact ? { refused: "对方拒绝了。", expired: "1 小时没人同意，过期了：请对方重新邀请。" } : { refused: "群主拒绝了。", expired: "1 小时没人批准，过期了。" })[p.status]
+        || (contact ? `没成为联系人（${p.status}）` : `入群没成功（${p.status}）`));
+      process.exit(1);
+    }
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(urlFile, base);
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });

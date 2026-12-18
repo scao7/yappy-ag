@@ -90,7 +90,7 @@ test("an agent with bob's group invite: he checks its short code in the group, n
 
   const ws = await g.chatSocket(made.id, bob);
   const asked = await g.post("/join", null, { invite: code(link), id: "helper", device: "mbp · Mac" });
-  assert.match(asked.say, /^已申请进群「晚饭 小组」：helper（mbp · Mac），短码 \d{4}/);
+  assert.match(asked.say, /^已申请进群「晚饭 小组」：helper（mbp · Mac），短码 \d{4}。请群主在聊天上方核对短码后同意/); // where the page shows it
   assert.deepEqual(lastSent(ws), { type: "pending" }); // bob's page asks for the list: nothing of it in the event
   const [p] = await g.get(at("/pending"), bob);
   assert.deepEqual([p.by, p.name, p.device, p.short], [ids.bob, "helper", "mbp · Mac", asked.short]);
@@ -142,6 +142,7 @@ test("bob removes, members leave, he renames; his agent taken back leaves every 
   await bring(carol); await bring(dave);
   const helper = await agentIn("helper");
 
+  for (const [s, text] of [[carol, "我是 Carol"], [dave, "我是 Dave"]]) await g.post(at("/send"), s, { text });
   const hers = await g.chatSocket(made.id, carol);
   await g.remove(at(`/members/${encodeURIComponent(ids.dave)}`), carol, 403); // the owner removes
   assert.deepEqual(await g.remove(at(`/members/${encodeURIComponent(ids.carol)}`), bob), { removed: ids.carol }); // the colon as %3A
@@ -170,6 +171,17 @@ test("bob removes, members leave, he renames; his agent taken back leaves every 
   assert.equal(its.close.mock.calls[0]?.arguments[0], 1008);
   assert.deepEqual((await g.get(at("/members"), bob)).map(m => m.name), ["Bob"]);
   assert.equal((await texts()).at(-1), "Bob 移除了成员 helper");
+
+  // Who left or was removed still signs what they said, by their name; system notes have none; a rename shows at once.
+  await g.patch("/me", bob, { name: "Bobby" });
+  const said = Object.fromEntries((await g.get(at("/history"), bob)).filter(m => m.sender !== "system").map(m => [m.text, m.name]));
+  assert.deepEqual(said, { "我是 Carol": "Carol", "我是 Dave": "Dave" });
+  assert.equal((await g.get(at("/history"), bob)).find(m => m.sender === "system").name, undefined);
+  assert.deepEqual((await g.get(at("/search?q=我是"), bob)).map(m => m.name), ["Dave", "Carol"]);
+  const live = await g.chatSocket(made.id, bob);
+  await g.post(at("/send"), bob, { text: "改名了" });
+  assert.equal((await g.get(at("/history"), bob)).at(-1).name, "Bobby");
+  assert.deepEqual(live.send.mock.calls.map(c => JSON.parse(c.arguments[0])).filter(m => m.text === "改名了").map(m => m.name), ["Bobby"]);
 });
 
 test("only a group's own doors reach the directory, each with its method, and only for its members", async t => {

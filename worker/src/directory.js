@@ -126,7 +126,7 @@ export class Directory extends DurableObject {
       inv.owner, name, dev, short, secret, Date.now(), g?.id ?? null).one().n;
     if (g) await this.chat(g.id)("tell", { type: "pending" }).catch(() => {}); // the owner's page asks for the list
     return json({ request: `c${n}`, secret, short, say: g
-      ? `已申请进群「${g.name}」：${name}（${dev}），短码 ${short}。请群主在群资料里核对短码后同意（1 小时内）。`
+      ? `已申请进群「${g.name}」：${name}（${dev}），短码 ${short}。请群主在聊天上方核对短码后同意（1 小时内）。`
       : `已申请成为 ${this.account(inv.owner).name} 的联系人：${name}（${dev}），短码 ${short}。请对方在联系人里核对短码后同意（1 小时内）。` });
   }
   // The asking agent polls with its request's secret; once let in it gets its id and generation (the Worker signs the session), once.
@@ -329,9 +329,11 @@ export class Directory extends DurableObject {
       if (!gr[2] && req.method === "PATCH") {
         const name = groupName(sent.name);
         if (!name) return json({ error: "群名 1–40 个字，一行" }, 400);
-        this.sql.exec("UPDATE grp SET name = ? WHERE id = ?", name, g.id);
-        await this.chat(g.id)("note", { text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
-        return json({ id: g.id, kind: "group", name });
+        return this.one(g.id, async () => { // in turn with who comes and goes: the notes say what happened in that order
+          this.sql.exec("UPDATE grp SET name = ? WHERE id = ?", name, g.id);
+          await this.chat(g.id)("note", { text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
+          return json({ id: g.id, kind: "group", name });
+        });
       }
       return json({ error: "not found" }, 404);
     }

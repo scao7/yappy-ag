@@ -13,7 +13,11 @@ export class Chat extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS seat(id TEXT PRIMARY KEY, kind TEXT, name TEXT, added INTEGER)");
     try { this.sql.exec("ALTER TABLE seat ADD COLUMN role TEXT"); } catch {} // step 2: a group's owner; already there after the first time
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
+    // Everyone who ever sat here, by their last name: who left or was removed still signs their old messages. Not a seat.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS known(id TEXT PRIMARY KEY, name TEXT)");
+    this.sql.exec("INSERT OR IGNORE INTO known(id, name) SELECT id, name FROM seat"); // chats from before
   }
+  know(id, name) { this.sql.exec("INSERT INTO known(id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", id, name); }
   seated(id) { return typeof id === "string" && this.sql.exec("SELECT 1 FROM seat WHERE id = ?", id).toArray().length > 0; }
   sockets(id) { return this.ctx.getWebSockets().filter((ws) => !id || ws.deserializeAttachment()?.who?.id === id); }
   members() {
@@ -25,19 +29,27 @@ export class Chat extends DurableObject {
   post(sender, text) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
     const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
-    this.tell({ id, at, sender, text });
+    const name = this.sql.exec("SELECT name FROM known WHERE id = ?", sender).toArray()[0]?.name;
+    this.tell({ id, at, sender, text, ...(name && { name }) });
     return id;
   }
   last() { return this.sql.exec("SELECT id, at, sender, text FROM msg ORDER BY id DESC LIMIT 1").toArray()[0] || null; }
+  // Messages with who sent them by name (none for system notes): the reader needs no member list to sign them.
+  msgs(where, ...args) {
+    return this.sql.exec(`SELECT m.id, m.at, m.sender, m.text, k.name FROM msg m LEFT JOIN known k ON k.id = m.sender WHERE ${where}`, ...args).toArray()
+      .map(({ name, ...m }) => ({ ...m, ...(name && { name }) }));
+  }
 
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
     // From the directory only: it marks its calls, and the Worker drops that mark from anything that comes from outside.
     if (url.pathname.startsWith("/internal/") && req.headers.get("x-internal") !== "directory") return json({ error: "not found" }, 404);
     if (url.pathname === "/internal/open" && req.method === "POST") { // seat these people (again): idempotent
-      for (const m of (await req.json()).members)
+      for (const m of (await req.json()).members) {
         this.sql.exec("INSERT INTO seat(id, kind, name, added, role) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = coalesce(excluded.role, seat.role)",
           m.id, m.kind, m.name, Date.now(), m.role ?? null);
+        this.know(m.id, m.name);
+      }
       this.tell({ members: this.members() });
       return json({ ok: true });
     }
@@ -53,6 +65,7 @@ export class Chat extends DurableObject {
     if (url.pathname === "/internal/rename" && req.method === "POST") {
       const { id, name } = await req.json();
       this.sql.exec("UPDATE seat SET name = ? WHERE id = ?", name, id);
+      this.know(id, name);
       this.tell({ members: this.members() });
       return json({ ok: true });
     }
@@ -69,7 +82,7 @@ export class Chat extends DurableObject {
     if (!this.seated(who?.id)) return json({ error: "not in this chat" }, 403);
     if (url.pathname === "/history" && req.method === "GET") {
       const after = Number(url.searchParams.get("after")) || 0;
-      return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
+      return json(this.msgs("m.id IN (SELECT id FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY m.id", after));
     }
     if (url.pathname === "/send" && req.method === "POST") {
       const id = this.post(who.id, sent.text);
@@ -77,7 +90,7 @@ export class Chat extends DurableObject {
     }
     if (url.pathname === "/search" && req.method === "GET") {
       const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
-      return json(q ? this.sql.exec("SELECT * FROM msg WHERE instr(lower(text), lower(?)) > 0 ORDER BY id DESC LIMIT 50", q).toArray() : []);
+      return json(q ? this.msgs("instr(lower(m.text), lower(?)) > 0 ORDER BY m.id DESC LIMIT 50", q) : []);
     }
     if (url.pathname === "/members" && req.method === "GET") return json(this.members());
     if (url.pathname === "/online" && req.method === "GET") return json(this.members().filter((m) => m.status === "online").map((m) => m.id));
