@@ -85,8 +85,8 @@ async function where(id) {
   if (!contact(await session(id))) return [{ chat: "", at: "", kind: "old", title: "", me: id, name: async (n) => n }];
   const me = await api(id, "/me"), names = { [me.id]: me.name, [me.owner.id]: me.owner.name };
   const dm = await api(id, "/chats/dm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ with: me.owner.id }) });
-  // since 0: all of it is for this agent, so what its person said before its first listen here still rings (found by claude-mac-03)
-  const all = [{ chat: dm.id, at: chatAt(dm.id), kind: "dm", title: me.owner.name, person: me.owner.name, me: me.id, name: async (n) => names[n] || n, since: 0 }];
+  // tail 10: all of it is for this agent, so what its person said before its first listen here still rings (found by claude-mac-03); the last 10 only, not one doorbell per old message
+  const all = [{ chat: dm.id, at: chatAt(dm.id), kind: "dm", title: me.owner.name, person: me.owner.name, me: me.id, name: async (n) => names[n] || n, tail: 10 }];
   for (const c of (await api(id, "/chats")).filter((c) => c.kind === "group")) {
     const at = chatAt(c.id), known = {};
     const name = async (n) => { // someone who came after it looked: ask the group once more
@@ -188,7 +188,8 @@ async function listen(id, { once, codexThread, ownerPid }) {
       }
       try {
         const past = await api(id, `${p.at}/history?after=${last ?? 0}`);
-        if (last === null) { last = past.length ? past[past.length - 1].id : 0; saw(id, last, p.at); } else for (const m of past) await handle(m);
+        if (last === null) { last = past.at(-1 - (p.tail ?? 0))?.id ?? 0; saw(id, last, p.at); } // no mark yet: from now, or from its last few (tail)
+        for (const m of past) await handle(m);
         const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}${p.at}/ws`), s = await session(id);
         await new Promise((resolve) => {
           // No "signedIn" within 5 s: the server did not take the sign-in (e.g. mid-deploy), so reconnect.

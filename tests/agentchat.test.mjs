@@ -460,6 +460,12 @@ test("a private chat it has no mark for is read from its start: its person's wor
   assert.match(first, /^\[Yessir\] private message #2 from 「Bob」/);
 });
 
+test("…but only its last 10: a long private chat rings once from there, not once per old message", t => {
+  const { dir, run } = sandbox(t);
+  const history = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, sender: "u:bbbbbbbbbbbb", text: `第 ${i + 1} 句` }));
+  assert.match(run(["listen", "claude-mac-01", "--once"], { env: asContact(dir), history, messages: [] }), /^\[Yessir\] private message #6 from 「Bob」/);
+});
+
 test("in private, its person's answer to a card rings no one: the gate hook is waiting for it, not the agent", t => {
   const { dir, run } = sandbox(t);
   const out = run(["listen", "claude-mac-01"], { env: asContact(dir), history: [], messages: [
