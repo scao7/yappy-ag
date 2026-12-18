@@ -142,9 +142,10 @@ export default {
         const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin
         return dir.fetch(new Request(inner, req), as);
       }
-      const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws)$/);
+      const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws|approval|approval\/\d+)$/);
       let chat = null; try { chat = g && decodeURIComponent(g[1]); } catch {} // not even decodable: no such chat
-      if (!chat || !CHAT.test(chat) || req.method !== (g[2] === "send" ? "POST" : "GET")) return json({ error: "not found" }, 404);
+      const may = !g ? [] : /^(send|approval)$/.test(g[2]) ? ["POST"] : g[2].startsWith("approval/") ? ["GET", "POST"] : ["GET"]; // an agent's card (#39): asked, read, answered
+      if (!chat || !CHAT.test(chat) || !may.includes(req.method)) return json({ error: "not found" }, 404);
       const door = new URL("https://chat/"); door.pathname = `/${g[2]}`; door.search = url.search;
       const inner = new Request(door, req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
       inner.headers.set("x-chat", chat); // which chat this is, for its pushes (#68): the Worker's word, not the client's
