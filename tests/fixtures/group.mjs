@@ -37,9 +37,10 @@ export function group(t, vars = {}, roomId = "main") {
   };
   const alarm = { at: null }; // when the room asked to be woken (#68)
   const room = new Room({ id: roomId, storage: { sql, setAlarm: (at) => { alarm.at = at; } }, getWebSockets: () => [...sockets] }, env);
-  const directory = new Directory({ storage: { sql: store(t) } }, env);
+  const dirSockets = new Set(), later = []; // later: what an object left running after it answered (waitUntil)
+  const directory = new Directory({ storage: { sql: store(t) }, getWebSockets: () => [...dirSockets] }, env);
   const chats = new Map();
-  function chatOf() { const sockets = new Set(); const c = new Chat({ storage: { sql: store(t) }, getWebSockets: () => [...sockets] }, env); c.sockets$ = sockets; return c; }
+  function chatOf() { const sockets = new Set(); const c = new Chat({ storage: { sql: store(t) }, getWebSockets: () => [...sockets], waitUntil: p => later.push(p) }, env); c.sockets$ = sockets; return c; }
   const google = { token: null, user: null, asked: [] }; // what the fake Google answers (#39)
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -97,6 +98,11 @@ export function group(t, vars = {}, roomId = "main") {
     const ws = { serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send: t.mock.fn(), close: t.mock.fn(() => c.sockets$.delete(ws)) };
     c.sockets$.add(ws); await c.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
   }
+  async function meSocket(session) { // a person's own socket for pushes (#68): what it was sent, parsed
+    const ws = { got: [], serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send(m) { this.got.push(JSON.parse(m)); }, close: t.mock.fn(() => dirSockets.delete(ws)) };
+    dirSockets.add(ws); await directory.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
+  }
+  const settle = async () => { while (later.length) await later.shift(); };
   // A Google account (#39), through the local-only fake sign-in: its session.
   async function user(email = "bob@gmail.com", name = "") {
     const r = await page(`/auth/google/fake?email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`);
@@ -107,5 +113,5 @@ export function group(t, vars = {}, roomId = "main") {
     const r = await worker.fetch(new Request("https://group.test" + path, { method, headers: { "content-type": "application/json", ...(token && { authorization: "Bearer " + token }) }, body: JSON.stringify(body) }), env);
     return { status: r.status, body: await r.json() };
   }
-  return { get, post, patch, remove, raw, login, connect, tryConnect, chatSocket, page, user, google, env, room, alarm, sockets, advance: ms => { now += ms; } };
+  return { get, post, patch, remove, raw, login, connect, tryConnect, chatSocket, meSocket, settle, page, user, google, env, room, alarm, sockets, advance: ms => { now += ms; } };
 }

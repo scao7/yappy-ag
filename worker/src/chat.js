@@ -17,6 +17,7 @@ export class Chat extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
     // Everyone who ever sat here, by their last name: who left or was removed still signs their old messages. Not a seat.
     this.sql.exec("CREATE TABLE IF NOT EXISTS known(id TEXT PRIMARY KEY, name TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); // id: which chat this is (a Durable Object knows only its hash)
     this.sql.exec("INSERT OR IGNORE INTO known(id, name) SELECT id, name FROM seat"); // chats from before
     this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
   }
@@ -46,10 +47,17 @@ export class Chat extends DurableObject {
     const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
     const name = this.sql.exec("SELECT name FROM known WHERE id = ?", sender).toArray()[0]?.name;
     this.tell({ id, at, sender, text, ...(name && { name }) });
+    this.said({ id, at, sender, text });
     const d = DECIDE.exec(text), row = d && this.approval(d[2]); // the person's word on a card, typed or from the page's buttons
     if (row && this.person() === sender)
       this.sql.exec("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending' AND at > ?", /^(同意|批准|allow)$/i.test(d[1]) ? "allow" : "deny", row.id, Date.now() - APPROVAL_MS);
     return id;
+  }
+  // #68: everyone seated here gets the new last line in their chat list (the directory holds their /me/ws), no asking.
+  said(last) {
+    const chat = this.sql.exec("SELECT v FROM meta WHERE k = 'id'").toArray()[0]?.v; if (!chat) return;
+    const ids = this.sql.exec("SELECT id FROM seat").toArray().map((r) => r.id);
+    this.ctx.waitUntil(this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/said", { method: "POST", body: JSON.stringify({ ids, chat, last }) })).catch(() => {}));
   }
   last() { return this.sql.exec("SELECT id, at, sender, text FROM msg ORDER BY id DESC LIMIT 1").toArray()[0] || null; }
   // Messages with who sent them by name (none for system notes): the reader needs no member list to sign them.
@@ -59,7 +67,8 @@ export class Chat extends DurableObject {
   }
 
   async fetch(req) {
-    const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
+    const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null"), named = req.headers.get("x-chat");
+    if (named) this.sql.exec("INSERT OR IGNORE INTO meta(k, v) VALUES ('id', ?)", named); // set by the Worker or the directory, never by a client
     // From the directory only: it marks its calls, and the Worker drops that mark from anything that comes from outside.
     if (url.pathname.startsWith("/internal/") && req.headers.get("x-internal") !== "directory") return json({ error: "not found" }, 404);
     if (url.pathname === "/internal/open" && req.method === "POST") { // seat these people (again): idempotent

@@ -148,10 +148,12 @@ export default {
       if (!chat || !CHAT.test(chat) || !may.includes(req.method)) return json({ error: "not found" }, 404);
       const door = new URL("https://chat/"); door.pathname = `/${g[2]}`; door.search = url.search;
       const inner = new Request(door, req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
+      inner.headers.set("x-chat", chat); // which chat this is, for its pushes (#68): the Worker's word, not the client's
       if (g[2] === "ws") return at.fetch(inner); // signs in with its first message
       const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""));
       return as ? at.fetch(inner, as) : json({ error: "sign in first" }, 401);
     }
+    if (url.pathname === "/me/ws") return dir.fetch(req); // a person's pushes (#68): signs in with its first message
     // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))

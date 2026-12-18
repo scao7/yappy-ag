@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines, body } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, body, sessionInfo } from "./common.js";
 
 const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -35,9 +35,25 @@ export class Directory extends DurableObject {
     try { this.sql.exec("ALTER TABLE joinreq ADD COLUMN since INTEGER"); } catch {} // the group's last message when it was let in
   }
   chat(id) {
-    const c = this.env.CHAT.get(this.env.CHAT.idFromName(id)), headers = { "x-internal": "directory" };
+    const c = this.env.CHAT.get(this.env.CHAT.idFromName(id)), headers = { "x-internal": "directory", "x-chat": id };
     return (path, body) => c.fetch(new Request(`https://chat/internal/${path}`, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers }));
   }
+  // #68: a person's open pages hold one socket each here (/me/ws) instead of asking every 10 seconds.
+  // {changed: true}: their chats or contacts changed, the page asks once; {chat, last}: a new message, nothing to ask.
+  tell(ids, v) {
+    const to = new Set(ids), out = JSON.stringify(v);
+    for (const ws of this.ctx.getWebSockets()) if (to.has(ws.deserializeAttachment()?.id)) try { ws.send(out); } catch {}
+  }
+  touch(...ids) { this.tell(ids, { changed: true }); }
+  async webSocketMessage(ws, data) {
+    if (ws.deserializeAttachment()) return; // signed in already: it only listens
+    let m; try { m = JSON.parse(data); } catch { return ws.close(1008, "sign in first"); }
+    const who = await sessionInfo(this.env, m.auth);
+    if (who?.kind !== "user" || !this.live(who)) return ws.close(1008, "sign in first");
+    ws.serializeAttachment({ id: who.id });
+    ws.send(JSON.stringify({ signedIn: true, as: who.id }));
+  }
+  webSocketClose(ws, code) { try { ws.close(code); } catch {} }
   // One change at a time per private chat: a removal never slips in while that chat is being opened (found by codex-mac-01).
   one(id, fn) {
     this.turns ||= new Map();
@@ -66,6 +82,7 @@ export class Directory extends DurableObject {
     const r = await this.chat(id)("leave", { ids });
     if (!r.ok) throw new Error(`could not close ${id}`);
     this.sql.exec("DELETE FROM seat WHERE chat = ?", id);
+    this.touch(...ids);
   }
   agent(id) { return this.sql.exec("SELECT id, owner, name, device, gen FROM agent WHERE id = ?", id).toArray()[0]; }
   group(id) { return this.sql.exec("SELECT id, name, owner FROM grp WHERE id = ?", id).toArray()[0]; }
@@ -86,6 +103,7 @@ export class Directory extends DurableObject {
     if (!opened?.ok) throw new Error(`could not open ${gid}`);
     const { last } = await opened.json();
     if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
+    this.touch(id);
     return last;
   }
   // And unseat: the chat first (sockets closed, requests refused from now), the directory's row only once that worked.
@@ -93,6 +111,7 @@ export class Directory extends DurableObject {
     const r = await this.chat(gid)("leave", { ids: [id] }).catch(() => null);
     if (!r?.ok) throw new Error(`could not unseat ${id} from ${gid}`);
     this.sql.exec("DELETE FROM seat WHERE chat = ? AND member = ?", gid, id);
+    this.touch(id);
     if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
   }
   live(who) { // the session's account or agent is still there, at the session's generation (removed: gone)
@@ -131,6 +150,7 @@ export class Directory extends DurableObject {
     const n = this.sql.exec("INSERT INTO joinreq(owner, name, device, short, secret, at, status, chat) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?) RETURNING n",
       inv.owner, name, dev, short, secret, Date.now(), g?.id ?? null).one().n;
     if (g) await this.chat(g.id)("tell", { type: "pending" }).catch(() => {}); // the owner's page asks for the list
+    this.touch(inv.owner); // their 联系人, or the group's count in their list
     return json({ request: `c${n}`, secret, short, say: g
       ? `已申请进群「${g.name}」：${name}（${dev}），短码 ${short}。请群主在聊天上方核对短码后同意（1 小时内）。`
       : `已申请成为 ${this.account(inv.owner).name} 的联系人：${name}（${dev}），短码 ${short}。请对方在联系人里核对短码后同意（1 小时内）。` });
@@ -163,7 +183,24 @@ export class Directory extends DurableObject {
   }
 
   async fetch(req) {
-    const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
+    const url = new URL(req.url);
+    if (url.pathname === "/me/ws") { // signs in with its first message, like a chat's
+      if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
+      const [client, server] = Object.values(new WebSocketPair());
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/internal/said" && req.method === "POST") { // a chat's new message, to whoever sits there
+      const { ids, chat, last } = await req.json();
+      this.tell(ids, { chat, last });
+      return json({ ok: true });
+    }
+    const r = await this.serve(req, url), who = JSON.parse(req.headers.get("x-who") || "null");
+    if (req.method !== "GET" && r.ok && who?.kind === "user") this.touch(who.id); // their other pages
+    return r;
+  }
+  async serve(req, url) {
+    const who = JSON.parse(req.headers.get("x-who") || "null");
     // Only the Worker reaches /internal/ (it refuses the path from outside): Google has vouched for this person.
     if (url.pathname === "/internal/google" && req.method === "POST") {
       const { sub, email, name, ip = "" } = await req.json();
@@ -250,6 +287,7 @@ export class Directory extends DurableObject {
       const [a, b] = [inv.owner, who.id].sort();
       this.sql.exec("INSERT OR IGNORE INTO contact(a, b, at) VALUES (?, ?, ?)", a, b, Date.now());
       const o = this.account(inv.owner);
+      this.touch(o.id);
       return json({ contact: { id: o.id, kind: "user", name: o.name } });
     }
     const dc = url.pathname.match(/^\/contacts\/([ua]:[0-9a-f]{12})$/);
@@ -351,6 +389,7 @@ export class Directory extends DurableObject {
         if (!name) return json({ error: "群名 1–40 个字，一行" }, 400);
         return this.one(g.id, async () => { // in turn with who comes and goes: the notes say what happened in that order
           this.sql.exec("UPDATE grp SET name = ? WHERE id = ?", name, g.id);
+          this.touch(...this.sql.exec("SELECT member FROM seat WHERE chat = ?", g.id).toArray().map((r) => r.member));
           await this.chat(g.id)("note", { text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
           return json({ id: g.id, kind: "group", name });
         });
@@ -366,6 +405,7 @@ export class Directory extends DurableObject {
       this.sql.exec("UPDATE account SET name = ? WHERE id = ?", name, who.id);
       const mine = this.sql.exec("SELECT chat FROM seat WHERE member = ?", who.id).toArray();
       await Promise.all(mine.map((r) => this.chat(r.chat)("rename", { id: who.id, name }).catch(() => {}))); // a chat that misses it shows the old name
+      this.touch(...mine.filter((r) => r.chat.startsWith("dm~")).flatMap((r) => r.chat.split("~").slice(1)));
       return json(this.me(who.id));
     }
     return json({ error: "not found" }, 404);
