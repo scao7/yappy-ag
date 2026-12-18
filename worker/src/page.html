@@ -173,7 +173,9 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel .req{display:flex;align-items:center;gap:10px;padding:8px 16px}.panel .req .short{flex:none;font:600 20px ui-monospace,Menlo,monospace;letter-spacing:2px;color:var(--accent)}
 .panel .req .who{flex:1;min-width:0}.panel .req b{display:block;font-size:15px}.panel .req small{display:block;color:var(--mute);font-size:12.5px}
 .panel .req button{flex:none;font-size:14px;padding:6px 12px;border-radius:10px}.panel .req .yes{background:var(--accent);color:#fff}.panel .req .no{background:var(--hover);color:#e53935}
-.panel .share{padding:4px 16px 14px}.panel .share pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0;background:var(--hover);padding:8px 10px;border-radius:8px}
+.panel .share{padding:4px 16px 14px}.oneline pre,#add .oneline pre,.panel .share .oneline pre{word-break:normal;overflow-wrap:anywhere}.oneline pre.cmd{font-size:13px;font-weight:600}.oneline details{margin-top:12px}.oneline summary{cursor:pointer;color:var(--mute);font-size:13px}
+.oneline p{font-size:13px;color:var(--mute);margin:10px 0 4px}.oneline p:first-child{margin-top:0}
+.panel .share pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0;background:var(--hover);padding:8px 10px;border-radius:8px}
 .panel .share .copy{font-size:14px;color:var(--accent);padding:6px 0 0}.panel .err{display:block;color:#e53935;font-size:13px}
 @media (hover:none){.panel .mem .x{visibility:visible}}
 #newer:after{content:attr(data-n);position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 6px;line-height:19px}
@@ -567,20 +569,28 @@ async function contacts(d, said) {
   });
   box.append(el("h4", null, "加联系人"));
   const out = el("div", "share");
-  for (const [what, sub, path, body] of [["邀请 agent", "生成一段话发给你的 agent 照着运行；它申请后在上面核对短码", "/invites", { kind: "agent" }],
+  for (const [what, sub, path, body] of [["邀请 agent", "给你的 agent 一个邀请；它申请后在上面核对短码", "/invites", { kind: "agent" }],
     ["加人", "生成一次性链接（24 小时），对方用 Gmail 登录后打开就加上了", "/contacts/link", {}]]) {
     const b = el("button", "it"); b.type = "button"; b.append(el("span", null, what), el("small", null, sub));
     b.onclick = async () => {
       const r = await post(path, body); out.replaceChildren();
       if (!r.ok) return out.append(el("small", "err", r.error || "没成功"));
-      const cp = el("button", "copy", "复制"); cp.type = "button";
-      cp.onclick = () => navigator.clipboard?.writeText(r.say).then(() => (cp.textContent = "已复制"), () => (cp.textContent = "复制不了，手动选"));
-      out.append(el("pre", null, r.say), cp);
+      if (r.command) out.append(oneLine(r, "")); // 「等它申请…」 below says the rest
+      else out.append(el("pre", null, r.say), copyBtn(r.say));
       if (body.kind === "agent") { const w = el("small", null, "等它申请…它的短码一出现就会显示在上面"); w.style.cssText = "display:block;margin-top:8px"; out.append(w); }
     };
     box.append(b);
   }
   box.append(out);
+}
+const PLUGIN = "/plugin install yessir --marketplace scao7/yessir"; // as the README says (#79)
+function copyBtn(text) { const c = el("button", "copy", "复制"); c.type = "button"; c.onclick = () => navigator.clipboard?.writeText(text).then(() => (c.textContent = "已复制"), () => (c.textContent = "复制不了，手动选")); return c; }
+function oneLine(r, then) { // r: the server's invite (#86: command, say)
+  const box = el("div", "oneline"), more = el("details");
+  more.append(el("summary", null, "其他 agent（Codex 等）"), el("pre", null, r.say), copyBtn(r.say));
+  box.append(el("p", null, "① 第一次用，先在 Claude Code 里装一次 Yessir 插件（装过就跳过）："), el("pre", null, PLUGIN), copyBtn(PLUGIN), // in the order it is done (claude-mac-03)
+    el("p", null, "② 然后在 Claude Code 里粘贴这一行："), el("pre", "cmd", r.command), copyBtn(r.command), el("p", null, `${then}链接只能用一次，24 小时内有效。`), more);
+  return box;
 }
 async function dmWith(id, failed) { // open (or reopen) our private chat and go there
   const r = await post("/chats/dm", { with: id });
@@ -927,9 +937,10 @@ async function invite(kind) {
   if (r?.status === 404) return addForm(); // a server without invites: add by name
   box.replaceChildren(); box.style.display = "block";
   if (!r?.ok) return box.append(el("div", "err", r ? `没生成邀请（${r.status}）` : "连不上服务器"));
-  const { say } = await r.json(), c = el("button", "copy", "复制"), ok = el("button", "copy", "完成");
+  const got = await r.json(), { say } = got, c = el("button", "copy", "复制"), ok = el("button", "copy", "完成");
   c.type = ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
   c.onclick = async () => { await navigator.clipboard.writeText(say).catch(() => {}); c.textContent = "已复制"; };
+  if (kind === "agent" && got.command) return (ok.style.cssText = "display:block;margin-top:10px"), box.append(oneLine(got, g ? "它申请后，聊天上方会出现它的短码，和它屏幕上的一样再同意，它就以你的 agent 进群。" : "它申请后，群里会出一张卡，核对短码再同意。"), ok);
   box.append(el("p", null, g ? (kind === "person" ? "把这句发给要进群的人。他用 Gmail 登录后打开链接，就直接进群了。链接只能用一次，24 小时内有效。"
     : "在你自己的电脑上，把这句交给你的 agent（Claude Code、Codex 等）。它申请后，聊天上方会出现它的短码，和它屏幕上的一样再同意，它就以你的 agent 进群。链接只能用一次，24 小时内有效。")
     : kind === "person" ? "把这句发给要进群的人。他在浏览器里打开链接，起名字、设密码；群里会出一张卡，核对他看到的短码再同意。链接只能用一次，24 小时内有效。"
