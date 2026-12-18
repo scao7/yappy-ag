@@ -168,7 +168,7 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .panel .mem{margin:0 6px;width:auto}.panel .mem .tick{margin-left:auto;width:18px;height:18px;accent-color:var(--accent);flex:none;pointer-events:none}
 .mem .plus{margin-left:auto;flex:none;white-space:nowrap;padding-left:8px;color:var(--accent);font-size:14px;font-weight:600}
-#add>.mem{margin:0 -10px;width:auto}
+#add>.mem{margin:0 -10px;width:auto}.mem .plus.bad{color:#e53935;white-space:normal;text-align:right;max-width:55%}
 .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 .panel .req{display:flex;align-items:center;gap:10px;padding:8px 16px}.panel .req .short{flex:none;font:600 20px ui-monospace,Menlo,monospace;letter-spacing:2px;color:var(--accent)}
 .panel .req .who{flex:1;min-width:0}.panel .req b{display:block;font-size:15px}.panel .req small{display:block;color:var(--mute);font-size:12.5px}
@@ -471,6 +471,7 @@ function snippet(m) { return plain(m).slice(0, 80); }
 // The chat list (#39): one chat until the server has more; it shows the last message like Telegram.
 const rows = new Map(), read = {}; // read: the last message seen in each chat, for its unread count
 const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
+const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
 function chatList() {
   const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
   rows.forEach((b, id) => { if (!chats.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
@@ -483,6 +484,7 @@ function chatList() {
       cx.append(r1, r2); b.append(dm ? avatar(c.peer) : el("div", "av", (c.name || "?")[0].toUpperCase()), cx);
     }
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
+    if (l && myOwn(l) && (read[c.id] ?? l.id) >= l.id - 1) read[c.id] = l.id; // 「Lea 把 helper 拉进了群」: what I did is not unread to me (a card still is)
     b.querySelector("b").textContent = c.kind === "dm" ? name(c.peer) : c.name; if (c.kind === "group") b.querySelector(".av").textContent = (c.name || "?")[0].toUpperCase(); b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : ""; // renamed; someone waits
     if (l && l.id > b.at) lastLine(b, l);
     const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
@@ -623,6 +625,7 @@ function openChat(id) {
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
   roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); delete log.dataset.none; document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
+  const ab = $("add"); ab.style.display = "none"; ab.dataset.kind = ""; // the last chat's invite or list of my agents is not this one's
   const g = document.querySelector("header .gav"), title = dm ? name(c.peer) : c.name, letter = dm ? glyph(c.peer) : (c.name || "?")[0].toUpperCase();
   g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; g.style.visibility = ""; document.querySelector("header .t b").textContent = title;
   $("info").querySelector(".hero .av").textContent = letter; $("info").querySelector(".hero b").textContent = title;
@@ -909,7 +912,7 @@ async function addMine(said) { // my own agents into my group in one tap (#712):
     r.onclick = async () => {
       if (r.dataset.busy) return; r.dataset.busy = "1"; plus.textContent = "加入中…";
       const res = await addAgents(gid, [a.id]); delete r.dataset.busy;
-      if (!res.added?.includes(a.id)) return (plus.textContent = res.ok ? (res.skipped?.[0]?.why || "没加上") : res.why);
+      if (!res.added?.includes(a.id)) { plus.classList.add("bad"); return (plus.textContent = res.ok ? (res.skipped?.[0]?.why || "没加上") : res.why); }
       r.remove(); refreshMembers(); if (!box.querySelector(".mem")) empty();
     };
     box.append(r);
@@ -1132,7 +1135,7 @@ async function start() {
     else if (m.members) { setRoster(m.members); online = m.online || m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); }
     else if (m.error) { status(m.error); setTimeout(head, 5000); if (m.text && !x.value.trim()) { x.value = m.text; grow(); } } // too fast: not sent, the text back in the box
     else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list
-    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) { refreshChats(); if (/加入了群|添加了成员|把群名改成了/.test(m.text)) $("add").style.display = "none"; } } } // came, left, renamed: the list, the title and who is online follow now
+    else if (m.id) { show(m); if (m.sender === "system") { if (acctGroup()) { refreshChats(); if (/加入了群|添加了成员|把群名改成了/.test(m.text) && $("add").dataset.kind !== "mine") $("add").style.display = "none"; } } } // came, left, renamed: the list, the title and who is online follow now
   };
   ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }
