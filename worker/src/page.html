@@ -31,6 +31,7 @@ aside h1{font-size:15px;margin:0;padding:18px 18px 10px}
 .mem small{display:block;color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mem.off .av{opacity:.55}.mem.off b{color:var(--mute)}
 .mem .x{margin-left:auto;flex:none;color:var(--mute);font-size:12px;padding:3px 8px;border-radius:8px;visibility:hidden}
+.mem .at{margin-left:auto;flex:none;width:34px;height:34px;border-radius:50%;color:var(--accent);font-weight:600;font-size:17px}.mem .at:hover{background:var(--hover)}.mem .at+.x{margin-left:0}
 .mem:hover .x,.mem .x.sure{visibility:visible}.mem .x:hover{background:var(--line)}.mem .x.sure{color:#e53935}
 .mem.add{color:var(--accent)}.mem.add .av{background:none;border:1.5px dashed currentColor;color:var(--accent);font-size:22px;font-weight:400}
 #add{display:none;padding:4px 16px 14px}#add form{display:flex;gap:6px;padding:0}
@@ -139,6 +140,7 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 #doing .dots{display:inline-flex;gap:2px;flex:none}#doing .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
 #doing .dots i:nth-child(2){animation-delay:.2s}#doing .dots i:nth-child(3){animation-delay:.4s}@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 main:has(#doing.on) #newer{bottom:118px}
+@media (min-width:1276px){main:has(.panel.on){padding-right:360px}main:has(.panel.on) #newer{right:378px}} /* as Telegram (#433, #447): wide, the chat and its input make room for the panel; narrower, the panel lies over the chat */
 .panel{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}.panel.on{display:flex}
 .panel .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}.panel .top b{font-size:16px}
 .panel .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}.panel .close:hover{background:var(--hover)}
@@ -651,6 +653,11 @@ function members() {
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
+    if (n !== me) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
+      const at = el("button", "at", "@"); at.type = "button"; at.title = `@${n}`;
+      at.onclick = (e) => { e.stopPropagation(); if (!matchMedia("(min-width:1276px)").matches) $("info").classList.remove("on"); mention(n); };
+      r.append(at);
+    }
     if (n !== me && n !== "human" && roster && (owner() || owners[n] === me)) {
       const x = el("button", "x", "×"); x.type = "button"; x.title = "移出群";
       x.onclick = async (e) => {
