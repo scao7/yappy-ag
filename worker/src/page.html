@@ -1079,7 +1079,6 @@ function head() {
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
   status((roster ? `${roster.length + (roster.includes(me) ? 0 : 1)} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
 }
-const oldGroup = () => fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null); // the old group: has it a password, has it moved (#94)
 async function signIn(why) {
   $("ppl").hidden = $("newg").hidden = $("meb").hidden = true; if (["contacts", "newgroup"].includes($("prof").dataset.n)) $("prof").classList.remove("on"); // signed out: no contacts, no groups to make
   const old = await oldGroup(), pw = old?.password, gone = old?.moved; // gone (#94): the old group moved into an account; nothing to sign in to there
@@ -1096,6 +1095,7 @@ async function signIn(why) {
   if (!gone) { const o = el("a", "small", pw ? "群主用密码登录" : gh ? "群主用 GitHub 登录" : "设置群主密码"); o.href = pw || !gh ? "/signin" : "/auth/github"; card.append(o); }
   $("hello").replaceChildren(card); $("hello").classList.add("on");
 }
+function oldGroup() { return fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null); } // the old group: has it a password, has it moved (#94)
 let mine = null; // my account: { id, name, email }
 async function whoAmI() { // an account: who is signed in, top left; the first time here, the name others will see (Telegram asks it at sign-up)
   const r = await fetch("/me", { headers: auth() }).catch(() => null); if (!r?.ok) return; // resolves once the name is settled: a link opened before waits for it
