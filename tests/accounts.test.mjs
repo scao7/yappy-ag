@@ -8,7 +8,7 @@ test("a Google account keeps one id, starts with its Google name and renames its
   const g = group(t);
   const bob = await g.user("bob@gmail.com", "Bob Chen");
   const me = await g.get("/me", bob);
-  assert.match(me.id, /^u[0-9a-f]{12}$/);
+  assert.match(me.id, /^u:[0-9a-f]{12}$/);
   assert.deepEqual(me, { id: me.id, kind: "user", name: "Bob Chen", email: "bob@gmail.com" });
 
   assert.equal((await g.patch("/me", bob, { name: "  小鲍  " })).name, "小鲍");
@@ -25,7 +25,7 @@ test("a Google account keeps one id, starts with its Google name and renames its
   assert.notEqual(c.id, me.id);
 });
 
-test("an account never reaches the old group, not even through an agent with its id for a name", async t => {
+test("an account never reaches the old group, and no agent there can be named like it", async t => {
   const g = group(t);
   const { session: human } = await g.post("/human/setup", null, { password: "owner-password" });
   const bob = await g.user("bob@gmail.com", "Bob");
@@ -37,8 +37,8 @@ test("an account never reaches the old group, not even through an agent with its
   await g.post("/invites", bob, {}, 404);
   assert.equal((await g.get("/history", human)).some(m => m.text === "hi"), false);
 
-  // The group has an agent named exactly like bob's id: bob's session still does not sign in as it.
-  await g.post("/members", human, { id });
+  // No agent of the old group can be named like bob's id (ids carry a colon, names never do), and bob's socket is refused.
+  await g.post("/members", human, { id }, 400);
   const ws = await g.tryConnect(bob);
   assert.equal(ws.close.mock.callCount(), 1);
   assert.equal(ws.close.mock.calls[0].arguments[0], 1008);
@@ -99,7 +99,7 @@ test("the directory's own door is closed from outside, and a doctored session is
   const bob = await g.user("bob@gmail.com");
   const [kind, id, gen, exp, sig] = bob.split("~");
   await g.get("/me", [kind, id, gen, String(Number(exp) + 1), sig].join("~"), 401);
-  await g.get("/me", ["user", "u000000000000", gen, exp, sig].join("~"), 401);
+  await g.get("/me", ["user", "u:000000000000", gen, exp, sig].join("~"), 401);
   await g.get("/me", null, 401);
 });
 
@@ -115,5 +115,20 @@ test("a well-signed session still needs its account, at its generation", async t
   const [, id, gen, exp] = (await g.user("bob@gmail.com")).split("~");
   assert.equal((await g.get("/me", await signed("user", id, gen, exp))).id, id); // the helper signs like the Worker
   await g.get("/me", await signed("user", id, "an-older-generation", exp), 401);
-  await g.get("/me", await signed("user", "u0123456789ab", gen, exp), 401);
+  await g.get("/me", await signed("user", "u:0123456789ab", gen, exp), 401);
+});
+
+test("a person cannot take the name of an agent or a person already in the group, in any case (found by claude-mac-01)", async t => {
+  const g = group(t); // the group starts with the agent alice
+  const { session: human } = await g.post("/human/setup", null, { password: "owner-password" });
+  const { link } = await g.post("/invites", human, { kind: "person" });
+  const { request } = await g.post("/join", null, { invite: link.split("/").pop(), id: "carol", password: "carol-password" });
+  await g.post(`/join/${request}`, human, { decision: "allow" });
+
+  const bob = await g.user("bob@gmail.com", "Bob");
+  for (const name of ["alice", "ALICE", "Carol"]) await g.patch("/me", bob, { name }, 409);
+  assert.equal((await g.patch("/me", bob, { name: "alice2" })).name, "alice2");
+
+  assert.equal((await g.get("/me", await g.user("x@gmail.com", "Alice"))).name, "x"); // Google's name is taken: the address instead
+  assert.match((await g.get("/me", await g.user("alice@gmail.com", "alice"))).name, /^用户\d{4}$/); // both taken
 });

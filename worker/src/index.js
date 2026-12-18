@@ -120,9 +120,9 @@ export default {
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
     };
     if (url.pathname === "/auth/google" && env.GOOGLE_CLIENT_ID) {
-      const state = crypto.randomUUID(), to = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-      to.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${url.origin}/auth/google/callback`, response_type: "code", scope: "openid email profile", state, prompt: "select_account" });
-      return new Response(null, { status: 302, headers: { location: to, "set-cookie": `gst=${state}; Path=/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=600` } });
+      const state = crypto.randomUUID(), go = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      go.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${url.origin}/auth/google/callback`, response_type: "code", scope: "openid email profile", state, prompt: "select_account" });
+      return new Response(null, { status: 302, headers: { location: go, "set-cookie": `gst=${state}; Path=/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=600` } });
     }
     if (url.pathname === "/auth/google/callback" && env.GOOGLE_CLIENT_ID) {
       const state = (req.headers.get("cookie") || "").match(/(?:^|;\s*)gst=([\w-]+)/)?.[1];
@@ -331,6 +331,8 @@ export class Room extends DurableObject {
     if (mem) return json({ member: this.isMember(mem[1]) });
     const iv = url.pathname.match(/^\/internal\/invite\/(\w+)$/);
     if (iv) return json({ kind: this.sql.exec("SELECT kind FROM invite WHERE code = ?", iv[1]).toArray()[0]?.kind ?? null });
+    const nm = url.pathname.match(/^\/internal\/name\/(.+)$/); // the directory asks: does an agent or a person here go by this name, any case?
+    if (nm) return json({ taken: this.sql.exec("SELECT 1 FROM member WHERE lower(id) = lower(?1) UNION ALL SELECT 1 FROM person WHERE lower(id) = lower(?1) LIMIT 1", decodeURIComponent(nm[1])).toArray().length > 0 });
     if (url.pathname === "/person/login" && req.method === "POST") return this.personLogin(req);
     if (url.pathname !== "/ws" && !this.live(who)) return json({ error: "sign in first" }, 401);
     if (url.pathname === "/ws") {

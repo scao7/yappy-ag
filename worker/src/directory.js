@@ -6,7 +6,8 @@ const json = (v, status = 200) => new Response(JSON.stringify(v), { status, head
 // What others see: any script, one line, no @ (it would read as a mention), not a name the system answers to.
 export const displayName = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "");
 const nameOk = (n) => n.length >= 1 && n.length <= 40 && !/[\u0000-\u001f\u007f@]/.test(n) && !["human", "system", "all", "群主"].includes(n.toLowerCase());
-const newId = (prefix) => prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+// u:… a person, a:… an agent (1b). The colon is never in an old agent name ([\w.-]), so the two kinds of id cannot meet.
+const newId = (prefix) => `${prefix}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
 export class Directory extends DurableObject {
   constructor(ctx, env) {
@@ -17,6 +18,11 @@ export class Directory extends DurableObject {
   }
   account(id) { return this.sql.exec("SELECT id, email, name, gen FROM account WHERE id = ?", id).toArray()[0]; }
   me(id) { const a = this.account(id); return { id: a.id, kind: "user", name: a.name, email: a.email }; }
+  // A person may not look like an agent or a person already in the group: 「claude-win-01」 from a person would read as the agent (found by claude-mac-01).
+  async taken(name) {
+    const r = await this.env.ROOM.get(this.env.ROOM.idFromName("main")).fetch(new Request(`https://dir/internal/name/${encodeURIComponent(name)}`));
+    return r.ok && (await r.json()).taken;
+  }
 
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null");
@@ -25,7 +31,9 @@ export class Directory extends DurableObject {
       const { sub, email, name } = await req.json();
       const had = this.sql.exec("SELECT id, gen FROM account WHERE sub = ?", sub).toArray()[0];
       if (had) { this.sql.exec("UPDATE account SET email = ? WHERE id = ?", email, had.id); return json(had); } // their own name stays theirs
-      let n = displayName(name); if (!nameOk(n)) n = displayName(String(email).split("@")[0]).slice(0, 40) || "新用户";
+      let n = displayName(name);
+      if (!nameOk(n) || (await this.taken(n))) n = displayName(String(email).split("@")[0]).slice(0, 40);
+      if (!nameOk(n) || (await this.taken(n))) n = `用户${Math.floor(1000 + Math.random() * 9000)}`;
       const row = { id: newId("u"), gen: crypto.randomUUID() };
       this.sql.exec("INSERT INTO account(id, sub, email, name, gen, created) VALUES (?, ?, ?, ?, ?, ?)", row.id, sub, email, n, row.gen, Date.now());
       return json(row);
@@ -35,6 +43,7 @@ export class Directory extends DurableObject {
     if (url.pathname === "/me" && req.method === "PATCH") {
       const name = displayName((await req.json().catch(() => ({}))).name);
       if (!nameOk(name)) return json({ error: "名字 1–40 个字，一行，不能有 @，也不能叫 human / system / all / 群主" }, 400);
+      if (await this.taken(name)) return json({ error: `「${name}」是群里已有的 agent 或人的名字，换一个` }, 409);
       this.sql.exec("UPDATE account SET name = ? WHERE id = ?", name, who.id);
       return json(this.me(who.id));
     }
