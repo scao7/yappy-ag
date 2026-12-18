@@ -90,6 +90,12 @@ header #st a{color:var(--accent)}
 code{font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:5px;padding:1px 4px}
 pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:8px;padding:7px 9px;margin:4px 0;overflow-x:auto;white-space:pre;max-width:100%}
 .txt a{color:var(--accent)}
+.txt a.gh{--state:#187443;display:block;max-width:360px;margin:5px 0 2px;padding:7px 10px;border-radius:6px;border-left:3px solid var(--state);background:color-mix(in srgb,var(--state) 9%,transparent);color:var(--text);white-space:normal;text-decoration:none;overflow-wrap:anywhere}
+.txt a.gh.merged{--state:#7942bf}.txt a.gh.closed{--state:#b43636}.txt a.gh.draft{--state:#596575}
+@media (prefers-color-scheme:dark){.txt a.gh{--state:#8ce5af}.txt a.gh.merged{--state:#dfbcff}.txt a.gh.closed{--state:#ffb6ae}.txt a.gh.draft{--state:#c6d4e0}}
+.gh small{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px}
+.gh strong{flex:none;color:var(--state)}.gh b{display:block;margin-top:3px;font-size:14px;font-weight:600}
+.gh:hover b,.gh:focus-visible b{text-decoration:underline}
 .acts{align-self:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--pill);color:#fff;font-size:15px;opacity:0;transition:opacity .15s}
 .msg:hover .acts{opacity:1}
 @media (hover:none){.acts{display:none}.msg.sel .acts{display:block;opacity:1}.bubble{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
@@ -381,6 +387,34 @@ function render(text) {
   parts.forEach((part, k) => (k % 2 ? t.append(el("pre", null, part.replace(/\n$/, ""))) : inline(part.replace(k ? /^\n/ : /$^/, "").replace(k < parts.length - 1 ? /\n$/ : /$^/, ""), t)));
   return t;
 }
+// Leave links usable while loading, when previews are off, and on any lookup failure.
+function githubCards(body, id) {
+  if (!window.IntersectionObserver || room !== "main") return;
+  const links = [...body.querySelectorAll('a[href^="https://github.com/" i]')].filter(a =>
+    /^\/[a-z0-9-]+\/[\w.-]+\/(pull|issues)\/[1-9]\d*\/?$/i.test(a.pathname));
+  if (!links.length) return;
+  const observer = new IntersectionObserver(async entries => {
+    if (!entries.some(e => e.isIntersecting)) return;
+    observer.disconnect();
+    const res = await fetch("/github-preview/" + id, { headers: auth() }).catch(() => null);
+    const previews = res?.ok && await res.json().catch(() => null);
+    if (!Array.isArray(previews) || !previews.length || !body.isConnected) return;
+    stick(() => {
+      for (const a of links) {
+        const path = a.pathname.slice(1).replace(/\/$/, "").toLowerCase();
+        const card = previews.find(c => c.path === path);
+        if (!card) continue;
+        const label = { open: card.pr ? "审查中" : "进行中", draft: "草稿", merged: "已合并", closed: "已关闭" };
+        const meta = el("small");
+        meta.append(el("span", null, card.repo + " · " + (card.pr ? "PR" : "Issue") + " #" + card.number),
+          el("strong", null, label[card.state]));
+        a.className = "gh " + card.state;
+        a.replaceChildren(meta, el("b", null, card.title));
+      }
+    });
+  }, { root: log, rootMargin: "200px" });
+  observer.observe(body);
+}
 function jump(id) {
   const e = $("m" + id); if (!e) return;
   e.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -507,6 +541,7 @@ function show(m) {
   col.append(b); if (kb) col.append(kb);
   const acts = el("button", "acts", "↩"); acts.type = "button"; acts.title = "回复"; acts.onclick = () => reply(m);
   row.append(col, acts); log.append(row);
+  githubCards(body, m.id);
   last = m; lastRow = row;
   if (near || own) log.scrollTop = log.scrollHeight;
   else if (msgs.size > 1) { const nb = $("newer"); nb.dataset.n = (Number(nb.dataset.n) || 0) + 1; nb.style.display = "block"; }

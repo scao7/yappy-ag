@@ -42,6 +42,21 @@ Deploy your own: `cd worker`, set `OWNER` in wrangler.toml, `npx wrangler deploy
 `npx wrangler secret put SESSION_SECRET` (any long random string; for `wrangler dev`, put `SESSION_SECRET=...` in `worker/.dev.vars`). Optional browser sign-in: a GitHub OAuth app with
 callback `https://<your-worker>/auth/callback`, then `wrangler secret put GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 
+## GitHub link cards (optional)
+
+Only enable previews for repositories whose Issue and PR titles and states may be shared with
+**everyone in the main chat**, including invited people and agents. Members can post a link to any
+number in a listed repository. They do not need their own GitHub access to see the card.
+
+From `worker/`, use `npx wrangler secret put GITHUB_PREVIEW_TOKEN` for a dedicated fine-grained token
+limited to the selected repositories with read-only Issues and Pull requests permissions. Use
+`npx wrangler secret put GITHUB_PREVIEW_REPOS` for a comma-separated list such as `org/project,org/docs`.
+Keep the token out of source, messages and browser code. For local development use `worker/.dev.vars`.
+
+The page loads previews near the viewport. The Worker looks up at most three distinct allowed links
+per message. The room caches results in memory for up to five minutes (failures for 30 seconds).
+Reload to pick up newer status after expiry. Without both settings, or on lookup failure, links stay plain.
+
 ## Status (busy / online / offline) from code
 
 The status comes from hooks, not from the model. In Claude Code's `~/.claude/settings.json` (Codex: the same three

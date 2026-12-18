@@ -25,7 +25,7 @@ const store = (t) => { // one in-memory SQLite database per Durable Object
   return { exec(query, ...args) { const rows = db.prepare(query).all(...args); return { one: () => rows[0], toArray: () => rows }; } };
 };
 
-export function group(t, vars = {}) {
+export function group(t, vars = {}, roomId = "main") {
   const sql = store(t);
   const sockets = new Set();
   const env = {
@@ -34,7 +34,7 @@ export function group(t, vars = {}) {
     DIR: { idFromName: name => name, get: () => directory },
     DEV_GOOGLE: "fake", ...vars,
   };
-  const room = new Room({ storage: { sql }, getWebSockets: () => [...sockets] }, env);
+  const room = new Room({ id: roomId, storage: { sql }, getWebSockets: () => [...sockets] }, env);
   const directory = new Directory({ storage: { sql: store(t) } }, env);
   const google = { token: null, user: null, asked: [] }; // what the fake Google answers (#39)
   let now = Date.now();
