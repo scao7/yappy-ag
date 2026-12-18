@@ -133,6 +133,8 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 #doing .dots{display:inline-flex;gap:2px;flex:none}#doing .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
 #doing .dots i:nth-child(2){animation-delay:.2s}#doing .dots i:nth-child(3){animation-delay:.4s}@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 main:has(#doing.on) #newer{bottom:118px}
+@media (min-width:761px){main:has(.panel.on){padding-right:360px}main:has(.panel.on) #newer{right:378px}} /* a panel is a column beside the chat, not over its input (#433) */
+@media (min-width:761px) and (max-width:999px){body:has(.panel.on) aside{display:none}} /* too narrow for three columns: the chat list steps aside, as in Telegram */
 .panel{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}.panel.on{display:flex}
 .panel .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}.panel .top b{font-size:16px}
 .panel .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}.panel .close:hover{background:var(--hover)}
@@ -482,9 +484,9 @@ function show(m) {
   if (!head && lastRow) lastRow.classList.remove("tail");
   const row = el("div", "msg tail" + (own ? " own" : "") + (head ? " head" : ""));
   row.id = "m" + m.id;
-  if (!own) { const a = avatar(m.sender); a.onclick = () => profile(m.sender); row.append(a); }
+  if (!own) { const a = avatar(m.sender); a.title = `@${m.sender}`; a.onclick = () => mention(m.sender); row.append(a); } // tap the face to @ them (#433)
   const col = el("div", "col" + (cm || (!own && CHOICE.test(m.text)) ? " wide" : "")), b = el("div", "bubble"); CHOICE.lastIndex = 0;
-  if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.style.color = color(m.sender); nm.onclick = () => mention(m.sender); b.append(nm); }
+  if (head && !own) { const nm = el("span", "nm", name(m.sender)); nm.style.color = color(m.sender); nm.title = "看资料"; nm.onclick = () => profile(m.sender); b.append(nm); }
   if (parent) {
     const q = el("button", "quote"); q.type = "button"; q.style.setProperty("--qc", color(parent.sender));
     q.append(el("b", null, name(parent.sender)), el("span", null, snippet(parent))); q.onclick = () => jump(parent.id); b.append(q);
