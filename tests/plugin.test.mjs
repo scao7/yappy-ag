@@ -12,6 +12,10 @@ test("the repository is the marketplace and the plugin: yessir, from ./", () => 
   assert.equal(plugin.name, "yessir");
   assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [["yessir", "./"]]);
   assert.ok(market.name && market.owner?.name);
+  assert.equal(plugin.license, "MIT"); assert.ok(plugin.author?.name);
+  // No version, here or in the marketplace: Claude Code then versions it by commit, so every merge reaches /plugin update.
+  // A version would hold everyone on it until someone remembers to raise it (code.claude.com, plugins: host-marketplace).
+  assert.equal(plugin.version, undefined); assert.ok(market.plugins.every((p) => p.version === undefined));
 });
 
 test("the plugin's hooks are install-hooks' own, each run with --plugin so it steps aside for one set up by hand", () => {

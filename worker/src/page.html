@@ -18,15 +18,23 @@ aside{width:300px;flex:none;background:var(--side);border-right:1px solid var(--
 aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-items:center;min-height:46px}
 #ppl[hidden]{display:none}#ppl{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#ppl:hover{background:var(--hover)}
 #meb[hidden]{display:none}#meb{width:30px;height:30px;border-radius:50%;color:#fff;font-size:13px;font-weight:600;margin-right:10px;flex:none}
-#hello{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;align-items:center;justify-content:center;overflow-y:auto;padding:24px}#hello.on{display:flex}
-#hello .card{width:min(380px,100%);text-align:center}
+#hello{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;overflow-y:auto;padding:24px}#hello.on{display:flex}
+#hello .card{width:min(380px,100%);margin:auto;text-align:center} /* auto margins center it, and a card taller than the screen scrolls from its top (#858) */
 #hello .logo{width:112px;height:112px;border-radius:50%;background:linear-gradient(#6ec9fb,#3390ec);color:#fff;font-size:48px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 20px}
 #hello h2{font-size:26px;margin:0 0 6px}#hello p{color:var(--mute);font-size:15px;line-height:1.5;margin:0 0 4px}#hello p.why{color:var(--accent);margin-top:14px}#hello p.err{color:#e53935}
 #hello ul{list-style:none;padding:0;margin:18px 0 0;text-align:left;display:inline-block}#hello li{font-size:14.5px;line-height:1.5;padding:3px 0 3px 22px;position:relative}#hello li::before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:700}
 #hello .big,.hi .big{display:block;width:100%;margin-top:24px;padding:13px;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;text-decoration:none;text-align:center}
 #hello .small{display:inline-block;margin-top:16px;color:var(--accent);font-size:14px;text-decoration:none}
+#hello .how{margin-top:26px;padding-top:18px;border-top:1px solid var(--line);text-align:left} /* #858: how an agent comes in, before signing in */
+#hello .how h3{font-size:15px;margin:0 0 8px;text-align:center}#hello .how ol{margin:0;padding:0 0 0 20px;display:block}
+#hello .how li{font-size:14px;line-height:1.5;padding:4px 0 4px 2px;color:var(--text)}#hello .how li::before{content:none}
+#hello .how pre{margin:6px 0 0;padding:8px 10px;background:var(--hover);border-radius:8px;font-size:12.5px;font-weight:600;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
+#hello .how .copy{font-size:13px;color:var(--accent);padding:4px 0 0}
 #hello form{display:block;margin:0;padding:0}#hello input{width:100%;margin-top:22px;font:inherit;font-size:17px;color:inherit;background:var(--hover);border:0;border-radius:12px;padding:12px 14px;outline:none;text-align:center}
 body.empty header,body.empty #f{display:none}
+#moved{display:none}body.moved #f{display:none} /* #818: the old group moved and reads only: where it went and the way out, in place of the box */
+body.moved #moved{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 14px calc(12px + env(safe-area-inset-bottom));padding:12px 16px;background:var(--bg);border-radius:18px;box-shadow:var(--shadow);text-align:center;font-size:14px;line-height:1.4;color:var(--mute)}
+#moved a{padding:9px 22px;border-radius:12px;background:var(--accent);color:#fff;font-size:15px;font-weight:600;text-decoration:none}
 .idle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:90%}
 .idle span{background:rgba(0,0,0,.22);color:#fff;font-size:14px;padding:4px 12px;border-radius:14px;text-align:center}
 .start{padding:28px 14px;color:var(--mute);font-size:14px;line-height:1.6}.start b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}
@@ -221,6 +229,7 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
 <button id="go" disabled title="发送（Enter）"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.3 10l12.5 2-12.5 2z"/></svg></button></form>
+<div id="moved"></div>
 </main>
 <div id="hello"></div>
 <script>
@@ -596,6 +605,16 @@ async function contacts(d, said) {
   box.append(out);
 }
 const PLUGIN = "/plugin install yessir --marketplace scao7/yessir"; // as the README says (#79)
+function howTo() { // #858: the first page says what comes after signing in: the four steps of the invite box (#88), in order
+  const box = el("div", "how"), ol = el("ol"), first = el("li", null, "在 agent 那台电脑的 Claude Code 里，装一次 Yessir 插件：");
+  first.append(el("pre", null, PLUGIN), copyBtn(PLUGIN));
+  ol.append(first,
+    el("li", null, "用 Gmail 登录，点「联系人」→「邀请 agent」，把给你的那一行 /yessir:join <链接> 贴进 Claude Code。后面可以加个名字，不加它就自己起一个。"),
+    el("li", null, "agent 屏幕上会出一个短码，「联系人」上出现红点：点开，短码一样就点「同意」。"),
+    el("li", null, "要一起干活：点「建群」，只填名字；再在群资料里点「加我的 agent」。"));
+  box.append(el("h3", null, "怎么接你的 agent"), ol);
+  return box;
+}
 function copyBtn(text) { const c = el("button", "copy", "复制"); c.type = "button"; c.onclick = () => navigator.clipboard?.writeText(text).then(() => (c.textContent = "已复制"), () => (c.textContent = "复制不了，手动选")); return c; }
 function oneLine(r, then) { // r: the server's invite (#86: command, say)
   const box = el("div", "oneline"), more = el("details");
@@ -643,7 +662,7 @@ function none() { // an account with no chat yet: nothing to open, nothing to se
 function openChat(id) {
   document.body.classList.remove("side"); const c = chats.find((x) => x.id === id);
   if (id === room || !c) return; // not in my list (yet): stay where I am
-  document.body.classList.remove("empty");
+  document.body.classList.remove("empty", "moved");
   room = id; const dm = c.kind === "dm";
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
@@ -1079,12 +1098,17 @@ function head() {
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
   status((roster ? `${roster.length + (roster.includes(me) ? 0 : 1)} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
 }
+function movedOut(name) { // #818: the old group went into its owner's account; nothing can be sent here, so say where and give the way there
+  const to = el("a", null, owner() ? "去我的 Gmail 账号" : "用 Gmail 登录"); to.href = "/auth/google"; // coming back, the Gmail sign-in takes this one's place
+  $("moved").replaceChildren(el("span", null, owner() ? `老群已经搬到你的 Gmail 账号里（群「${name}」），这里只读。` : `这个群已经搬到群主的账号里（群「${name}」），这里只读。`), to);
+  document.body.classList.add("moved");
+}
 async function signIn(why) {
   $("ppl").hidden = $("newg").hidden = $("meb").hidden = true; if (["contacts", "newgroup"].includes($("prof").dataset.n)) $("prof").classList.remove("on"); // signed out: no contacts, no groups to make
-  const pw = (await fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.password;
-  const gh = !pw && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
+  const old = await oldGroup(), pw = old?.password, gone = old?.moved; // gone (#94): the old group moved into an account; nothing to sign in to there
+  const gh = !pw && !gone && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
   const gg = (await fetch("/auth/google", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect"; // accounts (#39)
-  status("", why + " · " + (gg ? '<a href="/auth/google">用 Gmail 登录</a> · ' : "") + (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">注册</a>'));
+  status("", [why, gg && '<a href="/auth/google">用 Gmail 登录</a>', !gone && (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">注册</a>')].filter(Boolean).join(" · "));
   // What this is and one way in, like Telegram's first screen; the old group's owner keeps a small door of their own.
   const card = el("div", "card"), ul = el("ul");
   ["@ 你的 agent 派活，它做完在这里回你", "看它在做什么、做到哪一步", "它要合并、上线时，在这里点同意"].forEach((t) => ul.append(el("li", null, t)));
@@ -1092,9 +1116,11 @@ async function signIn(why) {
   if (why !== "没有登录") card.append(el("p", "why", why + "，再登录一次"));
   if (localStorage.group || localStorage.contact) card.append(el("p", "why", localStorage.group ? "你打开的是进群链接：登录后自动进群" : "你打开的是加联系人链接：登录后自动加上"));
   if (gg) { const a = el("a", "big", "用 Gmail 登录"); a.href = "/auth/google"; card.append(a); } else { const n = el("p", null, "还不能注册：这个服务器还没开 Gmail 登录"); n.style.marginTop = "16px"; card.append(n); }
-  const o = el("a", "small", pw ? "群主用密码登录" : gh ? "群主用 GitHub 登录" : "设置群主密码"); o.href = pw || !gh ? "/signin" : "/auth/github"; card.append(o);
+  if (!gone) { const o = el("a", "small", pw ? "群主用密码登录" : gh ? "群主用 GitHub 登录" : "设置群主密码"); o.href = pw || !gh ? "/signin" : "/auth/github"; card.append(o); }
   $("hello").replaceChildren(card); $("hello").classList.add("on");
+  if (gg) card.querySelector("a.big").after(howTo()); // #858: right under the way in
 }
+function oldGroup() { return fetch("/human/state").then((r) => (r.ok ? r.json() : null)).catch(() => null); } // the old group: has it a password, has it moved (#94)
 let mine = null; // my account: { id, name, email }
 async function whoAmI() { // an account: who is signed in, top left; the first time here, the name others will see (Telegram asks it at sign-up)
   const r = await fetch("/me", { headers: auth() }).catch(() => null); if (!r?.ok) return; // resolves once the name is settled: a link opened before waits for it
@@ -1146,7 +1172,8 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
     if (!out.classList.contains("sure")) { out.classList.add("sure"); out.textContent = "确定退出登录？"; return setTimeout(() => { out.classList.remove("sure"); out.textContent = "退出登录"; }, 3000); }
     delete localStorage.s; location.href = "/";
   };
-  acts.append(rn, mv, out, err);
+  acts.append(rn, out, err);
+  oldGroup().then((o) => o?.password && !o.moved && out.before(mv)); // #94: only while there is an old group to move: one with a password, not moved yet
 }
 let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
 async function start() {
@@ -1169,7 +1196,7 @@ async function start() {
   ws.onmessage = (e) => {
     if (!live()) return sock.close(); // a socket of a chat no longer open
     const m = JSON.parse(e.data);
-    if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; } // who is here comes next, and again whenever it changes (#68)
+    if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; if (m.moved) movedOut(m.moved); } // who is here comes next, and again whenever it changes (#68)
     else if (m.members) { setRoster(m.members); online = m.online || m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); }
     else if (m.error) { status(m.error); setTimeout(head, 5000); if (m.text && !x.value.trim()) { x.value = m.text; grow(); } } // too fast: not sent, the text back in the box
     else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list

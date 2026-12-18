@@ -263,7 +263,7 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO human(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, String(v));
   }
   async humanRoutes(req, url) {
-    if (url.pathname === "/human/state") return json({ password: !!this.kv("hash"), gen: this.kv("gen") ?? "-" });
+    if (url.pathname === "/human/state") return json({ password: !!this.kv("hash"), gen: this.kv("gen") ?? "-", moved: !!this.kv("moved") }); // moved (#94): the page stops offering the old group
     const { password } = await body(req);
     if (typeof password !== "string" || password.length < 8 || password.length > 200) return json({ error: "密码至少 8 位" }, 400);
     if (url.pathname === "/human/setup") {
@@ -549,7 +549,7 @@ export class Room extends DurableObject {
       if (!this.live(who)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
       if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
-      ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
+      ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id, moved: this.kv("moved") ?? undefined })); // moved (#818): the page shows the way out
       const before = this.pushed; this.pushRoster();
       if (this.pushed === before) ws.send(this.pushed); // nobody else's view changed (another tab of mine): this page still needs it
       return;

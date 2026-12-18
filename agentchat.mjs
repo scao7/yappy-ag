@@ -85,7 +85,8 @@ async function where(id) {
   if (!contact(await session(id))) return [{ chat: "", at: "", kind: "old", title: "", me: id, name: async (n) => n }];
   const me = await api(id, "/me"), names = { [me.id]: me.name, [me.owner.id]: me.owner.name };
   const dm = await api(id, "/chats/dm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ with: me.owner.id }) });
-  const all = [{ chat: dm.id, at: chatAt(dm.id), kind: "dm", title: me.owner.name, person: me.owner.name, me: me.id, name: async (n) => names[n] || n }];
+  // since 0: all of it is for this agent, so what its person said before its first listen here still rings (found by claude-mac-03)
+  const all = [{ chat: dm.id, at: chatAt(dm.id), kind: "dm", title: me.owner.name, person: me.owner.name, me: me.id, name: async (n) => names[n] || n, since: 0 }];
   for (const c of (await api(id, "/chats")).filter((c) => c.kind === "group")) {
     const at = chatAt(c.id), known = {};
     const name = async (n) => { // someone who came after it looked: ask the group once more
@@ -157,6 +158,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
     const had = seenAt(id, p.at); let last = had === null && p.since == null ? null : Math.max(had ?? -1, p.since ?? -1); // back in again: from its new seat, not where it left // new to it: from when it sat down, so an @ right after it was added still rings (#712)
+    if (had === null && last !== null) saw(id, last, p.at); // its first listen here: the mark starts where the chat starts for it
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
       last = m.id; saw(id, m.id, p.at);

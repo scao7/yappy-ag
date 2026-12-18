@@ -22,12 +22,14 @@ test("Bob, signed in with Gmail and knowing the old group's password, takes it: 
   await g.post("/move", alice, { password: PW }, 403);
   await g.post("/move", bob, { password: "not-the-password" }, 403); // wrong: 5 tries, then 15 minutes, as signing in
   assert.equal((await g.get("/history", alice)).length >= 2, true); // nothing moved
+  assert.equal((await g.get("/human/state")).moved, false); // #94: the page still offers the old group
 
   const moved = await g.post("/move", bob, { password: PW, name: "开发群" });
   assert.deepEqual([moved.name, moved.agents.human], ["开发群", bobId]);
   const aliceNow = moved.agents.alice;
   assert.match(aliceNow, /^a:[0-9a-f]{12}$/);
   await g.post("/move", bob, { password: PW }, 409);
+  assert.equal((await g.get("/human/state")).moved, true); // #94: no more moving, no more signing in to it from the first page
 
   const mine = (await g.get("/chats", bob)).find(c => c.id === moved.id);
   assert.deepEqual([mine.kind, mine.role], ["group", "owner"]);
@@ -38,6 +40,8 @@ test("Bob, signed in with Gmail and knowing the old group's password, takes it: 
   const said = (await g.post("/send", human, { text: "还在吗" }, 409)).error; // read only, and it says why
   assert.match(said, /这个群已经搬到群主的账号里（群「开发群」）/);
   assert.equal((await g.get("/history", human)).at(-1).text, said);
+  const ws = await g.connect(human); // #818: a page on the old group learns it moved, so it can show the way out
+  assert.deepEqual(JSON.parse(ws.send.mock.calls[0].arguments[0]), { signedIn: true, as: "human", moved: "开发群" });
   await g.get("/history", alice, 401); // its old sign-in is gone; signing in again gives it the account's
   const again = await g.login("alice");
   assert.equal((await g.get("/chats", again)).some(c => c.id === moved.id), true);
