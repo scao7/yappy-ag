@@ -154,7 +154,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
   const via = (p) => (all.length > 1 ? ` --chat ${p.chat}` : ""); // more than one chat: each doorbell says which to answer in
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
-    let last = seenAt(id, p.at) ?? p.since ?? null; // new to it: from when it sat down, so an @ right after it was added still rings (#712)
+    const had = seenAt(id, p.at); let last = had === null && p.since == null ? null : Math.max(had ?? -1, p.since ?? -1); // back in again: from its new seat, not where it left // new to it: from when it sat down, so an @ right after it was added still rings (#712)
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
       last = m.id; saw(id, m.id, p.at);
@@ -192,7 +192,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
       } catch (e) {
         if (p.kind === "dm" && e.status === 403) stop(new Error(`${id} 和 ${p.person} 的私聊关了（对方收回了它）：不用再听了`)); // taken back: its seat is gone first
         if (p.kind !== "old" && e.status === 401) stop(e);
-        if (p.kind === "group" && e.status === 403) return console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
+        if (p.kind === "group" && e.status === 403) return all.splice(all.indexOf(p), 1), console.error(`${id} 不在群「${p.title}」里了：不再听这个群`); // removed from this one: the others go on
         console.error(e.message);
       }
       await new Promise((r) => setTimeout(r, 3000));
