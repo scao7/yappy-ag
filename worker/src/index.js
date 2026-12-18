@@ -136,7 +136,8 @@ export default {
     if (url.pathname.startsWith("/g/")) {
       const CHAT = /^(dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}|g~[0-9a-f]{12})$/;
       // A group's own business (step 2) is the directory's, which checks each door's method: who is invited, let in, removed.
-      const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/);
+      const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/)
+        || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members)$/)); // adding members is the directory's; reading them, the chat's (#712)
       if (d) {
         const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")); // none: the directory says sign in
         const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin

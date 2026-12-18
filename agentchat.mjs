@@ -92,7 +92,7 @@ async function where(id) {
       if (!(n in known)) { for (const m of await api(id, `${at}/members`).catch(() => [])) known[m.id] = m.name; known[n] ??= n; }
       return known[n];
     };
-    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name });
+    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name, since: c.since });
   }
   return all;
 }
@@ -156,10 +156,11 @@ async function listen(id, { once, codexThread, ownerPid }) {
   const via = (p) => (all.length > 1 ? ` --chat ${p.chat}` : ""); // more than one chat: each doorbell says which to answer in
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
-    let last = seenAt(id, p.at);
+    let last = seenAt(id, p.at) ?? p.since ?? null; // new to it: from when it sat down, so an @ right after it was added still rings (#712)
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
       last = m.id; saw(id, m.id, p.at);
+      if (p.kind === "dm" && m.sender === "system") follow(); // #712: its person may have put it in a group: listen there too
       if (m.sender === p.me || m.sender === "system" || (p.kind === "dm" ? ANSWER.test(m.text) : !forMe(m.text, id))) return; // system notes and answers to its cards ring no one; in a private chat everything else rings
       rang = once;
       const who = p.kind === "old" ? "" : quoted(m.name ?? await p.name(m.sender)); // the server signs messages (#71); before that, the member list
@@ -199,6 +200,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
       await new Promise((r) => setTimeout(r, 3000));
     }
   };
+  const follow = () => where(id).then((now) => { for (const p of now) if (!all.some((q) => q.chat === p.chat)) { all.push(p); watch(p); } }).catch(() => {});
   await Promise.all(all.map(watch));
 }
 
