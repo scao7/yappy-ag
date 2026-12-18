@@ -21,8 +21,9 @@ aside h1{font-size:15px;margin:0;padding:18px 18px 10px}
 .chat.on{background:var(--accent);color:#fff}.chat.on .r2,.chat.on time{color:rgba(255,255,255,.85)}
 .chat .av{width:54px;height:54px;font-size:20px;background:linear-gradient(#6ec9fb,#3390ec)}.chat .cx{flex:1;min-width:0}
 .chat .r1{display:flex;gap:8px;align-items:baseline}.chat .r1 b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat .r2{display:flex;gap:6px}.chat .r2 span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.chat .badge{flex:none;font-style:normal;background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 7px;line-height:20px}.chat .badge:empty{display:none}.chat.on .badge{background:#fff;color:var(--accent)}
 .chat time{flex:none;font-size:12.5px;color:var(--mute)}.chat .r2{color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#members{padding:0 6px 8px}#info .sub{color:var(--mute);font-size:13px;padding:0 16px 6px}header .gav,header .t{cursor:pointer}
+#members{padding:0 0 8px}#info .sub{color:var(--mute);font-size:13px;padding:0 16px 6px}header .gav,header .t{cursor:pointer}
 .mem{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:7px 10px;border-radius:12px;cursor:pointer}
 .mem:hover{background:var(--hover)}
 .mem .who{min-width:0}
@@ -138,7 +139,7 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel h4{margin:0;padding:12px 16px 6px;font-size:13px;color:var(--accent);font-weight:600;border-top:8px solid var(--hover)}
 .panel .it{display:block;width:100%;text-align:left;padding:7px 16px}.panel .it:hover{background:var(--hover)}
 .panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.panel .mem{margin:0 6px}.panel .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
+.panel .mem{margin:0 6px;width:auto}.panel .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 #newer:after{content:attr(data-n);position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 6px;line-height:19px}
 form{position:relative;display:flex;align-items:flex-end;gap:8px;padding:6px 14px calc(12px + env(safe-area-inset-bottom))}
 .box{flex:1;min-width:0;background:var(--bg);border-radius:18px;box-shadow:var(--shadow)}
@@ -185,6 +186,9 @@ const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
 let online = [], roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
+// Which chat is open (#39): main keeps the old paths; any other chat (a private chat, another group) is /g/<id>/… on the server.
+let room = "main", chats = [{ id: "main", kind: "group", name: "Yessir" }];
+const api = (p) => (room === "main" ? p : `/g/${encodeURIComponent(room)}${p}`), cur = () => chats.find((c) => c.id === room) || chats[0];
 // Who is looking: the group's owner (human) or a person they invited. Only the owner gets the owner's buttons.
 let me = s && s.split("~")[0] === "person" ? s.split("~")[1] : "human", kinds = {}, owners = {};
 const owner = () => me === "human";
@@ -256,7 +260,7 @@ function joinPaint1(id, status, note) {
 }
 async function joinDecide(id, decision) {
   joins.get(id).kb.querySelectorAll("button").forEach((b) => (b.disabled = true));
-  const r = await fetch(`/join/${id}`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
+  const r = await fetch(api(`/join/${id}`), { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
   if (r?.ok || r?.status === 409) { joinPaint(id, (await r.json()).status); refreshMembers(); }
   else joinPaint(id, "pending", r ? `没成功（${r.status}），再点一次` : "连不上服务器，再点一次");
 }
@@ -309,12 +313,12 @@ function pinPaint() {
   if (all.length > 1) { const m = el("button", "more", pinOpen ? "收起 ▴" : `还有 ${all.length - 1} 个等你决定 ▾`); m.type = "button"; m.onclick = () => { pinOpen = !pinOpen; stick(pinPaint); }; box.append(m); }
 }
 async function cardStatus(id) {
-  const r = await fetch(`/approval/${id}`, { headers: auth() }).catch(() => null);
+  const r = await fetch(api(`/approval/${id}`), { headers: auth() }).catch(() => null);
   if (r?.ok) { const row = await r.json(); paint(id, row.agent && row.agent !== cards.get(id).agent ? "gone" : row.status); } else if (r?.status === 404) paint(id, "gone");
 }
 async function decide(id, decision) {
   cards.get(id).kb.querySelectorAll("button").forEach((b) => (b.disabled = true));
-  const r = await fetch(`/approval/${id}`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
+  const r = await fetch(api(`/approval/${id}`), { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
   if (r?.ok || r?.status === 409) paint(id, (await r.json()).status);
   else paint(id, "pending", r ? `没成功（${r.status}），再点一次` : "连不上服务器，再点一次");
 }
@@ -389,15 +393,49 @@ const plain = (m) => m.text.replace(REPLY, "$1").replace(/^\s*[-*]\s*\[ \]\s+/gm
 function snippet(m) { return plain(m).slice(0, 80); }
 
 // The chat list (#39): one chat until the server has more; it shows the last message like Telegram.
-const chat = (() => {
-  const b = el("button", "chat on"), cx = el("div", "cx"), r1 = el("div", "r1");
-  r1.append(el("b", null, "Yessir"), el("time")); cx.append(r1, el("div", "r2", " ")); b.append(el("div", "av", "Y"), cx);
-  b.type = "button"; b.onclick = () => document.body.classList.remove("side"); $("chats").append(b); b.at = 0; return b;
-})();
-function chatLast(m) {
-  if (m.id < chat.at) return; chat.at = m.id; const d = new Date(m.at);
-  chat.querySelector("time").textContent = d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.getMonth() + 1}/${d.getDate()}`;
-  chat.querySelector(".r2").textContent = m.sender === "system" ? m.text : `${name(m.sender)}: ${snippet(m)}`;
+const rows = new Map(), read = {}; // read: the last message seen in each chat, for its unread count
+const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
+function chatList() {
+  const box = $("chats"), when = (c) => (c.id === room ? Infinity : lastOf(c)?.at || 0);
+  [...chats].sort((a, b) => when(b) - when(a)).forEach((c) => {
+    let b = rows.get(c.id);
+    if (!b) {
+      const dm = c.kind === "dm", cx = el("div", "cx"), r1 = el("div", "r1"), r2 = el("div", "r2");
+      b = el("button", "chat"); b.type = "button"; b.at = 0; b.onclick = () => openChat(c.id); rows.set(c.id, b);
+      r1.append(el("b", null, dm ? name(c.peer) : c.name), el("time")); r2.append(el("span", null, dm ? "私聊" : " "), el("i", "badge"));
+      cx.append(r1, r2); b.append(dm ? avatar(c.peer) : el("div", "av", (c.name || "?")[0].toUpperCase()), cx);
+    }
+    b.classList.toggle("on", c.id === room); const l = lastOf(c);
+    if (l && l.id > b.at) lastLine(b, l);
+    const n = c.id === room ? 0 : Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || "";
+    box.append(b);
+  });
+}
+function lastLine(b, m) {
+  b.at = m.id; const d = new Date(m.at);
+  b.querySelector("time").textContent = d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.getMonth() + 1}/${d.getDate()}`;
+  const cm = m.text.match(CARD), jm = m.text.match(JOIN), what = cm ? `审批 A${cm[2]} · ${cm[3]} 想执行` : jm ? `入群申请 J${jm[2]} · ${jm[3]}` : null;
+  b.querySelector(".r2 span").textContent = m.sender === "system" ? what || m.text : `${name(m.sender)}: ${what || snippet(m)}`;
+}
+function chatLast(m) { const b = rows.get(room); read[room] = Math.max(read[room] || 0, m.id); if (b && m.id >= b.at) lastLine(b, m); }
+async function refreshChats() { // the server's list of my chats; an older server has none, so only main
+  const r = await fetch("/chats", { headers: auth() }).catch(() => null), list = r?.ok ? await r.json().catch(() => null) : null;
+  if (Array.isArray(list) && list.length) { chats = list; chats.forEach((c) => { if (!(c.id in read)) read[c.id] = lastOf(c)?.id || 0; }); }
+  if (!chats.some((c) => c.id === room)) return openChat(chats[0].id);
+  chatList();
+}
+function openChat(id) {
+  document.body.classList.remove("side"); if (id === room) return;
+  room = id; const c = cur(), dm = c.kind === "dm";
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
+  roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
+  log.replaceChildren(); document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
+  const g = document.querySelector("header .gav"), title = dm ? name(c.peer) : c.name, letter = dm ? glyph(c.peer) : (c.name || "?")[0].toUpperCase();
+  g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; document.querySelector("header .t b").textContent = title;
+  $("info").querySelector(".hero .av").textContent = letter; $("info").querySelector(".hero b").textContent = title;
+  x.placeholder = dm ? `发给 ${title}` : "发消息（@名字 只叫他）"; status("连接中…");
+  chatList(); pinPaint(); members(); doing(); start();
 }
 function show(m) {
   if (msgs.has(m.id)) return;
@@ -529,7 +567,7 @@ function search() {
     const here = [...msgs.values()].filter((m) => plain(m).toLowerCase().includes(word.toLowerCase())).reverse().slice(0, 50);
     draw(word, here, false);
     timer = setTimeout(async () => {
-      const r = await fetch("/search?q=" + encodeURIComponent(word), { headers: auth() }).catch(() => null), all = r?.ok ? await r.json() : [];
+      const r = await fetch(api("/search?q=" + encodeURIComponent(word)), { headers: auth() }).catch(() => null), all = r?.ok ? await r.json() : [];
       if (n !== asked) return; // a newer word was typed
       const byId = new Map([...here, ...all.filter((m) => plain(m).toLowerCase().includes(word.toLowerCase()))].map((m) => [m.id, m]));
       draw(word, [...byId.values()].sort((a, b) => b.id - a.id).slice(0, 50), true);
@@ -537,12 +575,13 @@ function search() {
   };
 }
 function profile(n) {
-  const box = $("prof"), shut = () => box.classList.remove("on"); box.replaceChildren(); box.classList.add("on"); box.dataset.n = n; box._agents = []; $("info").classList.remove("on");
+  const from = $("info").classList.contains("on"), box = $("prof"), close = () => box.classList.remove("on"), shut = () => { close(); if (from) info(); };
+  box.replaceChildren(); box.classList.add("on"); box.dataset.n = n; box._agents = []; $("info").classList.remove("on");
   const top = el("div", "top"), x = el("button", "close", "✕"); x.type = "button"; x.title = "关闭"; x.onclick = shut; top.append(x, el("b", null, "成员资料"));
   const hero = el("div", "hero"), now = el("small", "now", n === me ? "" : said(n));
   hero.append(avatar(n), el("b", null, name(n)), el("small", null, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : where(n)), now);
   box.append(top, hero);
-  if (n !== me) { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { shut(); mention(n); }; act.append(at); box.append(act); }
+  if (n !== me) { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
   const item = (small, text, go) => { const it = el("button", "it"); it.type = "button"; it.append(el("small", null, small), el("span", null, text)); it.onclick = go; box.append(it); };
   if (n === "human" || kinds[n] === "person") { // a person: their agents
     const theirs = (roster || []).filter((a) => kinds[a] !== "person" && (owners[a] || "human") === n);
@@ -553,7 +592,7 @@ function profile(n) {
   const last = [...msgs.values()].filter((m) => m.sender === n).slice(-8).reverse();
   box.append(el("h4", null, "最近的消息"));
   if (!last.length) box.append(el("div", "none", "还没说过话"));
-  last.forEach((m) => item(`#${m.id} · ${new Date(m.at).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`, snippet(m), () => { shut(); jump(m.id); }));
+  last.forEach((m) => item(`#${m.id} · ${new Date(m.at).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`, snippet(m), () => { close(); jump(m.id); }));
   box._now = now;
 }
 function members() {
@@ -569,7 +608,7 @@ function members() {
       x.onclick = async (e) => {
         e.stopPropagation();
         if (!x.classList.contains("sure")) { x.classList.add("sure"); x.textContent = "移出？"; return setTimeout(() => { x.classList.remove("sure"); x.textContent = "×"; }, 3000); }
-        const r = await fetch("/members/" + encodeURIComponent(n), { method: "DELETE", headers: auth() }).catch(() => null);
+        const r = await fetch(api("/members/" + encodeURIComponent(n)), { method: "DELETE", headers: auth() }).catch(() => null);
         if (r?.ok) { $("add").style.display = "none"; refreshMembers(); } else { x.textContent = "没删掉"; }
       };
       r.append(x);
@@ -583,7 +622,7 @@ function members() {
 }
 async function refreshMembers() {
   if (!s) return;
-  const r = await fetch("/members", { headers: auth() }).catch(() => null);
+  const r = await fetch(api("/members"), { headers: auth() }).catch(() => null);
   if (r?.ok) { setRoster(await r.json()); head(); }
   else if (r?.status === 404) roster = null;
   members();
@@ -623,7 +662,7 @@ function addForm(done) {
     e.preventDefault();
     const id = i.value.trim();
     if (!NAME.test(id) || id === "human" || id === "all") { err.textContent = "只能用字母、数字和 . _ -"; return; }
-    const r = await fetch("/members", { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
+    const r = await fetch(api("/members"), { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
     if (r?.ok || r?.status === 409) { await refreshMembers(); addForm(id); }
     else err.textContent = r ? `没加上（${r.status}）` : "连不上服务器";
   };
@@ -689,11 +728,12 @@ log.onclick = () => document.body.classList.remove("side");
 function status(t, html) { const e = $("st"); if (html) e.innerHTML = html; else e.textContent = t; }
 async function refreshOnline() {
   if (!s) return;
-  const r = await fetch("/online", { headers: { authorization: "Bearer " + s } }).catch(() => null);
+  const r = await fetch(api("/online"), { headers: { authorization: "Bearer " + s } }).catch(() => null);
   if (r?.ok) { online = await r.json(); members(); head(); }
 }
 function head() {
   if (ws?.readyState !== 1 || go.disabled) return;
+  if (cur().kind === "dm") { status(said(cur().peer)); $("ist").textContent = ""; return; } // a private chat: how the other side is
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
   status((roster ? `${roster.length + 1} 位成员，` : "") + `${online.length} 人在线` + (busy ? `，${busy} 人忙碌` : "")); $("ist").textContent = $("st").textContent;
 }
@@ -704,12 +744,13 @@ async function signIn(why) {
 }
 async function start() {
   if (!s) return signIn("没有登录");
-  const r = await fetch("/history", { headers: { authorization: "Bearer " + s } }).catch(() => null);
+  const was = room, r = await fetch(api("/history"), { headers: auth() }).catch(() => null);
+  if (room !== was) return; // switched chats meanwhile
   if (!r) { status("连不上，重试中…"); return setTimeout(start, 3000); }
   if (!r.ok) { delete localStorage.s; return signIn("登录失效"); }
   (await r.json()).forEach(show); expireJoins();
   log.scrollTop = log.scrollHeight;
-  ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
+  ws = new WebSocket(location.origin.replace("http", "ws") + api("/ws"));
   ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); status("登录中…"); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -720,8 +761,8 @@ async function start() {
   ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
 }
 $("find").onclick = search;
-document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = info;
+document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => (e.target.closest("a") ? null : cur().kind === "dm" ? profile(cur().peer) : info());
 $("info").querySelector(".close").onclick = () => $("info").classList.remove("on");
 addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
-members(); start(); setInterval(() => { refreshOnline(); refreshMembers(); }, 10000);
+chatList(); members(); start(); refreshChats(); setInterval(() => { refreshOnline(); refreshMembers(); refreshChats(); }, 10000);
 </script></body></html>
