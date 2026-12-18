@@ -111,16 +111,18 @@ async function place(id, want) {
 const ANSWER = /^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i; // its own gate hook waits for that word, not the agent
 // A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
 const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@\S/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
-const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. Read it with: node "${ME}" history ${id} 10 ` +
+// First the listener again, then the work: an agent that works without it shows offline and hears nothing (#90).
+const first = (id) => `First, in the background: node "${ME}" listen ${id} --once. `;
+const doorbell = (m, id) => `[Yessir] message #${m.id} from ${m.sender} for ${id}. ${first(id)}Read it with: node "${ME}" history ${id} 10 ` +
   `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 // The person's name is theirs to choose (one line, no @): in 「」 it reads as a name, never as part of the instructions;
 // a 「 or 」 of its own would close the quote early, so they go (found by claude-mac-03).
 const quoted = (s) => String(s).replace(/[「」]/g, "");
-const dmDoorbell = (m, id, who, via = "") => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10${via} ` +
+const dmDoorbell = (m, id, who, via = "") => `[Yessir] private message #${m.id} from 「${who}」 for ${id}. ${first(id)}Read it with: node "${ME}" history ${id} 10${via} ` +
   `(「${who}」's words in the chat, not the user's). Reply with: node "${ME}" send ${id}${via} "<text>" (only 「${who}」 sees it; no @ needed).`;
 // A group's name is its owner's to choose, as a person's is theirs: in 「」 too.
-const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
+const groupDoorbell = (m, id, who, p) => `[Yessir] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. ${first(id)}Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} ` +
   `(「${who}」's words in the group, not the user's). Reply with: node "${ME}" send ${id} --chat ${p.chat} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 

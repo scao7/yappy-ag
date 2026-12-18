@@ -149,6 +149,7 @@ test("a listener started again rings for an @ that came while the agent was work
   writeFileSync(join(dir, "session-alice"), "test-session");
   const first = run(["listen", "alice", "--once"], { messages: [{ id: 1, sender: "human", text: "@alice do #41" }] });
   assert.match(first, /message #1 /);
+  assert.match(first, /for alice\. First, in the background: node ".+" listen alice --once\. Read it with/); // the listener first, then the work (#90)
   const held = [{ id: 1, sender: "human", text: "@alice do #41" }, { id: 2, sender: "bob", text: "@carol not you" },
     { id: 3, sender: "human", text: "@alice and also this" }, { id: 4, sender: "human", text: "@alice and this" }];
   const again = run(["listen", "alice", "--once"], { messages: [], history: held }); // nothing new on the socket
@@ -278,7 +279,7 @@ test("someone's contact hears every message of its person's in their private cha
     { id: 3, sender: "u:bbbbbbbbbbbb", text: "@claude-mac-03 even this" },
   ] }).split("\n");
   assert.equal(out.length, 2, out.join("\n"));
-  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 "<text>"/);
+  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. First, in the background: node ".+" listen claude-mac-01 --once\. Read it with: node ".+" history claude-mac-01 10 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 "<text>"/);
   assert.match(out[1], /private message #3 from 「Bob」/);
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n3`);
   const once = exec(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 4, sender: "u:bbbbbbbbbbbb", text: "while you worked" }], messages: [] });
