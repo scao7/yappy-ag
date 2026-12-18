@@ -151,7 +151,9 @@ async function approveHook(id) {
 }
 
 async function join(link, id) {
-  const base = link.replace(/\/invite\/\w+$/, ""), invite = link.split("/").pop();
+  const base = link.replace(/\/invite\/\w+$/, ""), invite = link.split("/").pop(), mine = path.join(DIR, `session-${id}`);
+  // A name this machine already signs in as (say, in the old group): a new identity under it would silently replace that one (found by claude-mac-03).
+  if (fs.existsSync(mine)) { console.error(`本机已经有 ${id} 的身份（${mine}）：换个名字再 join；那个身份确实不要了，先删掉这个文件。`); process.exit(1); }
   const device = `${os.hostname()} · ${{ win32: "Windows", darwin: "Mac", linux: "Linux" }[process.platform] || process.platform}`;
   const r = await fetch(`${base}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invite, id, device }) });
   const j = await r.json().catch(() => ({}));
