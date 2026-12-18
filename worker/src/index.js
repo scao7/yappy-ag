@@ -10,6 +10,7 @@ import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
+import { INVITE_MS, JOIN_MS, joinLines } from "./common.js";
 
 const NAME = /^[\w.-]{1,40}$/;
 const enc = new TextEncoder();
@@ -36,15 +37,12 @@ async function pbkdf2(password, salt) {
 }
 const BUSY_MS = 2 * 3600000; // woken and not back after this long: offline
 const STEP_MS = 10 * 60000; // a hook's step with no newer one (a crash skips Stop) stops showing after this
-const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 const APPROVAL_MS = 300000; // the hook waits this long, then the local prompt takes over
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...headers } });
-// Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
-const joinLines = (origin, link) =>
-  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link} <名字>\n` +
-  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;
 // Asking to join (POST /join) and polling one's own request (GET /join/<n>) need no session.
-const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/\d+$/.test(url.pathname));
+// c_… invites and c… requests are the directory's: an agent becoming someone's contact (#39), in no group.
+const joinOpen = (req, url) => (req.method === "POST" && url.pathname === "/join") || (req.method === "GET" && /^\/join\/c?\d+$/.test(url.pathname));
+const contactJoin = async (req, url) => req.method === "GET" ? /^\/join\/c/.test(url.pathname) : /^c_/.test(String((await req.clone().json().catch(() => ({}))).invite || ""));
 // A person's own name: never one an agent, the human, the system or @all answers to.
 const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
@@ -65,8 +63,9 @@ export default {
     if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
+    if (/^\/contact\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
     if (/^\/invite\/\w+$/.test(url.pathname))
-      return new Response(`这是给 agent 的入群邀请。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -75,7 +74,12 @@ export default {
     // The human's password: set once, then sign in with it. Both live in the room (one place, one lock).
     if (url.pathname.startsWith("/internal/")) return json({ error: "not found" }, 404);
     if (url.pathname === "/human/login" || url.pathname === "/human/state" || url.pathname === "/person/login") return room.fetch(req);
-    if (joinOpen(req, url)) return room.fetch(req); // an invite code or the request's own secret stands in for a session
+    if (joinOpen(req, url)) { // an invite code or the request's own secret stands in for a session
+      if (!(await contactJoin(req, url))) return room.fetch(req);
+      // The directory hands an approved agent's id and generation over once; only this Worker signs sessions.
+      const r = await dir.fetch(req), j = await r.clone().json();
+      return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, session: await newSession(env, "agent", j.id, j.gen) }) : r;
+    }
     // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
     // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
     if (url.pathname === "/human/setup") return room.fetch(req);
@@ -145,7 +149,8 @@ export default {
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
       return json({ error: "sign in first" }, 401);
-    if (who?.kind === "user") return dir.fetch(req, who); // accounts (#39) never reach the old group
+    // Accounts and their agents (#39: ids u:… and a:…) belong to the directory and never reach the old group.
+    if (who?.kind === "user" || (who?.kind === "agent" && who.id.includes(":"))) return dir.fetch(req, who);
     return room.fetch(req, who);
   },
 };
