@@ -243,8 +243,10 @@ async function approveHook(id) {
   const ti = input.tool_input || {};
   const what = `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
-  const masked = mask(what), at = await cardsAt(id);
-  const { id: aid } = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
+  const masked = mask(what), card = (at) => api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what: masked }) });
+  let at = await cardsAt(id), made;
+  try { made = await card(at); } catch (e) { if (at || !contact(stored(id))) throw e; made = await card(at = await cardsAt(id)); } // the old group moved (#720): signed in again as its person's agent, its card goes to their private chat
+  const { id: aid } = made;
   for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
     const { status } = await api(id, `${at}/approval/${aid}`);
     if (status === "pending") continue;

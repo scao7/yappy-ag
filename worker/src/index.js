@@ -161,6 +161,13 @@ export default {
     let who = null;
     if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
       return json({ error: "sign in first" }, 401);
+    if (url.pathname === "/move" && req.method === "POST") { // #720: signed in with Gmail, the old group's password proves it is theirs to take
+      if (who?.kind !== "user") return json({ error: "先用 Gmail 登录，再在这里输入老群的密码" }, 403);
+      const { password, name } = await body(req);
+      const h = await room.fetch(new Request(new URL("/human/login", req.url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) }));
+      if (!h.ok) return h; // wrong (5 tries, then 15 minutes), or none set
+      return room.fetch(new Request(new URL("/internal/move", req.url), { method: "POST", body: JSON.stringify({ account: who.id, name }) }));
+    }
     // Accounts and their agents (#39: ids u:… and a:…) belong to the directory and never reach the old group.
     if (who?.kind === "user" || (who?.kind === "agent" && who.id.includes(":"))) return dir.fetch(req, who);
     return room.fetch(req, who);
@@ -214,6 +221,7 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT id, agent, CASE WHEN status = 'pending' AND at <= ? THEN 'expired' ELSE status END AS status FROM approval WHERE id = ?",
       Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
+  movedSay(name) { return `这个群已经搬到群主的账号里（群「${name}」）：用 Gmail 登录去那里。这里只读。`; }
   post(who, text, card = false) {
     if (typeof text !== "string" || !text.trim() || text.length > 4000 || this.kv("moved")) return null; // moved (#720): read only
     // The page draws these as cards with buttons: only the server itself makes them (found by claude-mac-02).
@@ -386,6 +394,19 @@ export class Room extends DurableObject {
     if (iv) return json({ kind: this.sql.exec("SELECT kind FROM invite WHERE code = ?", iv[1]).toArray()[0]?.kind ?? null });
     const nm = url.pathname.match(/^\/internal\/name\/(.+)$/); // the directory asks: does an agent or a person here go by this name, any case?
     if (nm) return json({ taken: this.sql.exec("SELECT 1 FROM member WHERE lower(id) = lower(?1) UNION ALL SELECT 1 FROM person WHERE lower(id) = lower(?1) LIMIT 1", decodeURIComponent(nm[1])).toArray().length > 0 });
+    if (url.pathname === "/internal/move" && req.method === "POST") { // #720: to the account the Worker checked (Gmail + this group's password)
+      if (this.kv("moved")) return json({ error: "已经搬过了" }, 409);
+      const { account, name } = await body(req), agents = this.sql.exec("SELECT id FROM member WHERE owner IS NULL ORDER BY added").toArray().map((r) => r.id);
+      const r = await this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/move", { method: "POST",
+        body: JSON.stringify({ account, name: name || "Yessir", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
+      if (!r.ok) return r;
+      const g = await r.json();
+      this.post({ kind: "agent", id: "system" }, this.movedSay(g.name));
+      for (const id of agents) this.sql.exec("DELETE FROM member WHERE id = ?", id);
+      this.kv("moved", g.name);
+      for (const ws of this.ctx.getWebSockets()) try { ws.close(1012, "moved"); } catch {} // they come back signed in where they are now
+      return json(g);
+    }
     if (url.pathname === "/person/login" && req.method === "POST") return this.personLogin(req);
     if (url.pathname !== "/ws" && !this.live(who)) return json({ error: "sign in first" }, 401);
     if (url.pathname === "/ws") {
@@ -394,21 +415,8 @@ export class Room extends DurableObject {
       this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (url.pathname === "/move" && req.method === "POST") { // #720: the human takes this group to their account (signed in with Gmail once)
-      if (who.kind !== "human") return json({ error: "只有群主能搬" }, 403);
-      if (this.kv("moved")) return json({ error: "已经搬过了" }, 409);
-      const { email, name } = await body(req), agents = this.sql.exec("SELECT id FROM member WHERE owner IS NULL ORDER BY added").toArray().map((r) => r.id);
-      const r = await this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/move", { method: "POST",
-        body: JSON.stringify({ email, name: name || "Yessir", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
-      if (!r.ok) return r;
-      const g = await r.json();
-      this.post({ kind: "agent", id: "system" }, `这个群已经搬到群主的账号里（群「${g.name}」）：用 Gmail 登录去那里。这里只读。`);
-      for (const id of agents) this.sql.exec("DELETE FROM member WHERE id = ?", id);
-      this.kv("moved", g.id);
-      for (const ws of this.ctx.getWebSockets()) try { ws.close(1012, "moved"); } catch {} // they come back signed in where they are now
-      return json(g);
-    }
     if (url.pathname === "/send" && req.method === "POST") {
+      if (this.kv("moved")) return json({ error: this.movedSay(this.kv("moved")) }, 409);
       if (this.tooFast(who.kind === "human" ? "human" : who.id)) return json({ error: TOO_FAST }, 429);
       const { text } = await body(req);
       const id = this.post(who, text);
@@ -554,6 +562,7 @@ export class Room extends DurableObject {
       return;
     }
     const sender = me.kind === "human" ? "human" : me.id;
+    if (this.kv("moved")) return ws.send(JSON.stringify({ error: this.movedSay(this.kv("moved")), text: m.text })); // the page puts the text back
     if (this.tooFast(sender)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me, m.text);
     this.pushRoster(); // 「同意 J3」 lets someone in
