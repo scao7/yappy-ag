@@ -616,7 +616,7 @@ log.onscroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight <
 document.onvisibilitychange = () => { if (!document.hidden) { unread = 0; document.title = "Yessir"; } };
 
 function people() {
-  const all = [...new Set([...(owner() ? [] : ["human"]), ...(roster ?? [...known, ...online])])].filter((n) => n !== me);
+  const all = [...new Set([...(owner() || ACCOUNT ? [] : ["human"]), ...(roster ?? [...known, ...online])])].filter((n) => n !== me); // the old group's owner is in no account's chat
   return all.sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.localeCompare(b));
 }
 function memRow(n, sub) {
@@ -718,7 +718,7 @@ function members() {
     }
     box.append(r);
   });
-  if (roster) [["agent", "邀请 agent"], ...(owner() ? [["person", "邀请人"]] : [])].forEach(([kind, label]) => {
+  if (roster && cur()?.kind !== "dm") [["agent", "邀请 agent"], ...(owner() ? [["person", "邀请人"]] : [])].forEach(([kind, label]) => { // a private chat stays two
     const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", label)); a.role = "button"; a.tabIndex = 0;
     a.onclick = () => invite(kind); box.append(a);
   });
