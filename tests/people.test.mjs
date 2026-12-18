@@ -48,7 +48,7 @@ test("a person joins from a browser page with a name and a password, once the hu
   const { session } = await g.get(`/join/${request}`, secret);
   assert.equal(session.split("~")[0], "person");
   assert.deepEqual(await g.get(`/join/${request}`, secret), { status: "joined" }); // the session is handed out once
-  assert.ok((await text(g, human)).includes("system: 你添加了成员 bob（人）"));
+  assert.ok((await text(g, human)).includes("system: human 添加了成员 bob（人）"));
 
   assert.ok((await g.post("/send", session, { text: "@alice 跑一下测试" })).id);
   assert.equal((await g.get("/history", session)).at(-1).sender, "bob");
@@ -141,7 +141,7 @@ test("the human removes a person: sessions and connections end, the name is free
   await g.get("/history", bob, 401);
   assert.equal(ws.close.mock.callCount(), 1);
   assert.ok(!(await g.get("/members", human)).some(m => m.id === "bob"));
-  assert.ok((await text(g, human)).includes("system: 你移除了成员 bob"));
+  assert.ok((await text(g, human)).includes("system: human 移除了成员 bob"));
   await g.post("/person/login", null, { name: "bob", password }, 403);
   await bring(g, human, "bob", "a-new-password");
 });
