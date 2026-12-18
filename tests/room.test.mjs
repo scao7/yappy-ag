@@ -201,7 +201,7 @@ test("a said busy note wins over online, survives re-listening, and clears with 
 test("search finds any message in the whole history, newest first, for any signed-in member", async t => {
   const g = group(t);
   const human = await setPassword(g), alice = await g.login();
-  for (let i = 1; i <= 205; i++) await g.post("/send", alice, { text: i === 1 ? "最早的一条 Deploy" : i === 205 ? "部署 deploy 完了" : `msg ${i}` });
+  for (let i = 1; i <= 205; i++) { g.advance(1000); await g.post("/send", alice, { text: i === 1 ? "最早的一条 Deploy" : i === 205 ? "部署 deploy 完了" : `msg ${i}` }); } // one a second: under the limit
   assert.equal((await g.get("/history", human)).length, 200); // the page never sees the first five
   const found = await g.get("/search?q=DEPLOY", human);
   assert.deepEqual(found.map(m => m.text), ["部署 deploy 完了", "最早的一条 Deploy"]);
@@ -209,4 +209,43 @@ test("search finds any message in the whole history, newest first, for any signe
   assert.deepEqual(await g.get("/search?q=%20", human), []);
   assert.equal((await g.get("/search?q=msg", human)).length, 50);
   await g.get("/search?q=deploy", null, 401);
+});
+
+test("pages hear who is here when it changes, instead of asking every 10 s (#68)", async t => {
+  const g = group(t);
+  const human = await setPassword(g), alice = await g.login();
+  const page = await g.connect(human);
+  const said = () => page.send.mock.calls.map(c => JSON.parse(c.arguments[0])).filter(m => m.members).at(-1);
+  const her = () => said().members.find(m => m.id === "alice");
+  const ws = await g.connect(alice);
+  assert.deepEqual([her().status, said().online.includes("alice")], ["online", true]);
+  await g.room.webSocketClose(ws, 1000); // her listener stopped: the page hears it now, not at its next look
+  assert.deepEqual([her().status, said().online.includes("alice")], ["offline", false]);
+  await g.post("/busy", alice, { note: "#68" });
+  assert.deepEqual([her().status, her().note], ["busy", "#68"]);
+  const sent = page.send.mock.callCount();
+  await g.post("/busy", alice, { note: "#68" }); // nothing new to see: nothing sent
+  assert.equal(page.send.mock.callCount(), sent);
+  assert.equal(g.alarm.at, Date.now() + 120 * minute + 1000); // the room wakes when the note runs out
+  g.advance(120 * minute + 1000);
+  g.room.alarm();
+  assert.deepEqual([her().status, her().note], ["offline", undefined]);
+});
+
+test("one sender sends at most 60 messages a minute; the 61st is refused, and a page gets its text back (#68)", async t => {
+  const g = group(t);
+  const human = await setPassword(g), alice = await g.login();
+  for (let i = 1; i <= 60; i++) await g.post("/send", alice, { text: `第 ${i} 条` });
+  assert.match((await g.post("/send", alice, { text: "第 61 条" }, 429)).error, /太快了/);
+  assert.match((await g.post("/approval", alice, action, 429)).error, /太快了/); // a card is a message too
+  await g.post("/send", human, { text: "别人不受影响" });
+  g.advance(minute);
+  await g.post("/send", alice, { text: "一分钟后又能发了" });
+
+  const page = await g.connect(human);
+  for (let i = 1; i <= 60; i++) await g.room.webSocketMessage(page, JSON.stringify({ text: `页面第 ${i} 条` })); // its one above is over a minute old
+  await g.room.webSocketMessage(page, JSON.stringify({ text: "多出来的一条" }));
+  const last = JSON.parse(page.send.mock.calls.at(-1).arguments[0]);
+  assert.deepEqual([/太快了/.test(last.error), last.text], [true, "多出来的一条"]);
+  assert.ok(!(await g.get("/history", human)).some(m => m.text === "多出来的一条"));
 });
