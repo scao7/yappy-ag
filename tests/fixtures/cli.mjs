@@ -58,11 +58,11 @@ globalThis.fetch = async (url, init) => {
   }
   if (pathname === "/agentchat.mjs") // the group's own client: TEST_SERVED, or none (404)
     return process.env.TEST_SERVED === undefined ? new Response("", { status: 404 }) : new Response(process.env.TEST_SERVED);
-  if (pathname === "/approval" && init?.method === "POST") { // gate-hook: show the card it would raise
-    console.log(JSON.stringify({ card: JSON.parse(init.body).what }));
+  if ((pathname === "/approval" || pathname === `${at}/approval`) && init?.method === "POST") { // gate-hook: show the card it would raise, and where
+    console.log(JSON.stringify({ card: JSON.parse(init.body).what, ...(pathname !== "/approval" && { in: process.env.TEST_DM }) }));
     return process.env.TEST_APPROVAL === "down" ? new Response("", { status: 503 }) : Response.json({ id: 7 });
   }
-  if (pathname === "/approval/7") return Response.json({ status: process.env.TEST_APPROVAL });
+  if (pathname === "/approval/7" || pathname === `${at}/approval/7`) return Response.json({ status: process.env.TEST_APPROVAL });
   if (process.env.TEST_CLOSED) return new Response("not in this chat", { status: 403 }); // the private chat closed under it
   assert.equal(pathname, `${at}/history`); // TEST_HISTORY: what the group already holds, after ?after=
   const after = Number(new URL(url).searchParams.get("after")) || 0;
