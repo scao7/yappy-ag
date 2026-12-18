@@ -396,7 +396,8 @@ function snippet(m) { return plain(m).slice(0, 80); }
 const rows = new Map(), read = {}; // read: the last message seen in each chat, for its unread count
 const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
 function chatList() {
-  const box = $("chats"), when = (c) => (c.id === room ? Infinity : lastOf(c)?.at || 0);
+  const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
+  rows.forEach((b, id) => { if (!chats.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
   [...chats].sort((a, b) => when(b) - when(a)).forEach((c) => {
     let b = rows.get(c.id);
     if (!b) {
@@ -407,12 +408,12 @@ function chatList() {
     }
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
     if (l && l.id > b.at) lastLine(b, l);
-    const n = c.id === room ? 0 : Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || "";
+    const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
     box.append(b);
   });
 }
 function lastLine(b, m) {
-  b.at = m.id; const d = new Date(m.at);
+  b.at = m.id; b.when = m.at; const d = new Date(m.at);
   b.querySelector("time").textContent = d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.getMonth() + 1}/${d.getDate()}`;
   const cm = m.text.match(CARD), jm = m.text.match(JOIN), what = cm ? `审批 A${cm[2]} · ${cm[3]} 想执行` : jm ? `入群申请 J${jm[2]} · ${jm[3]}` : null;
   b.querySelector(".r2 span").textContent = m.sender === "system" ? what || m.text : `${name(m.sender)}: ${what || snippet(m)}`;
@@ -427,7 +428,7 @@ async function refreshChats() { // the server's list of my chats; an older serve
 function openChat(id) {
   document.body.classList.remove("side"); if (id === room) return;
   room = id; const c = cur(), dm = c.kind === "dm";
-  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
   roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
@@ -742,23 +743,30 @@ async function signIn(why) {
   const gh = !pw && (await fetch("/auth/github", { redirect: "manual" }).catch(() => null))?.type === "opaqueredirect";
   status("", why + " · " + (pw ? '<a href="/signin">用密码登录</a>' : gh ? '<a href="/auth/github">用 GitHub 登录</a>' : '<a href="/signin">注册</a>'));
 }
+let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
 async function start() {
   if (!s) return signIn("没有登录");
-  const was = room, r = await fetch(api("/history"), { headers: auth() }).catch(() => null);
-  if (room !== was) return; // switched chats meanwhile
-  if (!r) { status("连不上，重试中…"); return setTimeout(start, 3000); }
-  if (!r.ok) { delete localStorage.s; return signIn("登录失效"); }
-  (await r.json()).forEach(show); expireJoins();
+  const gen = ++starts, live = () => gen === starts, r = await fetch(api("/history"), { headers: auth() }).catch(() => null);
+  if (!live()) return;
+  if (!r) { status("连不上，重试中…"); return setTimeout(() => live() && start(), 3000); }
+  if (r.status === 401) { delete localStorage.s; return signIn("登录失效"); }
+  if (!r.ok) { // this chat cannot be read (removed, gone): say so, drop it, back to main; the sign-in stays
+    const gone = room; note = `打不开「${document.querySelector("header .t b").textContent}」（${r.status}），回到了这里`; chats = chats.filter((c) => c.id !== gone);
+    return gone === "main" ? null : openChat(chats[0]?.id || "main");
+  }
+  const list = await r.json(); if (!live()) return;
+  list.forEach(show); expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
   log.scrollTop = log.scrollHeight;
-  ws = new WebSocket(location.origin.replace("http", "ws") + api("/ws"));
-  ws.onopen = () => { ws.send(JSON.stringify({ auth: s })); status("登录中…"); };
+  const sock = (ws = new WebSocket(location.origin.replace("http", "ws") + api("/ws")));
+  ws.onopen = () => { if (live()) { sock.send(JSON.stringify({ auth: s })); status("登录中…"); } else sock.close(); };
   ws.onmessage = (e) => {
+    if (!live()) return sock.close(); // a socket of a chat no longer open
     const m = JSON.parse(e.data);
     if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; refreshOnline(); refreshMembers(); }
     else if (m.members) { setRoster(m.members); members(); }
     else if (m.id) show(m);
   };
-  ws.onclose = () => { go.disabled = true; status("断开了，重连中…"); setTimeout(start, 2000); };
+  ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }
 $("find").onclick = search;
 document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => (e.target.closest("a") ? null : cur().kind === "dm" ? profile(cur().peer) : info());
