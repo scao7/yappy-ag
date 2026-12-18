@@ -16,27 +16,33 @@ const hooks = registerHooks({
     return nextLoad(url, context);
   },
 });
-const { default: worker, Room } = await import("../../worker/src/index.js");
+const { default: worker, Room, Directory } = await import("../../worker/src/index.js");
 hooks.deregister();
 
-export function group(t) {
+const store = (t) => { // one in-memory SQLite database per Durable Object
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
-  const sql = {
-    exec(query, ...args) {
-      const rows = db.prepare(query).all(...args);
-      return { one: () => rows[0], toArray: () => rows };
-    },
-  };
+  return { exec(query, ...args) { const rows = db.prepare(query).all(...args); return { one: () => rows[0], toArray: () => rows }; } };
+};
+
+export function group(t, vars = {}) {
+  const sql = store(t);
   const sockets = new Set();
   const env = {
     OWNER: "owner", SESSION_SECRET: "local-test-only", FIRST_MEMBERS: "alice",
     ROOM: { idFromName: name => name, get: () => room },
+    DIR: { idFromName: name => name, get: () => directory },
+    DEV_GOOGLE: "fake", ...vars,
   };
   const room = new Room({ storage: { sql }, getWebSockets: () => [...sockets] }, env);
+  const directory = new Directory({ storage: { sql: store(t) } }, env);
+  const google = { token: null, user: null, asked: [] }; // what the fake Google answers (#39)
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "https://oauth2.googleapis.com/token") { google.asked.push(Object.fromEntries(new URLSearchParams(String(init.body)))); return Response.json(google.token ?? { error: "invalid_grant" }); }
+    if (url === "https://openidconnect.googleapis.com/v1/userinfo")
+      return google.user && new Headers(init.headers).get("authorization") === `Bearer ${google.token?.access_token}` ? Response.json(google.user) : new Response("", { status: 401 });
     assert.equal(url, "https://api.github.com/user");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer owner-token");
     return Response.json({ login: "owner" });
@@ -75,6 +81,17 @@ export function group(t) {
     assert.equal(JSON.parse(ws.send.mock.calls[0].arguments[0]).signedIn, true);
     return ws;
   }
-  const page = path => worker.fetch(new Request("https://group.test" + path), env); // raw response, no JSON
-  return { get, post, remove, login, connect, page, advance: ms => { now += ms; } };
+  const page = (path, headers = {}) => worker.fetch(new Request(/^https?:/.test(path) ? path : "https://group.test" + path, { headers }), env); // raw response, no JSON
+  async function tryConnect(session) { // a socket that may be refused: closed, or signed in
+    const ws = { serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send: t.mock.fn(), close: t.mock.fn(() => sockets.delete(ws)) };
+    sockets.add(ws); await room.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
+  }
+  const patch = (path, token, body = {}, status) => request("PATCH", path, token, body, status);
+  // A Google account (#39), through the local-only fake sign-in: its session.
+  async function user(email = "bob@gmail.com", name = "") {
+    const r = await page(`/auth/google/fake?email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`);
+    assert.equal(r.status, 302);
+    return decodeURIComponent(r.headers.get("location").replace("/#s=", ""));
+  }
+  return { get, post, patch, remove, login, connect, tryConnect, page, user, google, env, advance: ms => { now += ms; } };
 }
