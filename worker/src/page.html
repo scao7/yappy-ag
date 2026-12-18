@@ -793,7 +793,7 @@ async function start() {
   if (r.status === 401) { delete localStorage.s; return signIn("登录失效"); }
   if (!r.ok) { // this chat cannot be read (removed, gone): say so, drop it, back to main; the sign-in stays
     const gone = room; note = `打不开「${document.querySelector("header .t b").textContent}」（${r.status}），回到了这里`; chats = chats.filter((c) => c.id !== gone);
-    return gone === "main" ? null : openChat(chats[0]?.id || "main");
+    return gone === "main" ? null : chats[0] ? openChat(chats[0].id) : ACCOUNT ? none() : openChat("main"); // an account never falls back to the old group
   }
   const list = await r.json(); if (!live()) return;
   list.forEach(show); expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
@@ -810,7 +810,7 @@ async function start() {
   ws.onclose = () => { if (!live()) return; go.disabled = true; status("断开了，重连中…"); setTimeout(() => live() && start(), 2000); };
 }
 $("find").onclick = () => room && search(); // no chat open: nothing to search
-document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => (e.target.closest("a") ? null : cur().kind === "dm" ? profile(cur().peer) : info());
+document.querySelector("header .gav").onclick = document.querySelector("header .t").onclick = (e) => { const c = room && cur(); if (c && !e.target.closest("a")) c.kind === "dm" ? profile(c.peer) : info(); }; // no chat open: nothing to show
 $("info").querySelector(".close").onclick = () => $("info").classList.remove("on");
 addEventListener("keydown", (e) => { const open = document.querySelector(".panel.on"); if (e.key === "Escape" && open) { open.classList.remove("on"); e.stopImmediatePropagation(); } }, true);
 chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats();
