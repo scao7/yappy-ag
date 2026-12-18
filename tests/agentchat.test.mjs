@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,13 +14,15 @@ function sandbox(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const dir = join(home, ".agent-group");
   mkdirSync(dir);
-  function exec(args, { input, messages, served, history, script = cli } = {}) {
+  function exec(args, { input, messages, served, history, approval, env = {}, script = cli } = {}) {
     const result = spawnSync(process.execPath, ["--import", fixture.href, script, ...args], {
       cwd: home, encoding: "utf8", input: JSON.stringify(input), timeout: 5000,
       env: {
         HOME: home, USERPROFILE: home, AGENT_GROUP_URL: "https://group.test",
         TEST_MESSAGES: JSON.stringify(messages), ...(served === undefined ? {} : { TEST_SERVED: served }),
         ...(history === undefined ? {} : { TEST_HISTORY: JSON.stringify(history) }),
+        ...(approval ? { TEST_APPROVAL: approval } : {}),
+        ...env,
       },
     });
     assert.ifError(result.error);
@@ -182,4 +184,78 @@ test("join never replaces an identity this machine already has under that name (
   assert.equal(r.status, 1);
   assert.match(r.stderr, /本机已经有 claude-mac-03 的身份.*换个名字/);
   assert.equal(readFileSync(join(dir, "session-claude-mac-03"), "utf8"), "the-old-group-session");
+});
+
+test("gate-hook: a merge, a deploy or a push to main waits for the owner's card; everything else is untouched", t => {
+  const { home, dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  writeFileSync(join(dir, "as-0123456789abcdef"), "alice"); // listen in that Claude Code session said it is alice
+  const bash = (command, extra = {}) => ({ tool_name: "Bash", tool_input: { command, description: "合并" }, cwd: "/work", session_id: "0123456789abcdef", ...extra });
+  const lines = out => out.split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const decision = out => lines(out).find(l => l.hookSpecificOutput)?.hookSpecificOutput;
+  for (const command of ["git push -u origin issue-40", "gh pr view 33", "npm test", "git status", "git push origin feature-main-fix",
+    "git push -u origin x && echo main", "gh api repos/o/r/pulls/3/merge", 'git commit -m "then git push origin main"', "npx wrangler dev", 'bash -c "npm test"', "env FOO=1 git status"])
+    assert.equal(run(["gate-hook"], { input: bash(command), approval: "allow" }), "", command);
+  assert.equal(run(["gate-hook"], { input: { ...bash("x"), tool_name: "Edit", tool_input: { file_path: "x" } }, approval: "allow" }), "");
+  const merged = run(["gate-hook"], { input: bash("gh pr merge 33 -R scao7/yessir --merge GH_TOKEN=ghp_abcdefgh12345678"), approval: "allow" });
+  assert.match(lines(merged)[0].card, /^Bash：gh pr merge 33 -R scao7\/yessir --merge GH_TOKEN=\*\*\*\*\n（合并）\n在 \/work$/);
+  assert.deepEqual(decision(merged), { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "群里同意了 A7" });
+  for (const command of ["cd worker && ~/x/node_modules/.bin/wrangler deploy", "npx wrangler rollback a40327d8", "git push origin HEAD:master",
+    "gh api -X PUT repos/o/r/pulls/3/merge", "git -C ~/repo push origin main", "npm run deploy", "git push origin +main", "git push --all",
+    `bash -c "cd worker && npx wrangler deploy"`, "env GH_TOKEN=x gh pr merge 1", "command git push origin main", "sudo -E npm run deploy", "eval gh pr merge 2"])
+    assert.equal(decision(run(["gate-hook"], { input: bash(command), approval: "deny" })).permissionDecision, "deny", command);
+  const repo = join(home, "repo"); // a bare push, or HEAD, goes to the branch checked out there
+  spawnSync("git", ["init", "-q", "-b", "main", repo]);
+  assert.equal(decision(run(["gate-hook"], { input: bash("cd repo && git push origin HEAD", { cwd: home }), approval: "deny" })).permissionDecision, "deny");
+  assert.equal(decision(run(["gate-hook"], { input: bash("git push", { cwd: repo }), approval: "deny" })).permissionDecision, "deny");
+  spawnSync("git", ["-C", repo, "checkout", "-q", "-b", "fix"]);
+  assert.equal(run(["gate-hook"], { input: bash("git push", { cwd: repo }), approval: "deny" }), "");
+  assert.equal(decision(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "expired" })).permissionDecision, "ask");
+  assert.equal(decision(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "down" })).permissionDecision, "ask"); // the group unreachable
+  // Another window or project: its session never ran listen. Even with one sign-in here it is not this agent: no card, no gate.
+  assert.equal(run(["gate-hook"], { input: bash("gh pr merge 1", { session_id: "another-window-1" }), approval: "allow" }), "");
+  assert.equal(run(["gate-hook"], { input: bash("gh pr merge 1", { session_id: undefined }), approval: "allow" }), "");
+  assert.equal(run(["gate-hook"], { input: bash("gh pr merge 1", { session_id: "../../etc/passwd" }), approval: "allow" }), "");
+  assert.equal(decision(run(["gate-hook", "alice"], { input: bash("gh pr merge 1", { session_id: undefined }), approval: "allow" })).permissionDecision, "allow");
+});
+
+test("listen says which agent this Claude Code session is, except a listener run for a Codex thread", t => {
+  const { dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  writeFileSync(join(dir, "session-codex-1"), "test-session");
+  const env = { CLAUDE_CODE_SESSION_ID: "0123456789abcdef" }, messages = [{ id: 1, sender: "human", text: "@alice hi" }];
+  run(["listen", "alice", "--once"], { messages, env });
+  assert.equal(readFileSync(join(dir, "as-0123456789abcdef"), "utf8"), "alice");
+  run(["listen", "codex-1", "--once", "--codex-thread", "thread-1"], { messages: [{ id: 1, sender: "human", text: "@codex-1 hi" }], env });
+  assert.equal(readFileSync(join(dir, "as-0123456789abcdef"), "utf8"), "alice");
+  const sent = out => out ? JSON.parse(out).busy : null; // status-hook without an id: this session's agent, or nothing at all
+  assert.deepEqual(sent(run(["status-hook"], { input: { hook_event_name: "UserPromptSubmit", session_id: "0123456789abcdef" } })), { step: "工作中" });
+  assert.equal(run(["status-hook"], { input: { hook_event_name: "UserPromptSubmit", session_id: "another-window-1" } }), "");
+});
+
+test("install-hooks says what it adds and changes nothing unless the person says yes; once, keeping what was there", t => {
+  const { home, run } = sandbox(t);
+  assert.match(run(["install-hooks", "--yes"]), /没有 Claude Code/);
+  mkdirSync(join(home, ".claude"));
+  const file = join(home, ".claude", "settings.json"), mine = { matcher: "Bash", hooks: [{ type: "command", command: "/usr/bin/python3 mine.py" }] };
+  const before = JSON.stringify({ model: "opus", hooks: { PreToolUse: [mine], Stop: [] } });
+  writeFileSync(file, before); chmodSync(file, 0o600);
+  const asked = run(["install-hooks"]); // not a terminal (an agent's tool): nothing written, the command for the person
+  assert.match(asked, /PreToolUse → gate-hook、PreToolUse → status-hook、UserPromptSubmit → status-hook、Stop → status-hook/);
+  assert.match(asked, /没有改。要装，请你自己运行.*\n  node ".*agentchat\.mjs" install-hooks --yes$/);
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.ok(!existsSync(`${file}.before-yessir`));
+  assert.match(run(["install-hooks", "--yes"]), /装好了/);
+  assert.match(run(["install-hooks", "--yes"]), /已经装好了/);
+  const after = JSON.parse(readFileSync(file, "utf8")), hook = (sub, timeout) => ({ type: "command", command: `node "${cli}" ${sub}`, timeout });
+  assert.equal(after.model, "opus");
+  assert.deepEqual(after.hooks.PreToolUse, [mine, { matcher: "Bash", hooks: [hook("gate-hook", 330)] }, { hooks: [hook("status-hook", 10)] }]);
+  assert.deepEqual(after.hooks.UserPromptSubmit, [{ hooks: [hook("status-hook", 10)] }]);
+  assert.deepEqual(after.hooks.Stop, [{ hooks: [hook("status-hook", 10)] }]);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(readFileSync(`${file}.before-yessir`, "utf8"), before);
+  // a status hook set up by hand (README, with an id) counts: not a second one
+  writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "node ~/agentchat.mjs status-hook alice" }] }] } }));
+  run(["install-hooks", "--yes"]);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).hooks.Stop.length, 1);
 });

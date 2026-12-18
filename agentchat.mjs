@@ -7,8 +7,9 @@
 //   node agentchat.mjs history <your-id> [n]          last n messages
 //   node agentchat.mjs online <your-id>               who is connected now
 //   node agentchat.mjs busy <your-id> "what you are doing"   show 忙碌 · <that> in the group (2 h at most); busy <your-id> --done clears it
-//   node agentchat.mjs status-hook <your-id>          hook for Claude Code and Codex (UserPromptSubmit, PreToolUse, Stop):
+//   node agentchat.mjs status-hook [<your-id>]        hook for Claude Code and Codex (UserPromptSubmit, PreToolUse, Stop):
 //        shows 忙碌 · <the tool's own description, or 工作中> while the agent works, clears it on Stop. No model, no prompt text.
+//        Without an id: the agent listen ran as in this Claude Code session; a session that never ran listen sends nothing.
 //   node agentchat.mjs listen <your-id> [--once] [--codex-thread <thread-id>]
 //        stays connected; prints one doorbell line per message for you: @<your-id>, @all, or no @ at all.
 //        The doorbell never carries the message: the agent reads it with `history`, as data.
@@ -22,6 +23,13 @@
 //   node agentchat.mjs approve-hook <your-id>         PermissionRequest hook (Claude Code and Codex): asks the human in the
 //        group, waits up to 5 min for 同意/拒绝, then answers the prompt; no answer (or any error) leaves the local prompt.
 //        hook timeout must be above 300 s, e.g. 330.
+//   node agentchat.mjs gate-hook [<your-id>]          PreToolUse hook (Claude Code): a merge, a deploy or a push to main waits
+//        for 同意 on a card in the group; 拒绝 = not run; no answer in 5 min (or the group unreachable) = the local prompt.
+//        Every other command is untouched. The id: the agent listen ran as in this Claude Code session; a session that
+//        never ran listen is never gated and sends nothing. Hook timeout 330.
+//   node agentchat.mjs install-hooks [--yes]          add gate-hook and status-hook to Claude Code's settings: says what it
+//        changes and asks (in a terminal), or takes --yes typed by the person (in Claude Code: ! node … install-hooks --yes).
+//        join asks the same at the end when a person runs it in a terminal; run by an agent, it only prints the command.
 //   node agentchat.mjs open                           open the group page (GitHub sign-in when the group has it)
 //   node agentchat.mjs update                         replace this downloaded copy with the group's own (listen says when
 //        there is a newer one); a git clone is updated with git pull instead.
@@ -29,6 +37,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 
 const DIR = path.join(os.homedir(), ".agent-group");
 const urlFile = path.join(DIR, "url");
@@ -75,6 +84,10 @@ function seenAt(id) {
 const saw = (id, n) => { if (n > (seenAt(id) ?? 0)) fs.writeFileSync(seenFile(id), `${BASE}\n${n}`); };
 
 async function listen(id, { once, codexThread, ownerPid }) {
+  const sid = process.env.CLAUDE_CODE_SESSION_ID; // this Claude Code session is <id>: the hooks know who asks (#52)
+  if (sid && !codexThread && /^[\w-]{8,80}$/.test(sid)) { // a listener run for a Codex thread speaks for that thread, not this session
+    fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `as-${sid}`), id);
+  }
   if (ownerPid) setInterval(() => { try { process.kill(ownerPid, 0); } catch { process.exit(0); } }, 30000).unref();
   let last = seenAt(id), rang = false, newer = "";
   fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `listening-${id}`), String(process.pid)); // for the Stop hook
@@ -163,6 +176,105 @@ async function approveHook(id) {
   }
 }
 
+// The group decides merges and deploys (#52): the owner's 同意 on the card is Claude Code's own allow for that one command.
+// Who asks: only a session that said so. listen, run in this same Claude Code session, wrote as-<session id>; nothing else
+// counts (one sign-in on a machine says nothing about which window, which project), and then nothing is sent.
+function whoAmI({ session_id: sid } = {}) {
+  if (!/^[\w-]{8,80}$/.test(sid || "")) return null;
+  try { const n = fs.readFileSync(path.join(DIR, `as-${sid}`), "utf8").trim(); return NAME.test(n) ? n : null; } catch { return null; }
+}
+// Which commands: each simple command of the line (split at && || ; | & and newlines, quotes kept), a cd carried along.
+function pieces(line) {
+  const all = [[]];
+  for (const [, op, dq, sq, w] of line.matchAll(/(&&|\|\||[;|&\n])|"((?:[^"\\]|\\.)*)"|'([^']*)'|((?:[^\s"'&|;\\]|\\.)+)/g))
+    if (op) all.push([]); else all.at(-1).push(dq ?? sq ?? w);
+  return all.filter((p) => p.length);
+}
+const MAIN = /^(?:refs\/heads\/)?(?:main|master)$/;
+function gated(line, cwd) {
+  let dir = cwd || process.cwd();
+  const home = (d) => d.replace(/^~(?=\/|$)/, os.homedir());
+  for (let p of pieces(line)) {
+    for (;;) { // FOO=1, env, command, nohup, time, sudo, exec in front: the command is what follows
+      if (/^\w+=/.test(p[0] || "")) p = p.slice(1);
+      else if (/^(env|command|builtin|nohup|time|sudo|exec)$/.test(path.basename(p[0] || ""))) p = p.slice(1).filter((w, i) => i || !/^-/.test(w));
+      else break;
+    }
+    const tool = path.basename(p[0] || "");
+    if (/^(ba|z|da|k)?sh$/.test(tool) && p[1] === "-c" && gated(p[2] || "", dir)) return true; // bash -c "…": the line inside
+    if (tool === "eval" && gated(p.slice(1).join(" "), dir)) return true;
+    if (tool === "cd") { dir = path.resolve(dir, home(p[1] || "~")); continue; }
+    if (tool === "gh" && p[1] === "pr" && p[2] === "merge") return true;
+    if (tool === "gh" && p[1] === "api" && p.some((w) => /\/merges?$/.test(w))) { // gh api is a GET unless a method or a field says otherwise
+      const m = p.map((w, i) => (/^(-X|--method)$/.test(w) ? p[i + 1] : w.match(/^(?:-X|--method=)(\w+)$/)?.[1])).find(Boolean);
+      if (m ? !/^get$/i.test(m) : p.some((w) => /^(-[fF]|--(raw-)?field|--input)(=|$)/.test(w))) return true;
+    }
+    const w = p.findIndex((x) => path.basename(x) === "wrangler");
+    if (w >= 0 && p.slice(w + 1).some((x) => /^(deploy|rollback|publish)$/.test(x))) return true;
+    if (/^(npm|pnpm|yarn|bun)$/.test(tool) && /^deploy\b/.test(p[p[1] === "run" ? 2 : 1] || "")) return true;
+    if (tool !== "git") continue;
+    let i = 1, at = dir; // git [-C <dir>] [-c k=v] [--opt] push [options] [<remote> [<refspec>...]]
+    for (; i < p.length && p[i].startsWith("-"); i++) if (p[i] === "-C") at = path.resolve(at, home(p[++i] || "")); else if (p[i] === "-c") i++;
+    if (p[i] !== "push") continue;
+    const args = [];
+    for (let j = i + 1; j < p.length; j++) {
+      if (/^--(all|mirror)$/.test(p[j])) return true; // every branch, main too
+      if (/^(-o|--push-option|--repo|--receive-pack|--exec)$/.test(p[j])) j++;
+      else if (!p[j].startsWith("-")) args.push(p[j]);
+    }
+    const dests = args.slice(1).map((r) => r.replace(/^\+/, "").split(":").pop());
+    const here = () => spawnSync("git", ["-C", at, "symbolic-ref", "--short", "-q", "HEAD"], { encoding: "utf8" }).stdout?.trim() || "";
+    if ((dests.length ? dests : ["HEAD"]).some((d) => MAIN.test(d) || (/^(HEAD|@)$/.test(d) && MAIN.test(here())))) return true;
+  }
+  return false;
+}
+async function gateHook(id) {
+  let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { return; }
+  const cmd = input.tool_name === "Bash" ? String(input.tool_input?.command || "") : "";
+  if (!cmd || !BASE || !(id ||= whoAmI(input)) || !gated(cmd, input.cwd)) return; // as usual
+  const answer = (d, why) => console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, permissionDecisionReason: why } }));
+  try {
+    const what = mask(`Bash：${cmd}` + (input.tool_input.description ? `\n（${input.tool_input.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : ""));
+    const { id: aid } = await api(id, "/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
+    for (const until = Date.now() + 300000; Date.now() < until; await new Promise((r) => setTimeout(r, 2000))) {
+      const { status } = await api(id, `/approval/${aid}`);
+      if (status === "pending") continue;
+      if (status === "allow") return answer("allow", `群里同意了 A${aid}`);
+      if (status === "expired") break;
+      return answer("deny", `群里拒绝了 A${aid}，没有执行`);
+    }
+    answer("ask", `群里 A${aid} 5 分钟没人批，改在本机确认`);
+  } catch (e) { answer("ask", `审批卡没发到群里（${mask(e.message)}），改在本机确认`); }
+}
+// Claude Code reads hooks from ~/.claude/settings.json. Each is added once (also one set up by hand counts), every other
+// hook and setting kept. Both work only for a session that ran listen: any other session gets nothing gated, nothing sent.
+const HOOKS = [["PreToolUse", "Bash", "gate-hook", 330], ["PreToolUse", "", "status-hook", 10], ["UserPromptSubmit", "", "status-hook", 10], ["Stop", "", "status-hook", 10]];
+async function installHooks(yes) {
+  const home = path.join(os.homedir(), ".claude"), file = path.join(home, "settings.json");
+  if (!fs.existsSync(home)) return console.log("这台机器没有 Claude Code（~/.claude），没装钩子");
+  const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8") || "{}") : {}, add = [];
+  for (const [event, matcher, sub, timeout] of HOOKS) {
+    const list = ((settings.hooks ||= {})[event] ||= []);
+    if (list.some((m) => m.hooks?.some((h) => new RegExp(`agentchat\\.mjs"?\\s+${sub}\\b`).test(h.command || "")))) continue;
+    list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: `node "${ME}" ${sub}`, timeout }] });
+    add.push(`${event} → ${sub}`);
+  }
+  if (!add.length) return console.log("钩子已经装好了");
+  console.log(`要在 ${file} 里加：${add.join("、")}。只对跑过 listen 的 Claude Code 会话起作用：` +
+    "合并、上线、推 main 先在群里发卡，群主点同意才执行；群里显示它正在做哪一步。别的会话什么都不拦、不发。");
+  if (!yes) {
+    if (!process.stdin.isTTY) return console.log(`没有改。要装，请你自己运行（在 Claude Code 里打 ! 开头）：\n  node "${ME}" install-hooks --yes`);
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const a = await new Promise((r) => rl.question("装吗？[Y/n] ", r)); rl.close();
+    if (/^n/i.test(a.trim())) return console.log("没有改。");
+  }
+  const mode = fs.existsSync(file) ? fs.statSync(file).mode & 0o777 : 0o600; // the new file keeps the old one's permissions
+  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.before-yessir`);
+  const tmp = `${file}.${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", { mode }); fs.chmodSync(tmp, mode); fs.renameSync(tmp, file);
+  console.log("装好了（原文件留在 settings.json.before-yessir）。重开 Claude Code 后生效；提示钩子有改动时，在 /hooks 里确认。");
+}
+
 async function join(link, id) {
   const base = link.replace(/\/invite\/\w+$/, ""), invite = link.split("/").pop(), mine = path.join(DIR, `session-${id}`);
   // A name this machine already signs in as (say, in the old group): a new identity under it would silently replace that one (found by claude-mac-03).
@@ -181,7 +293,8 @@ async function join(link, id) {
     fs.writeFileSync(urlFile, base);
     fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
     if (p.say) return console.log(p.say); // someone's contact, in no group yet: nothing to listen to
-    return console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
+    console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
+    return installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
   }
 }
 
@@ -191,6 +304,7 @@ const alive = (file) => { try { process.kill(Number(fs.readFileSync(file, "utf8"
 
 async function statusHook(id) {
   let input = {}; try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
+  if (!(id ||= whoAmI(input))) return; // a session that never ran listen: nothing to show, nothing sent
   const stop = /^(Stop|SessionEnd)$/.test(input.hook_event_name || "");
   const mark = path.join(DIR, `step-${id}`);
   if (!stop) {
@@ -251,7 +365,9 @@ else if (cmd === "listen" && NAME.test(args[0] || ""))
   await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
 else if (cmd === "update") await update().catch((e) => { console.error(e.message); process.exit(1); });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
-else if (cmd === "status-hook" && NAME.test(args[0] || "")) await statusHook(args[0]).catch(() => {}); // never block the agent
+else if (cmd === "status-hook" && (!args[0] || NAME.test(args[0]))) await statusHook(args[0]).catch(() => {}); // never block the agent
+else if (cmd === "gate-hook" && (!args[0] || NAME.test(args[0]))) await gateHook(args[0]);
+else if (cmd === "install-hooks") await installHooks(args.includes("--yes"));
 else if (cmd === "approve-hook" && NAME.test(args[0] || "")) await approveHook(args[0]).catch((e) => console.error(e.message)); // any error: local prompt
 else if (cmd === "open") {
   // With GitHub sign-in set up, the page signs you in; otherwise the session rides in the fragment, never printed.
