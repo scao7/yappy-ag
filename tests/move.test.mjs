@@ -38,6 +38,8 @@ test("Bob, signed in with Gmail and knowing the old group's password, takes it: 
   const said = (await g.post("/send", human, { text: "还在吗" }, 409)).error; // read only, and it says why
   assert.match(said, /这个群已经搬到群主的账号里（群「开发群」）/);
   assert.equal((await g.get("/history", human)).at(-1).text, said);
+  const ws = await g.connect(human); // #818: a page on the old group learns it moved, so it can show the way out
+  assert.deepEqual(JSON.parse(ws.send.mock.calls[0].arguments[0]), { signedIn: true, as: "human", moved: "开发群" });
   await g.get("/history", alice, 401); // its old sign-in is gone; signing in again gives it the account's
   const again = await g.login("alice");
   assert.equal((await g.get("/chats", again)).some(c => c.id === moved.id), true);

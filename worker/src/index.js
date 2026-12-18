@@ -556,7 +556,7 @@ export class Room extends DurableObject {
       if (!this.live(who)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
       if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
-      ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id }));
+      ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id, moved: this.kv("moved") ?? undefined })); // moved (#818): the page shows the way out
       const before = this.pushed; this.pushRoster();
       if (this.pushed === before) ws.send(this.pushed); // nobody else's view changed (another tab of mine): this page still needs it
       return;
