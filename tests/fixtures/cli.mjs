@@ -22,6 +22,11 @@ const at = process.env.TEST_DM ? `/g/${encodeURIComponent(process.env.TEST_DM)}`
 globalThis.fetch = async (url, init) => {
   const { pathname } = new URL(url);
   if (process.env.TEST_GONE && pathname !== "/agentchat.mjs") return new Response("sign in first", { status: 401 });
+  if (pathname === "/join") { // join: a contact's invite (c_) says its own; TEST_JOIN is how the request ends
+    const { invite } = JSON.parse(init.body);
+    return Response.json({ request: 1, secret: "s", short: "1234", ...(invite.startsWith("c_") && { say: "已申请成为 Bob 的联系人" }) });
+  }
+  if (pathname === "/join/1") return Response.json({ status: process.env.TEST_JOIN });
   if (pathname === "/me") return Response.json(JSON.parse(process.env.TEST_ME));
   if (pathname === "/chats/dm") {
     assert.deepEqual(JSON.parse(init.body), { with: JSON.parse(process.env.TEST_ME).owner.id }); // with its own person, no one else
