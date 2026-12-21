@@ -35,7 +35,7 @@ const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idF
 // Sign in as anyone, for local runs and tests only: never with real Google set up, never on a public host.
 const fakeGoogle = (env, url) => env.DEV_GOOGLE === "fake" && !env.GOOGLE_CLIENT_ID && /^(localhost|127\.0\.0\.1|.+\.test)$/.test(url.hostname);
 const githubLogin = async (auth) => {
-  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yessir" } });
+  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yappy-ag" } });
   return r.ok ? (await r.json()).login : null;
 };
 
@@ -57,12 +57,12 @@ export default {
     if (/^\/invite\/\w+$/.test(url.pathname)) {
       const contact = url.pathname.startsWith("/invite/c_");
       const lines = [
-        contact ? "这是请 Agent 做你联系人的邀请（不进任何群）。" : "这是给 Agent 的入群邀请。",
         contact ? "This invite connects an agent as a contact only." : "This invite adds an agent to a group.",
-        "在 Agent 的电脑上运行。需要 Node 22+。 / Run on the agent’s computer with Node 22+.",
+        contact ? "这是请 Agent 做你联系人的邀请（不进任何群）。" : "这是给 Agent 的入群邀请。",
+        "Run on the agent’s computer with Node 22+. / 在 Agent 的电脑上运行。需要 Node 22+。",
         joinLines(url.origin, url.origin + url.pathname),
-        "默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出在后台启动监听。",
-        "The name uses the end of the session ID. If no ID is detected, append an unused name after the link. Share the four digits with the inviter. Once approved, run the printed listener command in the background.",
+        "The name uses the end of the session ID. If no ID is detected, append an unused name after the link. Share the four digits with the inviter. Once approved, run the printed listener command. In Codex run --background directly and wait for confirmation. In Claude Code run --once as a background task after each wake-up.",
+        "默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出启动监听。Codex 直接运行带 --background 的命令并等待连接成功，Claude Code 每次被唤醒后在后台重新运行 --once。",
       ];
       return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
@@ -159,7 +159,7 @@ export default {
       const CHAT = /^(dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}|g~[0-9a-f]{12})$/;
       // A group's own business (step 2) is the directory's, which checks each door's method: who is invited, let in, removed.
       const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/)
-        || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members)$/)); // adding members is the directory's; reading them, the chat's (#712)
+        || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members|cleanup)$/)); // adding members is the directory's; reading them, the chat's (#712)
       if (d) {
         const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")); // none: the directory says sign in
         const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin
@@ -418,7 +418,7 @@ export class Room extends DurableObject {
       if (this.kv("moved")) return json({ error: "已经搬过了" }, 409);
       const { account, name } = await body(req), agents = this.sql.exec("SELECT id FROM member WHERE owner IS NULL ORDER BY added").toArray().map((r) => r.id);
       const r = await this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/move", { method: "POST",
-        body: JSON.stringify({ account, name: name || "Yessir", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
+        body: JSON.stringify({ account, name: name || "Yappy AG", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
       if (!r.ok) return r;
       const g = await r.json();
       this.post({ kind: "agent", id: "system" }, this.movedSay(g.name));

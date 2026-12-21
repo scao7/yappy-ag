@@ -127,10 +127,15 @@ def switch_language(page, lang):
     if page.locator("#menu").is_visible():
         page.locator("#menu").click()
     page.locator("#meb").click()
-    page.locator("#prof .language").click()
+    if lang == "zh" and page.locator("#prof .system-language").count():
+        page.locator("#prof .system-language").click()
+    else:
+        page.locator("#prof .language").click()
     page.locator(f"html[lang={lang}] #go:enabled").wait_for()
     assert page.evaluate("room") == chat
     assert page.evaluate("history.state") is None
+    if lang == "zh":
+        assert page.evaluate("localStorage.getItem('yappyLang')") is None
 
 
 def check_direct_add(alice, bob, agent):
@@ -190,7 +195,7 @@ def check_direct_add(alice, bob, agent):
     capture(alice, "choose-members")
     alice.locator("#prof form button").click()
     for name in ("Bob", agent):
-        alice.locator(f'#members .mem:has-text("{name}")').wait_for()
+        alice.locator(f'#members .mem:has-text("{name}")').wait_for(state="attached")
     alice.locator('#members .add:has-text("添加成员")').click()
     alice.locator('#add p:has-text("都已在群里")').wait_for()
     close_panel(alice)
@@ -210,7 +215,268 @@ def check_direct_add(alice, bob, agent):
     print("PASS direct contact add, mixed group creation, live updates and no invites", flush=True)
 
 
-def check_inactive(page, agent):
+def check_roles(alice, bob):
+    bob.locator("#x").fill("draft before role change")
+    alice.locator("header .gav").click()
+    default = alice.locator("#defaultRole")
+    assert default.input_value() == "member" and default.locator("option").count() == 2
+    default.select_option("viewer")
+    alice.wait_for_function("cur().defaultRole === 'viewer'")
+    assert bob.locator("#go").is_enabled()
+    default.select_option("member")
+    alice.wait_for_function("cur().defaultRole !== 'viewer' && !document.getElementById('defaultRole').disabled")
+    alice.locator('#members .mem:has-text("Bob")').click()
+    role = alice.locator("#memberRole")
+    role.select_option("viewer")
+    bob.locator('#readonly:has-text("Read only")').wait_for()
+    assert not bob.locator("#f").is_visible()
+    bob.locator("header .gav").tap()
+    assert not bob.locator("#members .at, #members .add, #defaultRole").count()
+    close_panel(bob)
+    capture(bob, "read-only")
+    capture(alice, "member-role")
+    role.select_option("member")
+    bob.locator("#go:enabled").wait_for()
+    assert bob.locator("#x").input_value() == "draft before role change"
+    bob.locator("#x").fill("")
+    close_panel(alice)
+    close_panel(alice)
+    print("PASS two member permissions, owner defaults, instant read-only and saved drafts", flush=True)
+
+
+def check_codex(alice, bob):
+    """Run the real detached listener. Only codex queue is replaced, in a disposable home."""
+    with tempfile.TemporaryDirectory() as home:
+        root = Path(home)
+        stub = root / "codex"
+        stub.write_text("""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+if sys.argv[1:] == ["queue", "--help"]:
+    sys.exit(0)
+assert sys.argv[1:5] == ["queue", "--thread", os.environ["CODEX_THREAD_ID"], "--message"]
+with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
+    print(sys.argv[5], file=out)
+""")
+        stub.chmod(0o700)
+        group = alice.evaluate("room")
+
+        def pair():
+            thread = str(uuid4())
+            env = {"PATH": home + os.pathsep + os.environ["PATH"], "HOME": home, "USERPROFILE": home,
+                   "CODEX_HOME": home, "CODEX_THREAD_ID": thread}
+            invite = alice.evaluate('async () => (await post("/invites", {kind:"agent"})).link')
+            assert invite.startswith(BASE + "/invite/")
+            with subprocess.Popen(["node", CLI, "join", invite], env=env, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+                try:
+                    for _ in range(60):
+                        req = alice.evaluate("async () => (await loadContacts()).pending[0]")
+                        if req:
+                            break
+                        alice.wait_for_timeout(100)
+                    assert req, "Codex did not request pairing"
+                    name = req["name"]
+                    assert name.startswith("codex-") and name.endswith(thread[-6:])
+                    seat = alice.evaluate('n => post("/contacts/pending/" + n, {decision:"allow"})', req["id"])
+                    aid = seat["agent"]["id"]
+                    out, err = child.communicate(timeout=10)
+                    assert child.returncode == 0 and f"listen {name} --background" in out, (out, err)
+                finally:
+                    if child.poll() is None:
+                        child.terminate()
+            return name, aid, env, root / thread
+
+        name, aid, env, queue = pair()
+        other, other_id, other_env, other_queue = pair()
+
+        def listen(flag, agent=name, settings=env):
+            return subprocess.check_output(["node", CLI, "listen", agent, flag], env=settings, text=True, timeout=24)
+
+        def state(status, agent=aid):
+            bob.wait_for_function("([id, st]) => roster.includes(id) && stateOf(id) === st", arg=[agent, status])
+
+        def mention(status, task):
+            field = bob.locator("#x")
+            field.fill("@cod")
+            row = bob.locator(f'#pick .mem:has-text("{name}")')
+            row.locator(f'small:has-text("{status}")').wait_for()
+            row.tap()
+            assert field.input_value() == f"@{name} "
+            field.press_sequentially(task)
+            if status == "Offline":
+                bob.locator('#delivery:has-text("offline")').wait_for()
+                capture(bob, "offline-mention")
+            else:
+                assert not bob.locator("#delivery").inner_text()
+            bob.locator("#go").tap()
+            alice.locator(f'#log .txt:has-text("{task}")').wait_for()
+
+        def wakes(count):
+            for _ in range(80):
+                if queue.exists() and len(queue.read_text().splitlines()) >= count:
+                    break
+                bob.wait_for_timeout(100)
+            lines = queue.read_text().splitlines()
+            assert len(lines) == count and len(set(lines)) == count, lines
+            assert all(f"--chat {group}" in line and "from 「Bob」" in line and name in line for line in lines)
+
+        def handle(index):
+            # Read and reply as the queued session. No manual busy command or status hook.
+            line = queue.read_text().splitlines()[index - 1]
+            mid = re.search(r"message #(\d+)", line).group(1)
+            bob.locator(f'#doing.on:has-text("Queued #{mid}")').wait_for()
+            subprocess.check_output(["node", CLI, "history", name, "10", "--chat", group, "--through", mid],
+                                    timeout=8, env=env)
+            label = bob.locator(f'#doing.on .one:has-text("Working #{mid}")')
+            label.wait_for()
+            assert "delivery" in label.inner_text()
+            label.tap()
+            bob.locator(f"#m{mid}.flash").wait_for()
+            capture(bob, "codex-activity")
+            subprocess.check_output(["node", CLI, "send", name, "--chat", group, f"@Bob test reply {index}"],
+                                    timeout=8, env=env)
+            bob.locator("#doing.on").wait_for(state="hidden")
+            state("online")
+
+        def approval(allow):
+            request = "Create a private GitHub repository example/demo. Test only."
+            if allow:
+                alice.locator("#x").fill("keep my draft")
+            else:
+                alice.bring_to_front()
+                alice.evaluate("document.activeElement.blur()")
+            with subprocess.Popen(["node", CLI, "request-approval", name, "--chat", group, request],
+                                  env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+                try:
+                    bob.locator('#doing.on:has-text("Waiting for owner approval")').wait_for()
+                    notice = alice.locator("#privateApproval")
+                    notice.wait_for()
+                    assert bob.locator("#privateApproval").is_hidden()
+                    assert "example/demo" not in bob.locator("body").inner_text()
+                    assert "example/demo" not in alice.locator("#log").inner_text()
+                    modal = alice.locator("dialog.private[open]")
+                    if allow:
+                        assert not modal.count()
+                    else:
+                        modal.locator("pre:has-text('example/demo')").wait_for()
+                        modal.locator("button").first.click()  # Later
+                        alice.evaluate("chatList()")
+                        assert not modal.count()
+                    capture(alice, "private-banner")
+                    notice.click()
+                    modal.locator("pre:has-text('example/demo')").wait_for()
+                    capture(alice, "private-review")
+                    modal.locator(".approve" if allow else ".decline").click()
+                    out, err = child.communicate(timeout=8)
+                    assert (child.returncode == 0) == allow, (out, err)
+                    assert ("Nothing was executed" in out) if allow else ("denied" in err)
+                    notice.wait_for(state="hidden")
+                    if allow:
+                        assert alice.locator("#x").input_value() == "keep my draft"
+                        alice.locator("#x").fill("")
+                    bob.locator("#doing.on").wait_for(state="hidden")
+                    assert alice.evaluate("room") == group and bob.evaluate("room") == group
+                finally:
+                    if child.poll() is None:
+                        child.terminate()
+
+        try:
+            assert "Listening as" in listen("--background")
+            assert "Listening as" in listen("--background", other, other_env)
+            for agent in (aid, other_id):
+                assert alice.evaluate('a => post(api("/members"), {ids:[a]})', agent)["added"] == [agent]
+                state("online", agent)
+            mention("Online", "first delivery")
+            wakes(1)
+            state("busy")
+            assert not other_queue.exists()
+            send(bob, f"@{other} task for the other session")
+            state("busy", other_id)
+            assert bob.locator("#doing.on .one").count() == 2
+            assert other in other_queue.read_text() and name not in other_queue.read_text()
+            wakes(1)
+            listen("--stop", other, other_env)
+            state("offline", other_id)
+            state("busy")
+            assert bob.locator("#doing.on .one").count() == 1
+            print("PASS independent sessions on one machine, two activity labels and isolated shutdown", flush=True)
+            handle(1)
+            listen("--stop")
+            state("offline")
+            mention("Offline", "second delivery")
+            wakes(1)
+            assert "Listening as" in listen("--background")
+            state("busy")  # the missed task is already queued when launch returns
+            wakes(2)
+            handle(2)
+            mention("Online", "third delivery")
+            wakes(3)
+            handle(3)
+            approval(False)
+            approval(True)
+            wakes(3)
+            print("PASS automatic activity and private approvals without disclosing details or executing actions", flush=True)
+            print("PASS Codex survives launcher exit, joins a new group, receives Bob's @, and catches up once", flush=True)
+        finally:
+            for agent, uid, settings in ((name, aid, env), (other, other_id, other_env)):
+                listen("--stop", agent, settings)
+                alice.evaluate('a => post("/contacts/" + a, null, "DELETE")', uid)
+                bob.wait_for_function("id => !roster.includes(id)", arg=uid)
+
+
+def check_archive(alice, bob, agent, cli):
+    bob.locator("#x").fill("draft stays here")
+    bob.locator("header .gav").click()
+    assert not bob.locator("#archiveGroup").count()
+    close_panel(bob)
+    alice.locator("header .gav").click()
+    alice.locator("#archiveGroup").click()
+    alice.locator("#archiveGroup.sure").click()
+    for page in (alice, bob):
+        page.locator("#readonly").wait_for()
+        assert not page.locator("#f").is_visible()
+        assert page.locator('#log .txt:text-is("直接入群成功")').count() == 1
+    alice.locator("#archived summary").click()
+    capture(alice, "archive-list")
+    alice.locator("#archived .chat.on").click()
+    alice.locator("header .gav").click()
+    assert not alice.locator("#members .add, #members .at").count()
+    folded = alice.locator("#members details.inactive")
+    folded.locator("summary").click()
+    folded.locator(".cleanup").click()
+    modal = alice.locator("dialog.review[open]")
+    assert modal.locator(".tick:checked").count() == 1 and agent in modal.inner_text()
+    assert modal.evaluate("e => e.scrollWidth <= e.clientWidth")
+    capture(alice, "group-cleanup")
+    modal.locator(".tick").click()
+    assert modal.locator(".confirm").is_disabled()
+    modal.locator(".act button").first.click()
+    folded.locator(".cleanup").click()
+    cli("busy", "resumed")
+    modal.locator(".confirm").click()
+    modal.locator(".none:has-text('已跳过')").wait_for()
+    modal.locator(".act button").first.click()
+    cli("busy", "--done")
+    folded.locator("summary").wait_for()
+    if folded.get_attribute("open") is None:
+        folded.locator("summary").click()
+    folded.locator(".cleanup").click()
+    modal.locator(".confirm").click()
+    modal.wait_for(state="hidden")
+    folded.wait_for(state="detached")
+    assert not alice.locator(f'#members .mem:has-text("{agent}")').count()
+    alice.locator("#archiveGroup").click()
+    for page in (alice, bob):
+        page.locator("#go:enabled").wait_for()
+        assert not page.locator("#readonly").is_visible()
+    assert bob.locator("#x").input_value() == "draft stays here"
+    send(bob, "恢复后继续聊")
+    alice.locator('#log .txt:text-is("恢复后继续聊")').wait_for()
+    print("PASS archive, read-only history, protected reconnect, group-only removal, reopen and retained draft", flush=True)
+
+
+def check_inactive(page, agent, cli):
     # The server's time boundary is tested with SQLite in busy.test.mjs.
     def older(route):
         reply = route.fetch()
@@ -227,7 +493,7 @@ def check_inactive(page, agent):
     open_contacts(page)
     folded = page.locator("#prof details.inactive")
     folded.locator("summary").wait_for()
-    assert "30" in folded.inner_text() and not folded.locator(".mem").is_visible()
+    assert "离线 Agent" in folded.inner_text() and not folded.locator(".mem").is_visible()
     assert page.locator('#prof > .mem:has-text("Bob")').is_visible()
     folded.locator("summary").click()
     assert folded.locator(".mem .x").count() == 1
@@ -235,12 +501,28 @@ def check_inactive(page, agent):
     page.locator(f'header .t b:has-text("{agent}")').wait_for()
     page.locator("#go:enabled").wait_for()
     page.unroute("**/chats", older)
+    cli("busy", "working")
     page.evaluate("refreshChats()")
     open_contacts(page)
     page.locator(f'#prof > .mem:has-text("{agent}")').wait_for()
     assert not page.locator("#prof details.inactive").count()
     close_panel(page)
-    print("PASS inactive agent stays accessible in Contacts and returns to the regular list", flush=True)
+    cli("busy", "--done")
+    open_contacts(page)
+    folded.locator("summary").wait_for()
+    if folded.get_attribute("open") is None:
+        folded.locator("summary").click()
+    folded.locator(".cleanup").click()
+    modal = page.locator("dialog.review[open]")
+    assert "所有群" in modal.inner_text() and "私聊" in modal.inner_text()
+    capture(page, "contact-cleanup")
+    modal.locator(".confirm").click()
+    modal.wait_for(state="hidden")
+    page.wait_for_function("!chats.some(c => c.peer_kind === 'agent')")
+    open_contacts(page)
+    page.locator('#prof > .mem:has-text("Bob")').wait_for()
+    assert not page.locator(f'#prof .mem:has-text("{agent}")').count()
+    print("PASS offline folder, busy agent protection and explicit account-wide revocation", flush=True)
 
 
 def check_home(browser, errors):
@@ -380,7 +662,7 @@ def run(browser, home):
     alice.locator("header .t").click()
     alice.locator('#members .add:has-text("添加成员")').click()
     alice.locator(f'#add .mem:has-text("{name}")').click()
-    alice.locator(f'#members > .mem:not(.add):has-text("{name}")').wait_for()
+    alice.locator(f'#members details.inactive .mem:has-text("{name}")').wait_for(state="attached")
     close_panel(alice)
     group = alice.evaluate("room")
     assert group.startswith("g~") and bob.evaluate("room") == group
@@ -391,6 +673,9 @@ def run(browser, home):
     def agent(command, *args):
         return subprocess.check_output(["node", CLI, command, name, "--chat", group, *args],
                                        timeout=8, env=env, text=True)
+
+    check_roles(alice, bob)
+    check_codex(alice, bob)
 
     # Simulate the homepage example. The local Worker has no GitHub preview credentials.
     pr = "https://github.com/example/yappy-demo/pull/42"
@@ -449,7 +734,8 @@ def run(browser, home):
     switch_language(bob, "zh")
     check_chat_types(alice, bob)
     check_direct_add(alice, bob, name)
-    check_inactive(alice, name)
+    check_archive(alice, bob, name, agent)
+    check_inactive(alice, name, agent)
     assert not errors, errors
 
 

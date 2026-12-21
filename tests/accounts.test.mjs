@@ -36,7 +36,7 @@ test("an account never reaches the old group, and no agent there can be named li
   await g.get("/members", bob, 404);
   const inv = await g.post("/invites", bob, {});
   assert.match(inv.link, /\/invite\/c_[a-km-np-z2-9]{8}$/);
-  assert.equal(inv.command, `/yessir:join ${inv.link}`); // the one line for Claude Code with the plugin (#79) // an invite to be bob's contact (1b), not into this group
+  assert.equal(inv.command, `/yappy-ag:join ${inv.link}`); // the one line for Claude Code with the plugin (#79) // an invite to be bob's contact (1b), not into this group
   assert.equal((await g.get("/history", human)).some(m => m.text === "hi"), false);
 
   // No agent of the old group can be named like bob's id (ids carry a colon, names never do), and bob's socket is refused.

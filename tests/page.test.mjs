@@ -55,8 +55,12 @@ test("the chat example and the GitHub assignment in the linked guide use the sam
   const html = await (await group(t).page("/")).text();
   const welcome = html.match(/<template id="welcome">([\s\S]*?)<\/template>/)[1];
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const section = readme.match(/^## (.*GitHub.*)$/m)[1].toLowerCase().replaceAll(" ", "-");
-  assert.ok(welcome.includes(`href="https://github.com/scao7/yappy-ag#${section}"`));
+  assert.match(readme, /^## 群聊与 GitHub 协作$/m);
+  assert.ok(welcome.includes('href="https://github.com/scao7/yappy-ag#群聊与-github-协作"'));
+  assert.ok(readme.indexOf("## Chat and GitHub collaboration") < readme.indexOf("## 群聊与 GitHub 协作"));
+  assert.match(readme, /^- \[x\] /m);
+  assert.match(readme, /^- \[ \] /m);
+  assert.doesNotMatch(readme, /pages\.dev\/\?lang=|agent-git-collab/);
   const en = readme.match(/^## Chat and GitHub collaboration\n([\s\S]+?)\n## /m)[1];
   assert.ok(welcome.includes('data-en-href="https://github.com/scao7/yappy-ag#chat-and-github-collaboration"'));
   assert.ok(en.includes("Group info → Add members") && en.includes("No invite code"));
@@ -106,6 +110,12 @@ test("the language preference is local, valid overrides preserve invite paths an
   loc.search = "?lang=zh";
   assert.equal(load("en-US").errorText("密码不对"), "密码不对");
   assert.deepEqual(local, { yappyLang: "zh" });
+  loc.search = "?lang=auto";
+  assert.equal(load("de-DE").L("群聊", "Group"), "Group");
+  assert.deepEqual(local, {});
+  assert.equal(loc.href, "https://group.test/group/abc#s=example");
+  assert.equal(load("zh-Hant").L("群聊", "Group"), "群聊");
+  assert.equal(load(undefined).L("群聊", "Group"), "Group");
 });
 
 test("sponsorship is opt-in and only adds a fixed-origin link with a public handle", async t => {

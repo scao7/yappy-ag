@@ -42,6 +42,126 @@ test("bob makes a group and owns it: in his list, him its one member, a note tha
   await g.post("/chats/group", carol, { name: "第 21 个" }, 403);
 });
 
+test("only owners set read-only access, including for existing sockets and future joins", async t => {
+  const { g, bob, carol, dave, ids, made, at, bring, agentIn, texts } = await setup(t);
+  await bring(carol);
+  const row = async s => (await g.get("/chats", s)).find(c => c.id === made.id);
+  const person = at("/members/" + encodeURIComponent(ids.carol));
+  const set = (token, role, status) => g.patch(person, token, { role }, status);
+  const agent = await agentIn("codex-test");
+  const socket = await g.chatSocket(made.id, carol), chat = g.env.CHAT.get(made.id);
+  assert.equal((await row(carol)).role, "member");
+  for (const role of ["owner", "admin", "", 1]) await set(bob, role, 400);
+  await set(carol, "viewer", 403);
+  await set(agent.session, "viewer", 403);
+  await g.patch(at("/members/" + ids.bob), bob, { role: "viewer" }, 400);
+  await g.patch(at("/members/" + agent.id), bob, { role: "viewer" }, 400);
+  await g.patch(at("/members/" + ids.dave), bob, { role: "viewer" }, 404);
+  await g.patch(at(""), carol, { defaultRole: "viewer" }, 403);
+  await g.patch(at(""), bob, { defaultRole: "admin" }, 400);
+  await g.patch(at(""), bob, { defaultRole: "viewer" });
+  assert.equal((await row(bob)).defaultRole, "viewer");
+  assert.equal((await row(carol)).role, "member"); // only new members
+  await bring(dave);
+  await g.patch(at(""), bob, { defaultRole: "member" });
+  assert.equal((await row(dave)).role, "viewer");
+  await g.post(at("/send"), dave, { text: "@codex-test test" }, 403);
+  const before = await texts();
+  await set(bob, "viewer");
+  assert.equal(lastSent(socket).members.find(m => m.id === ids.carol).role, "viewer");
+  await chat.webSocketMessage(socket, JSON.stringify({ text: "@codex-test cannot run" }));
+  assert.match(lastSent(socket).error, /只读/);
+  await g.post(at("/send"), carol, { text: "blocked" }, 403);
+  await set(carol, "member", 403);
+  assert.deepEqual(await texts(carol), before);
+  await g.post(at("/send"), bob, { text: "can still read" });
+  assert.equal(lastSent(socket).text, "can still read");
+  await g.patch(at(""), bob, { archived: true });
+  await set(bob, "member", 423);
+  await g.patch(at(""), bob, { defaultRole: "viewer" }, 423);
+  await g.patch(at(""), bob, { archived: false });
+  assert.equal((await row(carol)).role, "viewer");
+  await set(bob, "member");
+  await chat.webSocketMessage(socket, JSON.stringify({ text: "@codex-test works" }));
+  assert.equal((await texts()).at(-1), "@codex-test works");
+});
+
+test("the owner archives a group for everyone, including connected agents, without changing its history", async t => {
+  const { g, bob, carol, dave, made, at, bring, agentIn, texts } = await setup(t);
+  await bring(carol);
+  const a = await agentIn("helper");
+  const invite = await g.post(at("/invites"), bob, { kind: "person" });
+  const link = await g.post(at("/invites"), bob, { kind: "agent" });
+  const dm = await g.post("/chats/dm", bob, { with: a.id });
+  const agent = await g.chatSocket(made.id, a.session), person = await g.chatSocket(made.id, carol);
+  const chat = g.env.CHAT.get(made.id);
+  await g.post(at("/send"), bob, { text: "keep this" });
+  await g.settle();
+  const mobile = await g.meSocket(carol), other = await g.meSocket(bob);
+  const snapshot = await texts(), members = await g.get(at("/members"), bob);
+  const row = async s => (await g.get("/chats", s)).find(c => c.id === made.id);
+  const set = (s, archived, status = 200) => g.patch(at(""), s, { archived }, status);
+  await set(dave, true, 403);
+  await set(a.session, true, 403);
+  await set(carol, true, 403);
+  await set(bob, "false", 400);
+  await g.patch(at(""), bob, { archived: true, name: "oops" }, 400);
+  assert.deepEqual(await set(bob, true), { archived: true });
+  for (const s of [bob, carol, a.session]) {
+    assert.equal((await row(s)).archived, true);
+    await g.post(at("/send"), s, { text: "no" }, 423);
+    assert.deepEqual(await texts(s), snapshot);
+  }
+  for (const ws of [agent, person]) {
+    assert.deepEqual(lastSent(ws), { archived: true });
+    await chat.webSocketMessage(ws, JSON.stringify({ text: "unsent draft" }));
+    assert.equal(lastSent(ws).text, "unsent draft");
+    assert.equal(lastSent(ws).archived, true);
+  }
+  assert.equal(JSON.parse((await g.chatSocket(made.id, carol)).send.mock.calls[0].arguments[0]).archived, true);
+  for (const page of [mobile, other]) assert.deepEqual(page.got.slice(1), [{ changed: true }]);
+  await set(carol, false, 403);
+  await g.post(at("/invites"), bob, { kind: "agent" }, 423);
+  await g.post("/groups/accept", dave, { code: invite.code }, 423);
+  await g.post("/join", null, { invite: code(link.link), id: "later" }, 423);
+  await g.patch(at(""), bob, { name: "renamed" }, 423);
+  assert.deepEqual(await g.get(at("/members"), bob), members);
+  assert.deepEqual(await texts(), snapshot);
+  await g.post(`/g/${dm.id}/send`, a.session, { text: "DM works" });
+  await set(bob, false);
+  assert.deepEqual(lastSent(agent), { archived: false });
+  assert.equal((await row(carol)).archived, undefined);
+  await chat.webSocketMessage(agent, JSON.stringify({ text: "back" }));
+  assert.deepEqual(await texts(), [...snapshot, "back"]);
+  await g.post("/groups/accept", dave, { code: invite.code });
+  await g.post("/join", null, { invite: code(link.link), id: "later" });
+});
+
+test("group cleanup affects only confirmed offline agents in that group, preserving their messages and identities", async t => {
+  const { g, bob, carol, ids, made, at, bring, agentIn } = await setup(t);
+  await bring(carol);
+  const agents = [];
+  for (const name of ["idle", "online", "busy", "kept"]) agents.push(await agentIn(name));
+  const [off, on, working, unselected] = agents;
+  await g.post(at("/send"), off.session, { text: "previous result" });
+  await g.chatSocket(made.id, on.session);
+  await g.post("/busy", working.session, { note: "working" });
+  const selected = [off.id, on.id, working.id];
+  await g.post(at("/cleanup"), bob, { ids: [ids.carol] }, 400);
+  await g.post(at("/cleanup"), on.session, { ids: selected }, 403);
+  assert.deepEqual((await g.post(at("/cleanup"), carol, { ids: selected })).removed, []);
+  await g.patch(at(""), bob, { archived: true });
+  const history = await g.get(at("/history"), carol);
+  assert.deepEqual(await g.post(at("/cleanup"), bob, { ids: selected }), { removed: [off.id], skipped: [on.id, working.id] });
+  assert.deepEqual(await g.get(at("/history"), carol), history);
+  assert.equal(history.at(-1).name, "idle");
+  assert.equal((await g.get("/me", off.session)).id, off.id);
+  assert.ok((await g.get(at("/members"), bob)).some(m => m.id === unselected.id));
+  await g.get(at("/history"), off.session, 403);
+  await g.patch(at(""), bob, { archived: false });
+  assert.deepEqual((await g.post(at("/members"), bob, { ids: [off.id] })).added, [off.id]);
+});
+
 test("a person's link: carol opens it signed in and is in; used once, for a day; one name each in a group, any case", async t => {
   const { g, bob, carol, dave, made, at, texts } = await setup(t);
   const { link, say, kind } = await g.post(at("/invites"), bob, { kind: "person" });
@@ -322,6 +442,12 @@ test("each person brings their own agent; approval grants group access only, and
   await g.get("/join/c" + q.id, "null", 403);
   assert.equal((await g.get(at("/members"), bob)).find(m => m.id === a.id).owner, ids.carol);
   assert.equal((await g.get("/me", a.session)).owner.id, ids.carol);
+  const permission = at("/members/" + ids.carol);
+  await g.patch(permission, bob, { role: "viewer" });
+  await g.post(at("/members"), carol, { ids: [a.id] }, 403);
+  await g.post(at("/send"), a.session, { text: "cannot post for a viewer" }, 403);
+  await g.post(`/g/${dm.id}/send`, carol, { text: "still private" });
+  await g.patch(permission, bob, { role: "member" });
   const ws = await g.chatSocket(made.id, a.session);
   for (const s of [bob, carol, alice.session]) {
     await g.post(at("/send"), s, { text: "@codex-linux-456def check" });

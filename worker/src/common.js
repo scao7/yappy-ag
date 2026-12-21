@@ -34,6 +34,8 @@ export function replay(ws, after, history) {
 }
 // Explicit progress outlives a tool step. A crashed client eventually looks offline.
 export const INACTIVE_MS = 30 * 86400000;
+export const ARCHIVED = "群聊已归档，恢复后才能继续聊天";
+export const READ_ONLY = "你在本群只有只读权限";
 export const BUSY_MS = 2 * 3600000, STEP_MS = 10 * 60000;
 export const presence = ({ busy, note, note_at, step, step_at }, on, now = Date.now()) => {
   const said = note && now - note_at < BUSY_MS ? note : null, doing = step && now - step_at < STEP_MS ? step : null;
@@ -47,8 +49,8 @@ export const nextChange = (rows, now = Date.now()) => {
 export const cleanNote = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 80) : "");
 export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 // Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
-// With the Yessir plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
-export const slashJoin = (link) => `/yessir:join ${link}`;
+// With the Yappy AG plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
+export const slashJoin = (link) => `/yappy-ag:join ${link}`;
 export const joinLines = (origin, link) =>
   `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link}\n` +
   `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`;

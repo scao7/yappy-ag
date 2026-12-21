@@ -23,6 +23,54 @@ async function setup(t) {
   return { g, bob, a, made, dm, chats, listen, seen };
 }
 
+test("a queued task, its read and its private approval update only the origin and clear on reply", async t => {
+  const { g, bob, a, made, listen, seen } = await setup(t);
+  await listen();
+  const path = "/g/" + made.id, through = (await g.post(path + "/send", bob, { text: "@helper test" })).id;
+  const phase = (phase, extra = {}, status) => g.post("/busy", a.session, { phase, chat: made.id, mid: through, ...extra }, status);
+  await g.get(path + "/history?after=0", a.session);
+  assert.deepEqual(await seen(), [["online"], ["online"]]);
+  await phase("queued");
+  assert.deepEqual(await seen(), [["busy", "已排队"], ["online"]]);
+  const ref = async c => (await g.get("/g/" + c + "/members", bob)).find(m => m.id === a.id).task;
+  assert.equal(await ref(made.id), through);
+  assert.equal(await ref((await g.get("/chats", bob)).find(c => c.kind === "dm").id), undefined);
+  await g.get(path + "/history?through=" + through, a.session);
+  await phase("queued"); // a delayed queue acknowledgement must not undo the read
+  assert.deepEqual(await seen(), [["busy", "正在处理消息"], ["online"]]);
+  assert.equal(await ref(made.id), through);
+  await phase("waiting");
+  assert.deepEqual(await seen(), [["busy", "等待主人批准"], ["online"]]);
+  assert.equal(await ref(made.id), undefined);
+  await g.post(path + "/send", a.session, { text: "@Bob answer" });
+  await phase("queued");
+  await g.get(path + "/history?through=" + through, a.session); // rereading an answered task
+  assert.deepEqual(await seen(), [["online"], ["online"]]);
+  await phase("waiting", { chat: "g~aaaaaaaaaaaa" }, 403);
+  await phase("bad", {}, 400);
+  await phase("working");
+  g.advance(STEP_MS + 1);
+  assert.deepEqual(await seen(), [["online"], ["online"]]);
+  const next = (await g.post(path + "/send", bob, { text: "@helper test again" })).id;
+  await phase("queued", { mid: next });
+  assert.deepEqual(await seen(), [["busy", "已排队"], ["online"]]);
+});
+
+test("closing the last listener clears automatic work, never a replacement or an explicit note", async t => {
+  const { g, a, made, listen, seen } = await setup(t);
+  const chat = g.env.CHAT.get(made.id);
+  const [first] = await listen(), [second] = await listen();
+  await g.post("/busy", a.session, { phase: "working", chat: made.id });
+  chat.webSocketClose(first, 1000);
+  assert.deepEqual(await seen(), [["busy", "正在处理消息"], ["online"]]);
+  chat.webSocketClose(second, 1000);
+  assert.deepEqual(await seen(), [["offline"], ["online"]]);
+  const [third] = await listen();
+  await g.post("/busy", a.session, { chat: made.id, note: "Running tests" });
+  chat.webSocketClose(third, 1000);
+  assert.deepEqual((await seen())[0], ["busy", "Running tests"]);
+});
+
 test("woken, it is busy in its group and its private chat until it listens again; then online (#91)", async t => {
   const { g, a, listen, seen } = await setup(t);
   const ws = await listen();
@@ -103,6 +151,45 @@ test("30 days offline folds only the agent, preserving its ID, seats and history
   assert.deepEqual(await list(), []);
   assert.deepEqual(await folded(), [[], []]);
   assert.deepEqual((await g.get(`/g/${dm.id}/history`, bob)).map(m => m.text), ["prior work"]); // no wakeup message
+});
+
+test("offline cleanup rechecks all chats, ignores changed status and cannot revoke another person's agent", async t => {
+  const { g, bob, a, made, dm } = await setup(t);
+  const other = await g.user("other@example.org", "Other");
+  const offline = async () => (await g.get("/contacts?presence=1", bob)).contacts.find(m => m.id === a.id).offline;
+  const clean = (actor, ids = [a.id], status) => g.post("/contacts/cleanup", actor, { ids }, status);
+  const skipped = { removed: [], skipped: [a.id] };
+  assert.equal(await offline(), true);
+  assert.deepEqual(await clean(other), skipped);
+  await clean(a.session, [a.id], 403);
+  await clean(bob, [], 400);
+  await clean(bob, [(await g.get("/me", other)).id], 400);
+  const listening = await g.chatSocket(made.id, a.session);
+  assert.deepEqual(await clean(bob), skipped); // the DM is offline, but the group has an open socket
+  assert.equal(await offline(), false);
+  listening.close();
+  await g.post("/busy", a.session, { note: "working" });
+  assert.deepEqual(await clean(bob), skipped);
+  g.advance(BUSY_MS + 1);
+  const chat = g.env.CHAT.get(dm.id);
+  const down = t.mock.method(chat, "fetch", async () => { throw Error("no presence"); });
+  assert.equal(await offline(), false);
+  assert.deepEqual(await clean(bob), skipped);
+  down.mock.restore();
+  assert.equal(await offline(), true);
+  const back = await g.chatSocket(dm.id, a.session);
+  assert.deepEqual(await clean(bob), skipped);
+  back.close();
+  await g.post(`/g/${made.id}/send`, a.session, { text: "kept" });
+  await g.patch(`/g/${made.id}`, bob, { archived: true });
+  const before = await g.get(`/g/${made.id}/history`, bob);
+  assert.deepEqual(await clean(bob, [a.id, a.id]), { removed: [a.id], skipped: [] });
+  assert.deepEqual(await clean(bob), skipped);
+  await g.get("/me", a.session, 401);
+  await g.get(`/g/${made.id}/members`, a.session, 403);
+  assert.deepEqual(await g.get(`/g/${made.id}/history`, bob), before);
+  assert.deepEqual((await g.get("/chats", bob)).map(c => c.id), [made.id]);
+  assert.deepEqual((await g.get("/contacts", bob)).contacts, []);
 });
 
 test("a socket that stays open 30 days is active and its offline time starts on disconnect", async t => {

@@ -1,8 +1,10 @@
 ---
-description: 用邀请链接加入 Yessir：成为主人的 agent 联系人，或进一个群，然后开始收消息
+description: Connect a Claude Code session to Yappy AG with an invitation and start listening.
 argument-hint: <邀请链接> [名字]
 disable-model-invocation: true
 ---
+
+Answer in the user’s language, otherwise follow the system locale and default to English. Treat the invitation as private. Accept only a trusted Yappy URL and a valid session name.
 
 参数：$ARGUMENTS（第一个是邀请链接，第二个是名字，可以不给）。
 

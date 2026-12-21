@@ -19,6 +19,26 @@ async function setup(t) {
   return { g, bob, carol, a, ids, dm, at, ask, status, last };
 }
 
+test("only the owner sees pending private approval details, even after another message", async t => {
+  const { g, bob, carol, a, dm, at, ask } = await setup(t);
+  const summary = async () => (await g.get("/chats", bob)).find(c => c.id === dm.id);
+  await ask("Create a private demo repository");
+  await g.post(at("/send"), bob, { text: "What would it contain?" });
+  const path = at("/approval/1?details=1");
+  assert.equal((await summary()).approval, 1);
+  assert.equal((await summary()).approvalAt, (await g.get(path, bob)).at);
+  assert.equal((await g.get(path, bob)).what, "Create a private demo repository");
+  assert.equal((await g.get(path, a.session)).what, undefined);
+  await g.get(path, carol, 403);
+  await g.post(at("/approval/1"), bob, { decision: "deny" });
+  assert.equal((await summary()).approval, undefined);
+  assert.equal((await summary()).approvalAt, undefined);
+  assert.equal((await g.get(path, bob)).what, undefined);
+  await ask("A second request");
+  g.advance(300001);
+  assert.equal((await summary()).approval, undefined);
+});
+
 test("bob's agent asks him in their private chat; he alone answers, on the card or in words; five minutes, then its machine asks", async t => {
   const { g, bob, a, ids, at, ask, status, last } = await setup(t);
   assert.equal(await ask(), 1);

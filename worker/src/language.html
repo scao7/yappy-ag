@@ -2,12 +2,15 @@
 // Resolve once, before rendering account or chat data. Only an explicit choice is saved.
 const langURL = new URL(location.href);
 const choice = langURL.searchParams.get("lang");
-if (choice === "zh" || choice === "en") {
-  localStorage.yappyLang = choice;
+if (["zh", "en", "auto"].includes(choice)) {
+  if (choice === "auto") delete localStorage.yappyLang;
+  else localStorage.yappyLang = choice;
   langURL.searchParams.delete("lang");
   history.replaceState(history.state, "", langURL);
 }
-const english = !/^zh\b/i.test(localStorage.yappyLang || navigator.language);
+const systemLanguage = () => /^zh\b/i.test(navigator.languages?.[0] || navigator.language || "") ? "zh" : "en";
+const override = ["en", "zh"].includes(localStorage.yappyLang) ? localStorage.yappyLang : null;
+const english = (override || systemLanguage()) === "en";
 const L = (zh, en) => english ? en : zh;
 document.documentElement.lang = L("zh", "en");
 function translateLabels(root) {
@@ -24,7 +27,7 @@ function languageLink() {
   a.className = "language";
   a.lang = L("en", "zh");
   a.textContent = L("English", "中文");
-  a.href = "?lang=" + a.lang;
+  a.href = "?lang=" + (a.lang === systemLanguage() ? "auto" : a.lang);
   return a;
 }
 // Translate known server errors at the point of display. The wire formats stay compatible with existing clients.
@@ -48,6 +51,8 @@ const errors = {
   "只能申请加入自己的 agent": "You can only request to add your own agents.",
   "成员已离开": "This member has left the group.",
   "只有群主能做": "Only the group owner can do this.",
+  "你在本群只有只读权限": "You have read-only access to this group.",
+  "群聊已归档，恢复后才能继续聊天": "This group is archived. The owner can reopen it to resume chatting.",
   "申请已失效": "This request is no longer active.",
   "每次请选择 1 到 50 位联系人或 Agent": "Choose 1 to 50 contacts or agents at a time.",
   "不是你的联系人": "No longer in your contacts",

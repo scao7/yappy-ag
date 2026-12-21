@@ -37,8 +37,8 @@ aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-i
 #hello .big,.hi .big{display:block;width:100%;margin-top:24px;padding:13px;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;text-decoration:none;text-align:center}
 #hello form{display:block;margin:0;padding:0}#hello input{width:100%;margin-top:22px;font:inherit;font-size:17px;color:inherit;background:var(--hover);border:0;border-radius:12px;padding:12px 14px;outline:none;text-align:center}
 body.empty header,body.empty #f{display:none}
-#moved{display:none}body.moved #f{display:none} /* #818: the old group moved and reads only: where it went and the way out, in place of the box */
-body.moved #moved{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 14px calc(12px + env(safe-area-inset-bottom));padding:12px 16px;background:var(--bg);border-radius:18px;box-shadow:var(--shadow);text-align:center;font-size:14px;line-height:1.4;color:var(--mute)}
+#moved,#readonly{display:none}body.readonly :is(#f,#pin,.acts),body.archived #doing,body.moved #f{display:none} /* #818: the old group moved and reads only: where it went and the way out, in place of the box */
+body.moved #moved,body.readonly #readonly{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 14px calc(12px + env(safe-area-inset-bottom));padding:12px 16px;background:var(--bg);border-radius:18px;box-shadow:var(--shadow);text-align:center;font-size:14px;line-height:1.4;color:var(--mute)}
 #moved a{padding:9px 22px;border-radius:12px;background:var(--accent);color:#fff;font-size:15px;font-weight:600;text-decoration:none}
 .idle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:90%}
 .idle span{background:rgba(0,0,0,.22);color:#fff;font-size:14px;padding:4px 12px;border-radius:14px;text-align:center}
@@ -55,6 +55,13 @@ body.moved #moved{display:flex;flex-direction:column;align-items:center;gap:10px
 #filters button[aria-pressed=true]{background:var(--bg);color:var(--tag);box-shadow:var(--shadow)}
 #filters .unseen::after{content:"";position:absolute;width:7px;height:7px;margin:3px 0 0 4px;border-radius:50%;background:var(--accent)}
 #chats{overflow-y:auto;padding:0 8px 8px}
+#archived summary{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 12px;border-radius:12px;color:var(--mute);font-size:14px;font-weight:550;cursor:pointer;list-style:none}
+#archived summary::-webkit-details-marker{display:none}
+#archived summary:hover{background:var(--hover)}
+#archived summary::after{content:"";margin-left:auto;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#archived[open] summary::after{transform:rotate(225deg)}
+#archived.unseen summary{color:var(--tag)}
+#archived.unseen span::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin:0 0 2px 7px}
 .chat:not([hidden]){display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px;border-radius:12px}.chat:hover{background:var(--hover)}
 body{--selected:#e4f1ff;--tag:#1163b1;--private-bg:#def6ef;--private-text:#0c705a}
 @media(prefers-color-scheme:dark){body{--selected:#213f5e;--tag:#89c6ff;--private-bg:#17443e;--private-text:#8ee9cc}}
@@ -70,6 +77,7 @@ body{--selected:#e4f1ff;--tag:#1163b1;--private-bg:#def6ef;--private-text:#0c705
 .mem:hover{background:var(--hover)}
 .inactive>summary{padding:13px 16px;color:var(--mute);font-size:14px;cursor:pointer}
 .inactive>summary:hover{background:var(--hover)}
+.inactive .cleanup{font-size:14px;min-height:44px}
 .mem .who{min-width:0}
 .mem b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mem small{display:block;color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -174,6 +182,9 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .poll.done .opt{cursor:default}.poll.done .opt:hover{background:none}.poll.done .opt:not(.on){opacity:.5}
 .poll .res{font-size:13.5px;color:var(--mute);padding:4px 6px 0}.poll.done .res{color:var(--accent);font-weight:600}
 #pin{display:none;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 1px 3px rgba(16,35,47,.08);z-index:2;max-height:45vh;overflow-y:auto}
+#privateApproval{background:var(--selected);color:var(--tag);text-align:left;padding:12px 16px;font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.review .request{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;margin:8px 16px;padding:12px;background:var(--hover);border-radius:10px;font-size:14px}
+.review .act button.approve{color:white;background:var(--accent)}
 #pin.on{display:block}
 #pin .row{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 14px;min-height:50px}#pin .row+.row{border-top:1px solid var(--line)}
 #pin .bar{align-self:stretch;width:3px;border-radius:2px;background:var(--accent);flex:none;margin:2px 0}
@@ -188,7 +199,7 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .kb button{flex:1;min-width:0;padding:10px 8px;border-radius:10px;background:var(--key);color:#fff;font-weight:600;font-size:14.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .kb button:hover{filter:brightness(1.12)}.kb button:disabled{opacity:.55;cursor:default}
 #newer{position:absolute;right:18px;bottom:84px;width:46px;height:46px;border-radius:50%;background:var(--bg);color:var(--mute);box-shadow:0 1px 5px rgba(0,0,0,.25);display:none;font-size:20px}
-#doing{display:none;gap:6px;padding:4px 14px 0;overflow:hidden}#doing.on{display:flex}
+#doing{display:none;flex-wrap:wrap;gap:6px;padding:4px 14px 0;max-height:min(23vh,142px);overflow-y:auto;flex-shrink:0}#doing.on{display:flex}
 #doing .one{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;background:var(--bg);border-radius:14px;box-shadow:var(--shadow);padding:3px 10px 3px 3px;font-size:13px;color:var(--mute);cursor:pointer}
 #doing .one .av{width:22px;height:22px;font-size:11px}#doing .one b{color:var(--text);font-weight:600;flex:none}
 #doing .one span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}#doing .n{flex:none;align-self:center;font-size:13px;color:var(--mute);background:var(--bg);border-radius:14px;padding:4px 9px;box-shadow:var(--shadow)}
@@ -207,6 +218,15 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .panel .mem{margin:0 6px;width:auto}.panel .mem .tick{margin-left:auto;width:20px;height:20px;accent-color:var(--accent);flex:none;cursor:pointer}
 .panel label.mem:has(:checked){background:var(--selected)}
+dialog.review[open]{display:flex;position:fixed;inset:0;margin:auto;padding:0;max-height:85dvh;width:min(380px,94vw);border:0;border-radius:18px;color:var(--text);box-shadow:0 10px 45px #0003}
+dialog.review::backdrop{background:#0b182866}
+.review h3{font-size:18px;margin:18px 16px 6px}
+.review .none{line-height:1.5}
+.review .choices{min-height:0;overflow:auto}
+.review .act{padding-top:14px}
+.review .act button.confirm{background:#c93535;color:white;flex:1}
+.review .act button:disabled{opacity:.5}
+.review .who{flex:1}
 .panel button.mem.add{width:calc(100% - 12px);-webkit-tap-highlight-color:transparent}
 .panel button.mem.add:active{background:var(--selected)}
 .mem .plus{margin-left:auto;flex:none;white-space:nowrap;padding-left:8px;color:var(--accent);font-size:14px;font-weight:600}
@@ -223,6 +243,10 @@ main:has(#doing.on) #newer{bottom:118px}
 #newer:after{content:attr(data-n);position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 6px;line-height:19px}
 form{position:relative;display:flex;align-items:flex-end;gap:8px;padding:6px 14px calc(12px + env(safe-area-inset-bottom))}
 .box{flex:1;min-width:0;background:var(--bg);border-radius:18px;box-shadow:var(--shadow)}
+.permission{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 16px;font-size:14px}
+.permission select{max-width:100%;min-height:42px;font:inherit;color:var(--accent);background:var(--hover);border:0;border-radius:10px;padding:0 8px}
+.permission .err:empty{display:none}
+#delivery:not(:empty){padding:9px 14px 0;color:var(--tag);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 #re{display:none;align-items:center;gap:8px;padding:8px 12px 0}
 #re span{flex:1;min-width:0;border-left:3px solid var(--accent);padding-left:8px;font-size:13.5px;line-height:1.3}
 #re span b{display:block;color:var(--accent);font-weight:600}
@@ -377,10 +401,17 @@ aside .language{margin-left:auto;padding:0 8px}
     <button type="button" data-filter="group" aria-pressed="false" data-en="Groups">群聊</button>
     <button type="button" data-filter="dm" aria-pressed="false" data-en="Direct">私聊</button>
   </div>
-  <div id="chats"></div>
+  <div id="chats">
+    <details id="archived" hidden>
+      <summary><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>
+      </svg><span></span></summary>
+    </details>
+  </div>
 </aside>
 <main>
 <header><button id="menu" title="对话" data-en-title="Chats">☰</button><button class="gav av" type="button" title="群资料" data-en-title="Group info"></button><div class="t"><div class="title"><b>Yappy</b><span id="chatType" data-en="Group">群聊</span></div><span id="st" data-en="Connecting…">连接中…</span></div><button id="find" title="搜索聊天记录" data-en-title="Search messages"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
+<button type="button" id="privateApproval" hidden aria-live="polite"></button>
 <div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-en-title="Jump to latest" data-n="">↓</button>
@@ -388,10 +419,12 @@ aside .language{margin-left:auto;padding:0 8px}
 <div id="prof" class="panel"></div>
 <div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭" data-en-title="Close">✕</button><b data-en="Group info">群资料</b></div><div class="hero"><div class="av"></div><b>Yappy</b><small id="ist"></small></div><h4 data-en="Members">成员</h4><div class="sub" data-en="Tap a member to view their profile">点成员看资料</div><div id="members"></div><div id="add"></div><div id="gact"></div></div>
 <form id="f"><div id="pick"></div><div class="box">
+<div id="delivery" role="status"></div>
 <div id="re"><span></span><button type="button" id="rex" title="取消回复" data-en-title="Cancel reply">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）" data-en-placeholder="Message or @mention"></textarea></div>
 <button id="go" disabled title="发送（Enter）" data-en-title="Send (Enter)"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.3 10l12.5 2-12.5 2z"/></svg></button></form>
 <div id="moved"></div>
+<div id="readonly" role="status"></div>
 </main>
 <div id="hello"></div>
 <template id="welcome">
@@ -465,12 +498,18 @@ const pageTitle = document.title;
 // A language switch reloads this tab. Resume only its own account and chat, never a different conversation.
 let resume = history.state?.yappyResume;
 if (resume) history.replaceState(null, "");
+function switchLanguage(href) {
+  if (s && room) history.replaceState({ yappyResume: { me, room, draft: x.value, reply: replyTo?.id } }, "", href);
+  location.reload();
+}
+addEventListener("languagechange", () => {
+  if (!override && systemLanguage() !== document.documentElement.lang) switchLanguage(location.href);
+});
 document.addEventListener("click", e => {
-  const link = e.target.closest("a.language");
+  const link = e.target.closest("a.language, a.system-language");
   if (!link || !s || !room || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  history.replaceState({ yappyResume: { me, room, draft: x.value, reply: replyTo?.id } }, "", link.href);
-  location.reload();
+  switchLanguage(link.href);
 });
 const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
@@ -478,7 +517,7 @@ const linked = location.pathname.match(/^\/(contact|group)\/(\w+)$/); // 加我�
 if (linked) { localStorage[linked[1]] = linked[2]; history.replaceState(null, "", "/"); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
-let online = [], inactive = new Set(), roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
+let online = [], inactive = new Set(), roster = null, state = {}, notes = {}, tasks = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
 // Which chat is open (#39): main keeps the old paths; any other chat (a private chat, another group) is /g/<id>/… on the server.
 const KIND = s ? s.split("~")[0] : "", ACCOUNT = KIND === "user"; // a Google account (#39): its chats are /chats only, the old group is not one
@@ -490,15 +529,23 @@ if (resume?.me !== me) resume = null;
 const owner = () => me === "human" || chats.find((c) => c.id === room)?.role === "owner"; // the old group's human, or the owner of an account's group
 const acctGroup = () => /^g~/.test(room || ""); // an account's group (step 2), not the old Yappy group
 const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
+const readOnly = (c = cur()) => !!c?.archived || c?.role === "viewer";
 const RANK = { online: 0, busy: 1, offline: 2 };
 function setRoster(v) {
   inactive = new Set(v.filter(m => m.inactive).map(m => m.id));
   roster = v.map((m) => (typeof m === "string" ? m : m.id));
   state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status]));
-  notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note === "工作中" ? L("工作中", "Working") : m.note])); // what a busy agent said it is doing
+  const phases = new Map([["已排队", "Queued in Codex"], ["正在处理消息", "Working on a message"], ["等待主人批准", "Waiting for owner approval"], ["工作中", "Working"]]);
+  notes = Object.fromEntries(v.filter(m => m.note).map(m => [m.id, english ? phases.get(m.note) || m.note : m.note]));
+  tasks = Object.fromEntries(v.filter(m => m.task).map(m => [m.id, m.task]));
   kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind === "user" ? "person" : m.kind])); // people: the owner invited them, or a Google account
   owners = Object.fromEntries(v.filter((m) => m.owner).map((m) => [m.id, m.owner])); // a person's agents
   roles = Object.fromEntries(v.filter((m) => m.role).map((m) => [m.id, m.role])); // an account group's owner
+  if (acctGroup() && roles[me] && cur()?.role !== roles[me]) {
+    cur().role = roles[me]; chatTitle(cur());
+  }
+  const access = $("prof").querySelector(".permission select");
+  if (access && !access.disabled) access.value = roles[$("prof").dataset.n] || "member";
   const learned = v.filter((m) => m.name && names[m.id] !== m.name); learned.forEach((m) => (names[m.id] = m.name));
   if (learned.length) log.querySelectorAll(".nm[data-n], .msg > .av[data-n]").forEach((e) => { // came back (or was renamed): the lines already shown say who now
     const n = e.dataset.n; if (e.classList.contains("nm")) e.textContent = name(n); else { paintAvatar(e, n); e.title = label(n); } });
@@ -512,7 +559,7 @@ const name = (n) => (n === me ? L("我", "Me") : n === "human" ? L("群主", "Ow
 const where = (n) => {
   if (n === me) return L("你自己", "You");
   if (n === "human" || roles[n] === "owner") return L("群主", "Owner");
-  if (kinds[n] === "person") return L("人", "Person");
+  if (kinds[n] === "person") return roles[n] === "viewer" ? L("只读", "Read only") : L("人", "Person");
   const m = /-win/i.test(label(n)) ? "Windows" : /-mac/i.test(label(n)) ? "Mac" : /-linux/i.test(label(n)) ? "Linux" : "";
   const f = { claude: "Claude Code", codex: "Codex" }[family(label(n))] || "";
   const what = [m, f].filter(Boolean).join(" · ") || "agent", owner = owners[n];
@@ -775,12 +822,68 @@ for (const button of $("filters").children) button.onclick = () => {
 const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
 const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
 const visibleChats = () => chats.filter(c => !c.inactive || c.id === room);
+// A private prompt follows its owner across rooms. Resolve its ID only in its own DM.
+let approvalExpiry;
+function privateNotice() {
+  if (!ACCOUNT) return;
+  const bar = $("privateApproval"), c = chats.find(c => c.kind === "dm" && c.peer_kind === "agent" && c.id !== room && c.approval);
+  bar.hidden = !c;
+  const fresh = c && (bar.dataset.chat !== c.id || bar.dataset.aid !== String(c.approval));
+  if (!c || fresh) document.querySelector("dialog.private[open]")?.close();
+  if (!c) { clearTimeout(approvalExpiry); approvalExpiry = null; bar.onclick = null; bar.textContent = ""; return; }
+  const id = c.approval, path = `/g/${encodeURIComponent(c.id)}/approval/${id}`;
+  const title = L(`私聊审批 A${id} · ${c.name}`, `Private approval A${id} · ${c.name}`);
+  bar.textContent = title + L(" · 查看 ›", " · Review ›");
+  if (fresh || !approvalExpiry) {
+    clearTimeout(approvalExpiry); bar.dataset.chat = c.id; bar.dataset.aid = id;
+    const remaining = (c.approvalAt || Date.now()) + APPROVAL_MS - Date.now();
+    approvalExpiry = setTimeout(() => { approvalExpiry = null; refreshChats(); }, Math.max(5000, remaining + 500));
+  }
+  bar.onclick = async () => {
+    if (bar.disabled || document.querySelector("dialog[open]")) return;
+    bar.disabled = true;
+    const r = await fetch(path + "?details=1", { headers: auth() }).catch(() => null);
+    const q = r?.ok && await r.json().catch(() => null);
+    bar.disabled = false;
+    if (bar.hidden || bar.dataset.chat !== c.id || bar.dataset.aid !== String(id)) return;
+    if (!q) return status(L("无法加载审批，请打开私聊查看。", "Couldn’t load approval. Open the direct chat."));
+    if (q.status !== "pending" || q.agent !== c.peer || !q.what || q.id !== id) return refreshChats();
+    if (document.querySelector("dialog[open]")) return;
+    const dlg = el("dialog", "panel review private"), actions = el("div", "act"), note = el("div", "none", L("只有你能决定。", "Only you can decide."));
+    const finish = () => { dlg.close(); refreshChats(); };
+    const later = el("button", null, L("稍后", "Later"));
+    later.onclick = () => dlg.close(); actions.append(later);
+    for (const decision of ["deny", "allow"]) {
+      const b = el("button", decision === "allow" ? "approve" : "decline", decision === "allow" ? L("同意", "Approve") : L("拒绝", "Decline"));
+      b.onclick = async () => {
+        for (const button of actions.children) button.disabled = true;
+        const result = await post(path, { decision });
+        if (result.ok || result.status === 409) return finish();
+        note.textContent = result.error || L("审批失败，请重试。", "Couldn’t send decision. Try again.");
+        for (const button of actions.children) button.disabled = false;
+      };
+      actions.append(b);
+    }
+    dlg.setAttribute("aria-label", title);
+    dlg.append(el("h3", null, title), el("pre", "request", q.what), note, actions);
+    document.body.append(dlg); dlg.showModal();
+    const timer = setTimeout(finish, Math.max(0, q.at + APPROVAL_MS - Date.now()));
+    dlg.onclose = () => { clearTimeout(timer); dlg.remove(); };
+  };
+  // Only interrupt once. While typing, keep the private Review button available instead.
+  if (fresh && !document.hidden && !document.querySelector("input:focus,textarea:focus")) bar.click();
+}
 function chatList() {
+  privateNotice();
   const visible = visibleChats();
   const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
   const filters = $("filters"), unseen = new Set();
   filters.hidden = !visible.some(c => c.kind === "group") || !visible.some(c => c.kind === "dm");
   if (filters.hidden) chatFilter = "all";
+  const archive = $("archived"), count = visible.filter(c => c.archived).length;
+  archive.hidden = !count || chatFilter === "dm";
+  if (!count) archive.open = false;
+  archive.querySelector("span").textContent = L(`已归档的群聊 · ${count}`, `Archived groups · ${count}`);
   rows.forEach((b, id) => { if (!visible.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
   box.querySelector(".start")?.remove();
   if (ACCOUNT && !visible.length && chats.length) {
@@ -806,12 +909,15 @@ function chatList() {
     if (l && myOwn(l) && (read[c.id] ?? l.id) >= l.id - 1) read[c.id] = l.id; // 「Lea 把 helper 拉进了群」: what I did is not unread to me (a card still is)
     showChatName(b.querySelector("b"), c); b.title = chatLabel(c) + " · " + chatName(c);
     chatAvatar(b.firstElementChild, c);
-    b.querySelector(".pend").textContent = c.pending ? L(`${c.pending} 待同意`, `${c.pending} pending`) : "";
+    b.querySelector(".pend").textContent = c.pending && !c.archived ? L(`${c.pending} 待同意`, `${c.pending} pending`) : "";
     if (l && l.id > b.at) lastLine(b, l);
     const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
-    if (b.hidden && (n || c.pending)) unseen.add(c.kind);
-    box.append(b);
+    if (b.hidden && (n || (!c.archived && c.pending))) unseen.add(c.kind);
+    if (c.archived && n) unseen.add("archived");
+    (c.archived ? archive : box).append(b);
   });
+  archive.classList.toggle("unseen", unseen.has("archived"));
+  archive.querySelector("summary").setAttribute("aria-label", archive.querySelector("span").textContent + (unseen.has("archived") ? L("，有未读消息或待处理申请", ", unread messages or pending requests") : ""));
   for (const btn of filters.children) {
     btn.setAttribute("aria-pressed", String(btn.dataset.filter === chatFilter));
     const notify = unseen.has(btn.dataset.filter);
@@ -834,7 +940,7 @@ async function refreshChats() { // the server's list of my chats; an older serve
   if (ACCOUNT && r?.status === 401) { delete localStorage.s; return signIn(L("登录失效", "Your session expired")); }
   if (Array.isArray(list) && (list.length || ACCOUNT)) { chats = list; chats.forEach((c) => { if (!(c.id in read)) read[c.id] = lastOf(c)?.id || 0; c.peer && (names[c.peer] = c.name); }); }
   if (resume && !chats.some(c => c.id === resume.room)) resume = null;
-  const newest = () => visibleChats().sort((a, b) => (lastOf(b)?.at || 0) - (lastOf(a)?.at || 0))[0]?.id; // the one talked in last, like Telegram
+  const newest = () => visibleChats().filter(c => !c.archived).sort((a, b) => (lastOf(b)?.at || 0) - (lastOf(a)?.at || 0))[0]?.id;
   if (!chats.some((c) => c.id === room)) {
     if (/^g~/.test(room || "") && !note) note = L(`你已不在「${document.querySelector("header .t b").textContent}」里了`, `You’re no longer in “${document.querySelector("header .t b").textContent}”.`); // removed by its owner
     const target = resume?.room || newest();
@@ -851,16 +957,30 @@ const post = (p, body, method = "POST") => fetch(p, { method, headers: { ...auth
     if (result.error) result.error = errorText(result.error);
     return { ...result, ok: r.ok, status: r.status };
   }).catch(() => ({ ok: false, error: L("连不上", "Connection failed") }));
-const loadContacts = () => fetch("/contacts", { headers: auth() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const loadContacts = (presence = false) => fetch(presence ? "/contacts?presence=1" : "/contacts", { headers: auth() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 // Keep inactive sessions reachable for history, explicit mentions and revocation.
 const inactiveContact = c => c.kind === "agent" && (chats.find(x => x.peer === c.id)?.inactive || c.inactive);
-function rowsWithInactive(box, list, render, isInactive = inactiveContact) {
-  const folded = el("details", "inactive"), summary = el("summary");
+function rowsWithInactive(box, list, render, isInactive = inactiveContact, scope) {
+  const folded = el("details", "inactive"), summary = el("summary"), hidden = [];
   folded.append(summary);
-  for (const item of list) (isInactive(item) ? folded : box).append(render(item));
-  const n = folded.childElementCount - 1;
+  for (const item of list) {
+    if (isInactive(item)) { hidden.push(item); folded.append(render(item)); }
+    else box.append(render(item));
+  }
+  const n = hidden.length;
   if (!n) return;
-  summary.textContent = L(`离线 30 天以上的 Agent · ${n}`, `Agents offline 30+ days · ${n}`);
+  summary.textContent = scope ? L(`离线 Agent · ${n}`, `Offline agents · ${n}`) : L(`离线 30 天以上的 Agent · ${n}`, `Agents offline 30+ days · ${n}`);
+  if (scope) {
+    const group = scope === "group", key = group ? room : scope;
+    folded.open = box._expanded === key;
+    folded.ontoggle = () => { if (folded.isConnected) box._expanded = folded.open ? key : null; };
+    const eligible = group ? hidden.filter(id => owner() || owners[id] === me).map(id => ({ id, name: name(id), kind: "agent", owner: owners[id] })) : hidden;
+    if (eligible.length) {
+      const button = el("button", "gbtn cleanup", group ? L("批量移出本群", "Remove from this group") : L("批量收回离线 Agent", "Revoke offline agents"));
+      button.type = "button"; button.onclick = () => reviewCleanup(eligible, group);
+      summary.after(button);
+    }
+  }
   box.append(folded);
 }
 let seen = null, contactIds = new Set();
@@ -868,17 +988,71 @@ function pendingBadge(d) {
   contactIds = new Set(d.contacts.map(c => c.id));
   d.contacts.forEach((c) => (names[c.id] = c.name));
   const n = d.pending.length, box = $("prof"), open = box.classList.contains("on") && box.dataset.n === "contacts";
-  const now = JSON.stringify([d.pending.map((q) => q.id), d.contacts.map((c) => [c.id, c.name, !!inactiveContact(c)])]);
+  const now = JSON.stringify([d.pending.map((q) => q.id), d.contacts.map((c) => [c.id, c.name, c.offline])]);
   $("ppl").querySelector(".badge").textContent = n || "";
   if (open && seen !== null && now !== seen) contacts(d); // someone new waits, a request ran out, someone took my link: show it
   seen = now;
 }
-async function refreshContacts() { if (ACCOUNT) { const d = await loadContacts(); if (d) pendingBadge(d); } }
+async function refreshContacts() {
+  if (!ACCOUNT) return;
+  const open = () => $("prof").matches(".on[data-n=contacts]"), showing = open();
+  const d = await loadContacts(showing);
+  if (d && (showing || !open())) pendingBadge(d);
+}
 function contactRow(c, tag, subtitle = L("联系人", "Contact")) {
   const row = el(tag, "mem"), w = el("span", "who");
-  w.append(el("b", null, c.name), el("small", null, c.kind === "agent" ? L(`我的 Agent${c.device ? " · " + c.device : ""}`, `My agent${c.device ? " · " + deviceLabel(c.device) : ""}`) : subtitle));
+  w.append(el("b", null, c.name), el("small", null, c.kind === "agent" && (!c.owner || c.owner === me) ? L(`我的 Agent${c.device ? " · " + c.device : ""}`, `My agent${c.device ? " · " + deviceLabel(c.device) : ""}`) : subtitle));
   row.append(avatar(c.id, c.kind), w);
   return row;
+}
+// Keep a fixed selection while live updates redraw the list behind this confirmation.
+function reviewCleanup(agents, group) {
+  const target = group ? api("/cleanup") : "/contacts/cleanup";
+  const dlg = el("dialog", "panel review"), title = el("h3", null, group ? L("移出本群", "Remove from group") : L("收回离线 Agent", "Revoke offline agents"));
+  title.id = "cleanupTitle"; dlg.setAttribute("aria-labelledby", title.id);
+  const warning = el("div", "none", group
+    ? L(`只从「${cur().name}」移出，保留历史消息和署名。其他群和私聊不受影响。`, `Remove only from “${cur().name}”. Messages, names, other groups and direct chats stay intact.`)
+    : L("所选 Agent 将退出所有群，私聊关闭，原凭证失效。重新连接需要新邀请。", "Selected agents will leave all groups and lose access to their direct chats. Reconnecting requires a new invitation."));
+  const picks = el("div", "choices"), actions = el("div", "act"), cancel = el("button", null, L("取消", "Cancel")), ok = el("button", "confirm");
+  for (const a of agents) {
+    const row = contactRow(a, "label", L("群内 Agent", "Group agent")), tick = el("input", "tick");
+    tick.type = "checkbox"; tick.checked = true; tick.value = a.id; row.append(tick); picks.append(row);
+  }
+  const selected = () => [...picks.querySelectorAll(":checked")].map(t => t.value);
+  picks.onchange = () => {
+    const n = selected().length; ok.disabled = !n;
+    ok.textContent = group ? L(`确认移出 · ${n}`, `Remove · ${n}`) : L(`确认收回 · ${n}`, `Revoke · ${n}`);
+  };
+  picks.onchange();
+  cancel.type = ok.type = "button"; cancel.onclick = () => dlg.close();
+  dlg.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
+  dlg.onclose = () => dlg.remove();
+  ok.onclick = async () => {
+    const ids = selected(), skipped = new Set();
+    picks.inert = ok.disabled = cancel.disabled = true;
+    ok.textContent = L("正在检查状态…", "Checking status…");
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = ids.slice(i, i + 50);
+      const r = await post(target, { ids: batch });
+      if (!r.ok || !Array.isArray(r.removed)) {
+        warning.textContent = L("部分结果未能确认。请关闭后重新查看名单。", "Couldn’t verify all results. Close and check the list again.");
+        break;
+      }
+      batch.filter(id => !r.removed.includes(id)).forEach(id => skipped.add(id));
+      if (i + 50 >= ids.length) {
+        if (!skipped.size) dlg.close();
+        else {
+          const names = agents.filter(a => skipped.has(a.id)).map(a => a.name).join(", ");
+          warning.textContent = L(`已处理 ${ids.length - skipped.size} 个。状态已变化或无法确认，已跳过 ${names}`, `Processed ${ids.length - skipped.size}. Status changed or unavailable for ${names}. Skipped.`);
+        }
+      }
+    }
+    picks.remove(); ok.remove(); cancel.disabled = false; cancel.textContent = L("关闭", "Close");
+    if (group && target === api("/cleanup")) refreshMembers();
+    await refreshChats(); refreshContacts();
+  };
+  actions.append(cancel, ok);
+  dlg.append(title, warning, picks, actions); document.body.append(dlg); dlg.showModal();
 }
 async function contacts(d, said) {
   const box = $("prof"), top = el("div", "top"), x = el("button", "close", "✕");
@@ -886,7 +1060,7 @@ async function contacts(d, said) {
   // so a push that lands while it loads cannot draw it twice (found by claude-mac-03).
   if (said) box._said = said; else said = box.classList.contains("on") && box.dataset.n === "contacts" ? box._said : (box._said = undefined);
   document.body.classList.remove("side");
-  d ||= await loadContacts();
+  d ||= await loadContacts(true);
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "contacts"; box._now = null; box._agents = null; $("info").classList.remove("on");
   x.type = "button"; x.title = L("关闭", "Close"); x.onclick = () => box.classList.remove("on"); top.append(x, el("b", null, L("联系人", "Contacts"))); box.append(top);
   if (said) box.append(el("div", said.ok ? "none" : "none err", said.text));
@@ -938,9 +1112,9 @@ async function contacts(d, said) {
     row.role = "button"; row.tabIndex = 0; row.title = L(`和 ${c.name} 私聊`, `Message ${c.name}`);
     row.onclick = () => dmWith(c.id, (why) => row.querySelector(".who").append(el("small", "err", why)));
     row.append(rm); return row;
-  });
+  }, c => c.kind === "agent" && c.offline, "contacts");
 }
-const PLUGIN = "/plugin install yessir --marketplace scao7/yappy-ag"; // as the README says (#79)
+const PLUGIN = "/plugin install yappy-ag --marketplace scao7/yappy-ag"; // as the README says (#79)
 function copyBtn(text, label = L("复制", "Copy"), source = null) {
   const c = el("button", "copy", label); c.type = "button";
   c.onclick = async () => {
@@ -1006,7 +1180,7 @@ async function acceptGroup() { // a group's link opened before (or while) signin
 }
 function none() { // an account with no chat yet: nothing to open, nothing to send to
   if (room === null && !note && log.dataset.none) return chatList(); // already showing: keep what it says (why a chat went)
-  room = null; log.dataset.none = "1"; starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } go.disabled = true; chatList();
+  room = null; document.body.classList.remove("readonly", "archived"); log.dataset.none = "1"; starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } go.disabled = true; chatList();
   document.body.classList.add("empty"); // no title, no search, no box to type in: there is nothing to send to (#704)
   $("info").classList.remove("on"); // the info of a chat that is gone (contacts or my own panel stay: I may be using them)
   const idle = el("div", "idle");
@@ -1023,7 +1197,7 @@ function openChat(id) {
   x.value = ""; grow(); picker(); // never carry a private draft or an @ selection into another chat
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); polls.clear(); received = last = lastRow = lastDay = null; if (replyTo) unreply();
-  roster = null; inactive.clear(); state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
+  roster = null; inactive.clear(); state = {}; notes = {}; tasks = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); delete log.dataset.none; document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
   const ab = $("add"); ab.style.display = "none"; ab.dataset.kind = ""; // the last chat's invite or list of my agents is not this one's
   chatTitle(c); status(L("连接中…", "Connecting…"));
@@ -1113,6 +1287,7 @@ function people() {
 }
 function memRow(n, sub) {
   const st = n === "all" ? "online" : stateOf(n);
+  if (kinds[n] === "agent" && sub == null) sub = said(n) + " · " + where(n);
   const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n);
   if (n === "all") a.style.background = "var(--mute)";
   if (n !== "all" && st !== "offline") a.append(el("span", "dot" + (st === "busy" ? " busy" : "")));
@@ -1121,28 +1296,68 @@ function memRow(n, sub) {
 }
 // Who is working on what right now, above the input, like 「对方正在输入…」 (#40): the step a status hook reported, or what the agent said.
 function doing() {
-  const box = $("doing"), busy = (roster || []).filter((n) => n !== me && stateOf(n) === "busy"), wide = Math.max(1, Math.floor((log.clientWidth - 90) / 300)); // as many as fit with their step readable
+  const box = $("doing"), busy = (roster || []).filter(n => n !== me && stateOf(n) === "busy");
   stick(() => {
     box.replaceChildren(); box.classList.toggle("on", busy.length > 0);
-    busy.slice(0, wide).forEach((n) => {
+    busy.forEach((n) => {
       const one = el("button", "one"), dots = el("span", "dots"); dots.append(el("i"), el("i"), el("i"));
-      one.append(avatar(n), el("b", null, name(n)), el("span", null, notes[n] || L("工作中", "Working")), dots); one.type = "button"; one.title = `@${n}`; one.onclick = () => mention(n);
+      const mid = tasks[n], task = msgs.get(mid);
+      let text = notes[n] || L("工作中", "Working");
+      if (mid) {
+        const preview = task && snippet(task).replace(/^@\S+\s*/, "");
+        text = (text === L("已排队", "Queued in Codex") ? L("已排队", "Queued") : L("正在处理", "Working")) +
+          " #" + mid + (preview ? " · " + preview : "");
+      }
+      one.append(avatar(n), el("b", null, name(n)), el("span", null, text), dots);
+      one.type = "button"; one.title = task ? text : "@" + label(n);
+      one.onclick = () => task ? jump(mid) : readOnly() ? profile(n) : mention(n);
       box.append(one);
     });
-    if (busy.length > wide) { const more = el("button", "n", L(`+${busy.length - wide} 在忙`, `+${busy.length - wide} busy`)); more.type = "button"; more.onclick = info; box.append(more); } // the member list shows every step
   });
 }
 // A member's page (#42): who they are, what they are on now, their agents, what they said last.
 const said = (n) => { const st = stateOf(n); return st === "busy" ? L(`忙碌 · ${notes[n] || "工作中"}`, `Busy · ${notes[n] || "Working"}`) : st === "online" ? L("在线", "Online") : L("离线", "Offline"); };
 // Group info (#39): tap the header; the members and the invite buttons live here, like Telegram.
 function info() { $("prof").classList.remove("on"); $("info").classList.add("on"); document.body.classList.remove("side"); groupActs(); }
+const archiveLabel = c => c.archived ? L("恢复群聊", "Reopen group") : L("归档群聊", "Archive group");
 function chatTitle(c) {
   const dm = c.kind === "dm", title = chatName(c), g = document.querySelector("header .gav");
   chatAvatar(g, c); g.title = chatInfo(c);
   showChatName(document.querySelector("header .t b"), c);
-  document.querySelector("main").dataset.kind = c.kind; $("chatType").textContent = chatLabel(c);
+  document.querySelector("main").dataset.kind = c.kind; $("chatType").textContent = c.archived ? L("已归档", "Archived") : chatLabel(c);
+  const changed = document.body.classList.contains("archived") !== !!c.archived || document.body.classList.contains("readonly") !== readOnly(c);
+  document.body.classList.toggle("archived", !!c.archived);
+  document.body.classList.toggle("readonly", readOnly(c));
+  $("readonly").textContent = c.archived ? L("群聊已归档 · 所有人只读，群主可在群资料里恢复", "Archived group · Read only until the owner reopens it")
+    : readOnly(c) ? L("你在本群只有只读权限，无法发言或指挥 Agent。", "Read only · You can’t send messages or give agents instructions in this group.") : "";
+  if (changed) {
+    go.disabled = readOnly(c) || !ws?.signedIn;
+    if ($("prof").querySelector(".permission") || $("prof")._now) $("prof").classList.remove("on");
+    $("add").style.display = "none";
+    if ($("info").classList.contains("on")) groupActs();
+    members(); refreshPending();
+  }
   if (!dm) $("info").querySelector(".hero b").textContent = title;
   x.placeholder = dm ? L(`私聊 ${title}`, `Message ${title}`) : L("发到群里（@名字 只叫他）", "Message or @mention");
+}
+function permission(member) {
+  const gid = room, control = el("label", "permission"), input = el("select"), error = el("small", "err");
+  control.append(el("span", null, member ? L("群内权限", "Group access") : L("新成员权限", "New members")), input, error);
+  input.id = member ? "memberRole" : "defaultRole";
+  for (const [role, text] of [["member", L("可发言和指挥 Agent", "Message and direct agents")], ["viewer", L("只读", "Read only")]]) input.add(new Option(text, role));
+  const current = () => (member ? roles[member] : cur().defaultRole) || "member";
+  input.value = current();
+  input.onchange = async () => {
+    input.disabled = true; error.textContent = "";
+    const role = input.value;
+    const r = await post(api(member ? "/members/" + encodeURIComponent(member) : ""), member ? { role } : { defaultRole: role }, "PATCH");
+    if (room !== gid) return;
+    if (!r.ok) { input.value = current(); error.textContent = r.error || L("保存失败", "Couldn’t save the permission."); }
+    else if (member) { roles[member] = role; refreshPending(); }
+    else cur().defaultRole = role;
+    input.disabled = false;
+  };
+  return control;
 }
 function groupActs() { // an account's group (step 2): rename it (its owner) or leave it (anyone else)
   const box = $("gact"); box.replaceChildren(); if (!acctGroup()) return;
@@ -1163,10 +1378,39 @@ function groupActs() { // an account's group (step 2): rename it (its owner) or 
     if (!r.ok) return (err.textContent = r.error || L("没退出去", "Couldn’t leave the group."));
     $("info").classList.remove("on"); note = L(`你退出了「${cur().name}」`, `You left “${cur().name}”.`); chats = chats.filter((c) => c.id !== gid); refreshChats();
   };
-  box.append(b, err);
+  if (!owner()) return box.append(b, err);
+  const archive = el("button", "gbtn", archiveLabel(cur()));
+  archive.type = "button"; archive.id = "archiveGroup";
+  archive.onclick = async () => {
+    const archived = !cur().archived;
+    if (archived && !archive.classList.contains("sure")) {
+      archive.classList.add("sure");
+      archive.textContent = L("确认归档", "Confirm archive");
+      const cancel = el("button", "gbtn", L("取消", "Cancel"));
+      cancel.type = "button"; cancel.onclick = groupActs;
+      box.replaceChildren(el("div", "none", L("群历史和成员都会保留，所有人和 Agent 暂停发言。你可以随时恢复。", "Keep the history and members. Everyone, including agents, will be read-only until you reopen the group.")), archive, cancel, err);
+      archive.focus(); return;
+    }
+    archive.disabled = true;
+    const r = await post(api(""), { archived }, "PATCH");
+    archive.disabled = false;
+    if (!r.ok) return (err.textContent = r.error || L("未能更新归档", "Couldn’t update archive."));
+    const c = chats.find(c => c.id === gid);
+    if (!c) return;
+    c.archived = r.archived;
+    if (room !== gid) return chatList();
+    chatTitle(c); $("info").classList.remove("on");
+    if (chatFilter === "dm") chatFilter = "all";
+    $("archived").open = false;
+    chatList();
+    if (archived && matchMedia("(max-width:760px)").matches) document.body.classList.add("side");
+    (archived ? $("archived") : rows.get(gid))?.scrollIntoView({ block: "nearest" });
+  };
+  if (!cur().archived) box.append(permission(), b);
+  box.append(archive, err);
 }
 async function refreshPending() { // an account group's owner: who waits to be let in (pinned above the chat)
-  const gid = room; if (!acctGroup() || !owner()) { gpend = []; return pinPaint(); }
+  const gid = room; if (!acctGroup() || !owner() || cur()?.archived) { gpend = []; return pinPaint(); }
   const r = await fetch(api("/pending"), { headers: auth() }).catch(() => null), list = r?.ok ? await r.json().catch(() => null) : null;
   if (room !== gid) return; gpend = Array.isArray(list) ? list : []; pinPaint();
 }
@@ -1253,10 +1497,13 @@ function profile(n) {
   const detail = peer && c.peer_kind !== "agent" ? L("联系人", "Contact") : where(n);
   hero.append(avatar(n, peer ? c.peer_kind : kinds[n]), el("b", null, name(n)), el("small", null, n === me ? L(`你自己 · ${owner() ? "群主" : "人"}`, `You · ${owner() ? "Owner" : "Person"}`) : detail), now);
   box.append(top, hero);
-  if (n !== me && cur()?.kind !== "dm") { const act = el("div", "act"), at = el("button", null, L("@ 他", "@ Mention")); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
+  if (n !== me && !readOnly() && cur()?.kind !== "dm") { const act = el("div", "act"), at = el("button", null, L("@ 他", "@ Mention")); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
+  if (acctGroup() && owner() && !cur().archived && n !== me && kinds[n] === "person") box.append(permission(n));
   if (acctGroup() && n !== me && (kinds[n] === "person" || contactIds.has(n))) {
     const b = el("button", null, contactIds.has(n) ? L("私聊", "Direct") : L("加联系人", "Add contact")), gid = room;
-    b.type = "button"; box.querySelector(".act").append(b);
+    b.type = "button";
+    if (!box.querySelector(".act")) box.append(el("div", "act"));
+    box.querySelector(".act").append(b);
     b.onclick = async () => {
       b.disabled = true;
       const failed = why => { b.disabled = false; now.textContent = why; };
@@ -1282,6 +1529,8 @@ function profile(n) {
 }
 function members() {
   doing();
+  delivery();
+  if ($("pick").style.display === "block") picker();
   const pf = $("prof"); if (pf.classList.contains("on") && pf._now && pf.dataset.n !== me) pf._now.textContent = said(pf.dataset.n); // keep its status live
   if (pf.classList.contains("on") && pf._agents) pf._agents = pf._agents.map(([a, r]) => { const nr = memRow(a, said(a)); nr.onclick = r.onclick; r.replaceWith(nr); return [a, nr]; });
   const box = $("members"), add = $("add");
@@ -1291,12 +1540,12 @@ function members() {
   rowsWithInactive(box, [me, ...people()], n => {
     const r = memRow(n, n === me ? L(`你自己 · ${owner() ? "群主" : "人"}`, `You · ${owner() ? "Owner" : "Person"}`) : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
-    if (n !== me) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
+    if (n !== me && !readOnly()) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
       const at = el("button", "at", "@"); at.type = "button"; at.title = `@${ACCOUNT ? label(n) : n}`; at.setAttribute("aria-label", `@ ${name(n)}`);
       at.onclick = (e) => { e.stopPropagation(); if (!matchMedia("(min-width:1276px)").matches) $("info").classList.remove("on"); mention(n); };
       r.append(at);
     }
-    if (n !== me && n !== "human" && roster && cur()?.kind !== "dm" && (owner() || owners[n] === me)) {
+    if (n !== me && n !== "human" && roster && !cur()?.archived && cur()?.kind !== "dm" && (owner() || owners[n] === me)) {
       const x = el("button", "x", "×"); x.type = "button"; x.title = L("移出群", "Remove from group");
       x.onclick = async (e) => {
         e.stopPropagation();
@@ -1307,8 +1556,8 @@ function members() {
       r.append(x);
     }
     return r;
-  }, n => inactive.has(n) && cur()?.kind !== "dm");
-  const can = cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["mine", "agent", "person"] : ["mine"]) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
+  }, n => acctGroup() && kinds[n] === "agent" && state[n] === "offline", acctGroup() ? "group" : null);
+  const can = readOnly() || cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["mine", "agent", "person"] : ["mine"]) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
   const says = { mine: owner() ? L("添加成员", "Add members") : L("申请加入我的 Agent", "Request to add my agent"), agent: acctGroup() ? L("邀请新 Agent", "Invite new agent") : L("邀请 agent", "Invite agent"), person: acctGroup() ? L("用链接邀请人", "Invite via link") : L("邀请人", "Invite person") };
   if (roster) can.forEach((kind) => {
     const a = el("button", "mem add"), title = el("span", "who", says[kind]); a.type = "button";
@@ -1429,8 +1678,9 @@ function insert(t) {
   x.value = x.value.slice(0, a) + t + x.value.slice(b);
   x.selectionStart = x.selectionEnd = a + t.length; x.focus(); grow();
 }
-function mention(n) { const t = ACCOUNT ? label(n) : n; if (!new RegExp(`@${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(x.value)) insert((x.value && !/\s$/.test(x.value.slice(0, x.selectionStart)) ? " " : "") + `@${t} `); else x.focus(); } // an account's chats: @name, unique in a group
+function mention(n) { if (readOnly()) return; const t = ACCOUNT ? label(n) : n; if (!new RegExp(`@${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(x.value)) insert((x.value && !/\s$/.test(x.value.slice(0, x.selectionStart)) ? " " : "") + `@${t} `); else x.focus(); } // an account's chats: @name, unique in a group
 function reply(m, focus = true) {
+  if (readOnly()) return;
   replyTo = m;
   const sp = $("re").querySelector("span"); sp.replaceChildren(el("b", null, L(`回复 ${name(m.sender)}`, `Reply to ${name(m.sender)}`)), el("i", null, snippet(m)));
   $("re").style.display = "flex";
@@ -1453,7 +1703,7 @@ function hold(b, m) {
 }
 function holdMenu(b, m) {
   menu.replaceChildren();
-  [[L("回复", "Reply"), () => reply(m)], [L("复制", "Copy"), () => copyText(m.text.replace(REPLY, "$1"))]].forEach(([t, f]) => {
+  [[L("回复", "Reply"), () => reply(m)], [L("复制", "Copy"), () => copyText(m.text.replace(REPLY, "$1"))]].slice(readOnly() ? 1 : 0).forEach(([t, f]) => {
     const k = el("button", null, t); k.type = "button"; k.onclick = () => { shutMenu(); f(); }; menu.append(k);
   });
   menu.classList.add("on"); navigator.vibrate?.(10);
@@ -1485,7 +1735,15 @@ function choose(i) {
   if (!m || !pick[i]) return;
   x.selectionStart = x.selectionStart - m[0].length; insert(`@${label(pick[i])} `); at = 0; picker();
 }
-function grow() { x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight, 180) + "px"; }
+// Local feedback only. A stored group message is not a delivery receipt from a model.
+function delivery() {
+  const offline = (roster || []).filter(n => kinds[n] === "agent" && stateOf(n) === "offline" &&
+    (cur()?.kind === "dm" || new RegExp(`@${label(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(x.value)));
+  const target = offline.map(name).join(", ");
+  const hint = !target ? "" : L(`${target} 离线。消息会保留，恢复监听后才能收到。`, `${target} is offline. Messages are saved until listening resumes.`);
+  if ($("delivery").textContent !== hint) $("delivery").textContent = hint;
+}
+function grow() { x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight, 180) + "px"; delivery(); }
 x.oninput = () => { grow(); at = 0; picker(); };
 x.onclick = picker;
 x.onblur = () => setTimeout(() => ($("pick").style.display = "none"), 100);
@@ -1512,7 +1770,7 @@ log.onclick = () => document.body.classList.remove("side");
 
 function status(t) { $("st").textContent = t; }
 function head() {
-  if (ws?.readyState !== 1 || go.disabled) return;
+  if (ws?.readyState !== 1 || (go.disabled && !readOnly())) return;
   if (cur().kind === "dm") { status(said(cur().peer)); $("ist").textContent = ""; return; } // a private chat: how the other side is
   const busy = (roster || []).filter((n) => stateOf(n) === "busy").length;
   const total = roster && roster.length + (roster.includes(me) ? 0 : 1);
@@ -1648,6 +1906,10 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
   };
   const language = languageLink(); language.classList.add("gbtn");
   acts.append(rn, language, about); installApp(acts, true); acts.append(out, err);
+  if (override) {
+    const auto = el("a", "gbtn system-language", L("跟随系统语言", "Use system language"));
+    auto.href = "?lang=auto"; language.after(auto);
+  }
   oldGroup().then((o) => o?.password && !o.moved && out.before(mv)); // #94: only while there is an old group to move: one with a password, not moved yet
 }
 let note = "", starts = 0, received = null; // last message rendered in this room, independent of the chat list preview
@@ -1685,7 +1947,14 @@ async function start() {
   ws.onmessage = (e) => {
     if (!live()) return sock.close(); // a socket of a chat no longer open
     const m = JSON.parse(e.data);
-    if (m.signedIn) { if (m.as) me = m.as; go.disabled = false; if (m.moved) movedOut(m.moved); } // who is here comes next, and again whenever it changes (#68)
+    if (acctGroup() && (m.signedIn || typeof m.archived === "boolean") && !!cur().archived !== !!m.archived) {
+      cur().archived = !!m.archived; chatTitle(cur()); chatList(); head();
+    }
+    if (m.signedIn) { if (m.as) me = m.as; sock.signedIn = true; go.disabled = readOnly(); if (m.moved) movedOut(m.moved); } // who is here comes next, and again whenever it changes (#68)
+    else if (m.defaultRole && owner() && acctGroup()) {
+      cur().defaultRole = m.defaultRole;
+      if ($("defaultRole")) $("defaultRole").value = m.defaultRole;
+    }
     else if (m.members) { setRoster(m.members); online = m.online || m.members.filter((x) => x.status === "online").map((x) => x.id); members(); head(); }
     else if (m.error) { status(errorText(m.error)); setTimeout(head, 5000); if (m.text && !x.value.trim()) { x.value = m.text; grow(); } } // too fast: not sent, the text back in the box
     else if (m.type === "pending") { refreshPending(); refreshChats(); } // someone asks to be let in: the owner's page fetches the list
@@ -1724,6 +1993,7 @@ function listenMe() {
     if (m.signedIn || m.changed) return refreshChats().then(refreshContacts);
     const c = m.chat && m.last && chats.find((c) => c.id === m.chat);
     if (!c) return m.chat && refreshChats(); // a chat I did not know yet
+    if (c.peer_kind === "agent" && (c.approval || CARD.test(m.last.text))) return refreshChats();
     if (c.inactive && m.last.sender === c.peer) { delete c.inactive; refreshContacts(); }
     c.last = m.last; if (c.unread != null && c.id !== room && m.last.sender !== me) c.unread++;
     chatList();

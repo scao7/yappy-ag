@@ -44,7 +44,7 @@ globalThis.fetch = async (url, init) => {
     assert.deepEqual(JSON.parse(init.body), { with: JSON.parse(process.env.TEST_ME).owner.id }); // with its own person, no one else
     return Response.json({ id: process.env.TEST_DM, kind: "dm" });
   }
-  if (pathname === "/chats") return Response.json([{ id: process.env.TEST_DM, kind: "dm" }, ...groups.map((g) => ({ id: g.id, kind: "group", name: g.name }))]);
+  if (pathname === "/chats") return Response.json([{ id: process.env.TEST_DM, kind: "dm" }, ...groups.map((g) => ({ id: g.id, kind: "group", name: g.name, role: g.role, archived: g.archived }))]);
   const g = groupOf(pathname);
   if (g) {
     if (g.closed) return new Response("not in this chat", { status: 403 });
@@ -53,7 +53,9 @@ globalThis.fetch = async (url, init) => {
     if (door === "online") return Response.json(g.online || []);
     if (door === "send") { console.log(JSON.stringify({ sent: JSON.parse(init.body).text, chat: g.id })); return Response.json({ id: 9 }); }
     assert.equal(door, "history");
-    return history(url, g.history || []);
+    const response = history(url, g.history || []);
+    if (g.access) response.headers.set("x-yappy-access", g.access);
+    return response;
   }
   if (pathname.endsWith("/send")) {
     assert.equal(pathname, `${at}/send`);

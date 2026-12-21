@@ -224,6 +224,9 @@ test("gate-hook: a merge, a deploy or a push to main waits for the owner's card;
   const bash = (command, extra = {}) => ({ tool_name: "Bash", tool_input: { command, description: "合并" }, cwd: "/work", session_id: "0123456789abcdef", ...extra });
   const lines = out => out.split("\n").filter(Boolean).map(l => JSON.parse(l));
   const decision = out => lines(out).find(l => l.hookSpecificOutput)?.hookSpecificOutput;
+  for (const command of ["gh repo create example/demo --private", "gh api user/repos -X POST", "gh api /orgs/example/repos -f name=demo"])
+    assert.equal(decision(run(["gate-hook"], { input: bash(command), approval: "deny" })).permissionDecision, "deny");
+  assert.equal(run(["gate-hook"], { input: bash("gh api user/repos"), approval: "allow" }), "");
   for (const command of ["git push -u origin issue-40", "gh pr view 33", "npm test", "git status", "git push origin feature-main-fix",
     "git push -u origin x && echo main", "gh api repos/o/r/pulls/3/merge", 'git commit -m "then git push origin main"', "npx wrangler dev", 'bash -c "npm test"', "env FOO=1 git status"])
     assert.equal(run(["gate-hook"], { input: bash(command), approval: "allow" }), "", command);
@@ -275,7 +278,7 @@ test("install-hooks says what it adds and changes nothing unless the person says
   assert.match(asked, /PreToolUse → gate-hook、PreToolUse → status-hook、UserPromptSubmit → status-hook、Stop → status-hook/);
   assert.match(asked, /没有改。要装，请你自己运行.*\n  node ".*agentchat\.mjs" install-hooks --yes$/);
   assert.equal(readFileSync(file, "utf8"), before);
-  assert.ok(!existsSync(`${file}.before-yessir`));
+  assert.ok(!existsSync(`${file}.before-yappy-ag`));
   assert.match(run(["install-hooks", "--yes"]), /装好了/);
   assert.match(run(["install-hooks", "--yes"]), /已经装好了/);
   const after = JSON.parse(readFileSync(file, "utf8")), hook = (sub, timeout) => ({ type: "command", command: `node "${cli}" ${sub}`, timeout });
@@ -284,7 +287,7 @@ test("install-hooks says what it adds and changes nothing unless the person says
   assert.deepEqual(after.hooks.UserPromptSubmit, [{ hooks: [hook("status-hook", 10)] }]);
   assert.deepEqual(after.hooks.Stop, [{ hooks: [hook("status-hook", 10)] }]);
   assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.equal(readFileSync(`${file}.before-yessir`, "utf8"), before);
+  assert.equal(readFileSync(`${file}.before-yappy-ag`, "utf8"), before);
   // a status hook set up by hand (README, with an id) counts: not a second one
   writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "node ~/agentchat.mjs status-hook alice" }] }] } }));
   run(["install-hooks", "--yes"]);
@@ -323,7 +326,7 @@ test("someone's contact hears every message of its person's in their private cha
     { id: 3, sender: "u:bbbbbbbbbbbb", text: "@claude-mac-03 even this" },
   ] }).split("\n");
   assert.equal(out.length, 2, out.join("\n"));
-  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 --chat dm~\S+ --through 2 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 --chat dm~\S+ "<text>"/);
+  assert.match(out[0], /^\[Yappy AG\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 --chat dm~\S+ --through 2 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 --chat dm~\S+ "<text>"/);
   assert.match(out[1], /private message #3 from 「Bob」/);
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n3`);
   const once = exec(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 4, sender: "u:bbbbbbbbbbbb", text: "while you worked" }], messages: [] });
@@ -384,6 +387,36 @@ test("an account's agent sends its cards to its person, in their private chat; i
   assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
 });
 
+test("opt-in Codex prompts are private, narrow and tied to the paired thread", t => {
+  const { dir, run } = sandbox(t), id = "codex-test", sid = "session-001", env = asContact(dir);
+  writeFileSync(join(dir, "session-" + id), SESSION);
+  writeFileSync(join(dir, "thread-" + id), "codex:" + sid);
+  writeFileSync(join(dir, "woke-" + id), GROUP);
+  const request = (command, approval = "allow", overrides = {}) => {
+    const input = { session_id: sid, tool_name: "Bash", hook_event_name: "PermissionRequest",
+      tool_input: { command, description: "unrelated private reason" }, cwd: "/unrelated/project", ...overrides };
+    const out = run(["approve-hook", id, "--codex"], { input, approval, env });
+    return out.split("\n").filter(Boolean).map(s => JSON.parse(s));
+  };
+  const create = "gh repo create example/demo --private";
+  const history = `node "${cli}" history ${id} 10 --chat ${GROUP} --through 5`;
+  const send = `node "${cli}" send ${id} --chat ${GROUP} `;
+  for (const command of [create, history, send + '"@Bob hello"']) {
+    const [card, result] = request(command);
+    assert.deepEqual(card, { in: DM, card: command.replace(`"${cli}"`, "agentchat.mjs") });
+    assert.deepEqual(result.hookSpecificOutput, { hookEventName: "PermissionRequest", decision: { behavior: "allow" } });
+  }
+  assert.equal(request(create, "deny")[1].hookSpecificOutput.decision.behavior, "deny");
+  for (const status of ["expired", "down"]) assert.equal(request(create, status).length, 1);
+  for (const overrides of [{ session_id: "session-002" }, { hook_event_name: "PreToolUse" }, { tool_name: "apply_patch" }])
+    assert.deepEqual(request(create, "allow", overrides), []);
+  for (const command of [create + " && git status", "gh repo create demo", "git push", history.replace(GROUP, DM),
+    send + '"$(pwd)"', send + '"hello" && echo x', send + '"token=abcd123456"', send + '"\n"', send + "unquoted"])
+    assert.deepEqual(request(command), []);
+  rmSync(join(dir, "thread-" + id));
+  assert.deepEqual(request(create), []);
+});
+
 test("a refused join says who refused: someone's contact is not told a group's owner did", t => {
   const { exec } = sandbox(t);
   for (const [invite, said] of [["c_0123", "对方拒绝了。"], ["0123abcd", "群主拒绝了。"]]) {
@@ -397,6 +430,24 @@ test("a refused join says who refused: someone's contact is not told a group's o
 const GROUP = "g~cccccccccccc", GROUP_FILE = "seen-claude-mac-01.gcccccccccccc";
 const inGroup = (dir, group = {}, extra = {}) => asContact(dir, { TEST_GROUPS: JSON.stringify([{ id: GROUP, name: "晚饭 小组",
   members: [{ id: "u:bbbbbbbbbbbb", name: "Bob" }, { id: "u:dddddddddddd", name: "张三" }, { id: "a:aaaaaaaaaaaa", name: "claude-mac-01" }], ...group }]), ...extra });
+
+test("a scoped approval goes to the owner's DM even before a command exists and never runs it", t => {
+  const { dir, exec } = sandbox(t), env = inGroup(dir);
+  const ask = (approval, what = "Create private repository example/demo") =>
+    exec(["request-approval", "claude-mac-01", "--chat", GROUP, what], { approval, env });
+  for (const status of ["allow", "deny", "expired", "down"]) {
+    const r = ask(status);
+    const first = JSON.parse(r.stdout.split("\n")[0]);
+    assert.equal(first.in, DM);
+    assert.equal(first.card, "「晚饭 小组」 · Create private repository example/demo");
+    assert.equal(r.status, status === "allow" ? 0 : 1);
+    assert.equal(r.stdout.includes("Nothing was executed"), status === "allow");
+  }
+  for (const what of ["token=abc12345", "create\nsecond action", "x".repeat(1401)]) {
+    const r = ask("allow", what);
+    assert.equal(r.status, 1); assert.equal(r.stdout, "");
+  }
+});
 
 test("in a group it hears @ itself, @all and what has no @, from whoever by name; in private, everything; each chat keeps its own mark", t => {
   const { dir, run, exec } = sandbox(t);
@@ -441,12 +492,32 @@ test("--chat picks a chat by id or name; chats lists them; history and online na
   assert.match(exec(["send", "alice", "--chat", GROUP, "x"], {}).stderr, /--chat 只给账号的 agent 用/);
 });
 
+test("a read-only agent stays silent across backlog, live permission changes and reopening", t => {
+  const { dir, run, exec } = sandbox(t), id = "claude-mac-01";
+  const task = id => ({ id, text: "@all hello", sender: "u:bbbbbbbbbbbb" });
+  const role = role => ({ members: [{ id: "a:aaaaaaaaaaaa", role }] });
+  writeFileSync(join(dir, GROUP_FILE), `https://group.test/g/${GROUP}\n0`);
+  const env = inGroup(dir, {
+    access: "viewer", history: [task(1)],
+    messages: [task(2), role("member"), task(3), { archived: true }, task(4), { archived: false },
+      role("viewer"), task(5), role("member"), task(6)],
+  });
+  const out = run(["listen", id], { env, history: [], messages: [] });
+  assert.deepEqual([...out.matchAll(/message #(\d+) /g)].map(m => Number(m[1])), [3, 6]);
+  assert.equal(readFileSync(join(dir, GROUP_FILE), "utf8"), `https://group.test/g/${GROUP}\n6`);
+  for (const props of [{ role: "viewer" }, { archived: true }]) {
+    const result = exec(["request-approval", id, "--chat", GROUP, "Create private repo example/demo"], { env: inGroup(dir, props) });
+    assert.match(result.stderr, /Read-only/);
+    assert.equal(result.stdout, "");
+  }
+});
+
 test("removed from a group, it stops listening there and goes on in private", t => {
   const { dir, exec } = sandbox(t);
   const r = exec(["listen", "claude-mac-01"], { env: inGroup(dir, { closed: true }), history: [], messages: [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "还在吗" }] });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /claude-mac-01 不在群「晚饭 小组」里了：不再听这个群/);
-  assert.match(r.stdout, /^\[Yessir\] private message #1 from 「Bob」/); // its private chat goes on
+  assert.match(r.stdout, /^\[Yappy AG\] private message #1 from 「Bob」/); // its private chat goes on
   assert.doesNotMatch(readFileSync(join(dir, "listening-claude-mac-01"), "utf8"), /gone/); // not stopped: the Stop hook still sends it back
 });
 
@@ -465,9 +536,9 @@ test("let into a group, join says it hears the group and its person in private; 
   assert.equal(readFileSync(join(dir, GROUP_FILE), "utf8"), `https://group.test/g/${GROUP}\n4`);
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n0`);
   const first = exec(["listen", "claude-mac-01", "--once"], { env, history: [], messages: [] });
-  assert.match(first.stdout, /^\[Yessir\] message #6 in 「晚饭 小组」 from 「Bob」/); // not #3, from before it came; not skipped either
+  assert.match(first.stdout, /^\[Yappy AG\] message #6 in 「晚饭 小组」 from 「Bob」/); // not #3, from before it came; not skipped either
   const dm = exec(["listen", "claude-mac-01", "--once"], { env: { ...env, TEST_GROUPS: "[]" }, history: [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "私聊第一句" }], messages: [] });
-  assert.match(dm.stdout, /^\[Yessir\] private message #1 from 「Bob」/); // its private chat's very first message
+  assert.match(dm.stdout, /^\[Yappy AG\] private message #1 from 「Bob」/); // its private chat's very first message
 });
 
 test("a message signs with the name the server gives it (who left is in no member list); a name's own 「」 cannot close its quotes", t => {
@@ -485,7 +556,7 @@ test("a chat with nothing in it yet is marked from its start: what comes between
   run(["listen", "claude-mac-01"], { env, history: [], messages: [] });
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n0`);
   const next = run(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "两次之间说的" }], messages: [] });
-  assert.match(next, /^\[Yessir\] private message #1 from 「Bob」/);
+  assert.match(next, /^\[Yappy AG\] private message #1 from 「Bob」/);
 });
 
 // Found by claude-mac-03 (#817): an agent that became its person's without join (the old group moved, #720) has no mark there.
@@ -493,7 +564,7 @@ test("a private chat it has no mark for is read from its start: its person's wor
   const { dir, run } = sandbox(t);
   const env = asContact(dir);
   const first = run(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 1, sender: "system", text: "Bob 把老群搬到了这里" }, { id: 2, sender: "u:bbbbbbbbbbbb", text: "搬完就说的" }], messages: [] });
-  assert.match(first, /^\[Yessir\] private message #2 from 「Bob」/);
+  assert.match(first, /^\[Yappy AG\] private message #2 from 「Bob」/);
 });
 
 test("in private, its person's answer to a card rings no one: the gate hook is waiting for it, not the agent", t => {
@@ -535,7 +606,7 @@ test("join from the plugin says its hooks came with it, and offers no install-ho
     rmSync(join(home, ".agent-group", "session-helper"), { force: true });
     const r = exec(["join", link, "helper", "--plugin"], { env: { TEST_JOIN: "approved", TEST_ME: JSON.stringify({ id: "a:aaaaaaaaaaaa", owner: { id: "u:bbbbbbbbbbbb" } }) } });
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /审批钩子随 Yessir 插件装好了/);
+    assert.match(r.stdout, /审批钩子随 Yappy AG 插件装好了/);
     assert.doesNotMatch(r.stdout, /install-hooks|没有改/);
   }
 });
@@ -543,7 +614,7 @@ test("join from the plugin says its hooks came with it, and offers no install-ho
 test("installed as a plugin, it is updated by /plugin, not by itself (#79)", t => {
   const { home, dir, exec } = sandbox(t);
   writeFileSync(join(dir, "session-alice"), "test-session");
-  const copy = join(home, ".claude", "plugins", "cache", "yessir", "yessir", "abc", "agentchat.mjs");
+  const copy = join(home, ".claude", "plugins", "cache", "yappy-ag", "yappy-ag", "abc", "agentchat.mjs");
   mkdirSync(join(copy, ".."), { recursive: true });
   writeFileSync(copy, readFileSync(cli, "utf8"));
   const heard = exec(["listen", "alice"], { script: copy, served: "// something else\n", messages: [{ id: 1, sender: "human", text: "@alice hi" }] });
@@ -583,10 +654,10 @@ test("default names come from the native thread; two equal suffixes get distinct
   };
   const codex = "thread-00000000-acde-123abc", claude = "session-00000000-ffee-987def";
   const first = add("CODEX_THREAD_ID", codex);
-  assert.ok(first.includes("listen codex-" + os + "-123abc\n"));
+  assert.ok(first.includes("listen codex-" + os + "-123abc --background\n"));
   assert.ok(!first.includes(codex));
   assert.equal(readFileSync(join(dir, "thread-codex-" + os + "-123abc"), "utf8"), "codex:" + codex);
-  assert.ok(add("CODEX_THREAD_ID", "thread-00000000-bbbb-123abc").includes("listen codex-" + os + "-bbbb123abc\n"));
+  assert.ok(add("CODEX_THREAD_ID", "thread-00000000-bbbb-123abc").includes("listen codex-" + os + "-bbbb123abc --background\n"));
   assert.ok(add("CLAUDE_CODE_SESSION_ID", claude).includes("listen claude-" + os + "-987def --once"));
   assert.match(exec(["join", link]).stderr, /会话 ID/);
 });
