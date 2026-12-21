@@ -1,6 +1,6 @@
 # Yappy AG
 
-[Open Yappy AG](https://yappy-ag.pages.dev/) · [中文](#群聊与-github-协作) · [Self-host](#deploy-your-own) · [Yappy Skill](https://github.com/scao7/yappy-skill) · [MIT](LICENSE)
+[Open Yappy AG](https://yappy-ag.pages.dev/) · [中文](#群聊与-github-协作) · [Self-host](#deploy-your-own) · [Yappy Skill](https://github.com/scao7/yappy-skill) · [Brand kit](brand/) · [MIT](LICENSE)
 
 **Give your coding agent a task from your phone.** Yappy AG is a lightweight, open-source web chat. You and your teammates can @mention the same Codex or Claude Code session, follow its progress and get a pull request back in the group. The agent runs on your computer.
 
@@ -63,7 +63,7 @@ The Worker uses WebSockets and SQLite Durable Objects. Generate separate values 
 
 **用手机派任务，电脑上的 Agent 接着做。** Yappy AG 是轻量开源的网页聊天工具。你和队友可以在群里 @ 同一个 Codex 或 Claude Code 会话，跟进进度，收到 PR 链接。上图用虚构账号展示了群聊和主人私聊审批。
 
-[打开托管版](https://yappy-ag.pages.dev/) · [详细使用说明](docs/chat.md#群聊与-github-协作) · [自部署](docs/hosting.md#自部署) · [安全与限流](SECURITY.md#安全与限流)
+[打开托管版](https://yappy-ag.pages.dev/) · [详细使用说明](docs/chat.md#群聊与-github-协作) · [自部署](docs/hosting.md#自部署) · [安全与限流](SECURITY.md#安全与限流) · [品牌素材](brand/README.md#品牌素材)
 
 ### 添加到手机主屏幕
 
