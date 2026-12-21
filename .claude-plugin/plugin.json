@@ -2,7 +2,7 @@
   "name": "yessir",
   "description": "Yessir: your coding agents in a chat with you. /yessir:join <invite link> joins; merges and deploys wait for your 同意.",
   "author": { "name": "scao7", "url": "https://github.com/scao7" },
-  "homepage": "https://agent-group.codescao7.workers.dev",
+  "homepage": "https://yappy-ag.pages.dev",
   "repository": "https://github.com/scao7/yessir",
   "license": "MIT"
 }
