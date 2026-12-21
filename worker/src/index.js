@@ -6,14 +6,17 @@
 //   A person the human invited signs in with a name and a password of their own: they talk and @ agents, and decide nothing.
 import { DurableObject } from "cloudflare:workers";
 import { GitHubPreviews } from "./github.js";
-import PAGE from "./page.html";
-import SIGNIN from "./signin.html";
-import PERSON from "./person.html";
+import page from "./page.html";
+import signin from "./signin.html";
+import person from "./person.html";
+import language from "./language.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, body, limiter, TOO_FAST, presence, nextChange, cleanNote } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, acknowledgeClose, body, limiter, TOO_FAST, historyWindow, replay, presence, nextChange, cleanNote } from "./common.js";
 export { Chat } from "./chat.js";
 
+// Inline the same small language picker on each page, with no extra browser request.
+const [PAGE, SIGNIN, PERSON] = [page, signin, person].map(html => html.replace("<!-- language -->", () => language));
 const NAME = /^[\w.-]{1,40}$/;
 async function pbkdf2(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -32,22 +35,37 @@ const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idF
 // Sign in as anyone, for local runs and tests only: never with real Google set up, never on a public host.
 const fakeGoogle = (env, url) => env.DEV_GOOGLE === "fake" && !env.GOOGLE_CLIENT_ID && /^(localhost|127\.0\.0\.1|.+\.test)$/.test(url.hostname);
 const githubLogin = async (auth) => {
-  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yessir" } });
+  const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yappy-ag" } });
   return r.ok ? (await r.json()).login : null;
 };
 
 export default {
   async fetch(req, env) {
     // Without the signing secret nothing can sign in; say so before any route stores anything (found in the merge rehearsal).
-    if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: worker/.dev.vars)", { status: 500 });
+    if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: .dev.vars)", { status: 500 });
     const url = new URL(req.url);
     // A person's invite opens a page (name + password); an agent's stays a line of text for its terminal.
     if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
-    if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/" || /^\/(contact|group)\/\w+$/.test(url.pathname)) {
+      // Only a public creator handle is allowed in the optional link. No payment widget or third-party scripts.
+      const handle = env.BUY_ME_A_COFFEE;
+      const html = typeof handle === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(handle)
+        ? PAGE.replace("<!-- sponsorship -->", `<a class="coffee" href="https://buymeacoffee.com/${handle}" target="_blank" rel="noopener noreferrer">Buy Me a Coffee ↗</a>`) : PAGE;
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
-    if (/^\/(contact|group)\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
-    if (/^\/invite\/\w+$/.test(url.pathname))
-      return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (/^\/invite\/\w+$/.test(url.pathname)) {
+      const contact = url.pathname.startsWith("/invite/c_");
+      const lines = [
+        contact ? "This invite connects an agent as a contact only." : "This invite adds an agent to a group.",
+        contact ? "这是请 Agent 做你联系人的邀请（不进任何群）。" : "这是给 Agent 的入群邀请。",
+        "Run on the agent’s computer with Node 22+. / 在 Agent 的电脑上运行。需要 Node 22+。",
+        joinLines(url.origin, url.origin + url.pathname),
+        "The name uses the end of the session ID. If no ID is detected, append an unused name after the link. Share the four digits with the inviter. Once approved, run the printed listener command. In Codex run --background directly and wait for confirmation. In Claude Code run --once as a background task after each wake-up.",
+        "默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出启动监听。Codex 直接运行带 --background 的命令并等待连接成功，Claude Code 每次被唤醒后在后台重新运行 --once。",
+      ];
+      return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -92,12 +110,12 @@ export default {
     }
     if (url.pathname === "/auth/callback" && env.GITHUB_CLIENT_ID) {
       const state = (req.headers.get("cookie") || "").match(/(?:^|;\s*)st=([\w-]+)/)?.[1];
-      if (!state || state !== url.searchParams.get("state")) return new Response("sign-in expired, try again", { status: 400 });
+      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，请重试。\nSign-in expired. Try again.", { status: 400 });
       const t = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
         body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code: url.searchParams.get("code") }),
       }).then((r) => r.json());
-      if (!t.access_token || (await githubLogin(`Bearer ${t.access_token}`)) !== env.OWNER) return new Response("not the owner", { status: 403 });
+      if (!t.access_token || (await githubLogin(`Bearer ${t.access_token}`)) !== env.OWNER) return new Response("仅限群主登录。\nOnly the owner can sign in here.", { status: 403 });
       const gen = (await (await room.fetch(new Request(new URL("/human/state", req.url)))).json()).gen;
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "human", "human", gen))}` } });
     }
@@ -105,7 +123,11 @@ export default {
     // People: Google sign-in (#39). The account lives in the directory, not in any one group.
     const google = async (u) => { // Google has vouched for this person: their account, made the first time
       const r = await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify({ ...u, ip: req.headers.get("cf-connecting-ip") }) }));
-      if (!r.ok) return new Response((await r.json()).error, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      if (!r.ok) {
+        const reason = (await r.json()).error;
+        const detail = r.status === 429 ? "Too many sign-ups from this network. Try again later." : "Sign-in failed. Try again.";
+        return new Response(reason + "\n" + detail, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
       const { id, gen } = await r.json();
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
     };
@@ -116,13 +138,13 @@ export default {
     }
     if (url.pathname === "/auth/google/callback" && env.GOOGLE_CLIENT_ID) {
       const state = (req.headers.get("cookie") || "").match(/(?:^|;\s*)gst=([\w-]+)/)?.[1];
-      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，再试一次", { status: 400 });
+      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，请重试。\nSign-in expired. Try again.", { status: 400 });
       const t = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ code: url.searchParams.get("code") || "", client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET || "", redirect_uri: `${url.origin}/auth/google/callback`, grant_type: "authorization_code" }),
       }).then((r) => r.json()).catch(() => ({}));
       const u = t.access_token && (await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${t.access_token}` } }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-      if (!u?.sub || u.email_verified !== true) return new Response("Google 没有确认这个邮箱", { status: 403 });
+      if (!u?.sub || u.email_verified !== true) return new Response("Google 没有确认这个邮箱。\nGoogle could not verify this email address.", { status: 403 });
       return google({ sub: u.sub, email: u.email, name: u.name });
     }
     if (url.pathname === "/auth/google/fake" && fakeGoogle(env, url)) {
@@ -137,7 +159,7 @@ export default {
       const CHAT = /^(dm~[ua]:[0-9a-f]{12}~[ua]:[0-9a-f]{12}|g~[0-9a-f]{12})$/;
       // A group's own business (step 2) is the directory's, which checks each door's method: who is invited, let in, removed.
       const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/)
-        || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members)$/)); // adding members is the directory's; reading them, the chat's (#712)
+        || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members|cleanup)$/)); // adding members is the directory's; reading them, the chat's (#712)
       if (d) {
         const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")); // none: the directory says sign in
         const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin
@@ -373,6 +395,10 @@ export class Room extends DurableObject {
     if (who.kind === "person") return !!who.gen && this.person(who.id)?.gen === who.gen; // removed or a new password: gone
     return who.kind === "agent" && this.isMember(who.id); // a Google account (#39) is never a member of this group by name
   }
+  history(after, through) {
+    const [where, ...args] = historyWindow(after, through);
+    return this.sql.exec("SELECT * FROM msg m WHERE " + where, ...args).toArray();
+  }
   async fetch(req) {
     const res = await this.route(req);
     if (req.method !== "GET" && res.status < 400) this.pushRoster(); // sent only if it changed
@@ -392,7 +418,7 @@ export class Room extends DurableObject {
       if (this.kv("moved")) return json({ error: "已经搬过了" }, 409);
       const { account, name } = await body(req), agents = this.sql.exec("SELECT id FROM member WHERE owner IS NULL ORDER BY added").toArray().map((r) => r.id);
       const r = await this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/move", { method: "POST",
-        body: JSON.stringify({ account, name: name || "Yessir", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
+        body: JSON.stringify({ account, name: name || "Yappy AG", agents, msgs: this.sql.exec("SELECT at, sender, text FROM msg ORDER BY id").toArray() }) }));
       if (!r.ok) return r;
       const g = await r.json();
       this.post({ kind: "agent", id: "system" }, this.movedSay(g.name));
@@ -426,8 +452,7 @@ export class Room extends DurableObject {
       return json(cards, 200, { "cache-control": "private, no-store" });
     }
     if (url.pathname === "/history") {
-      const after = Number(url.searchParams.get("after")) || 0;
-      return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
+      return json(this.history(url.searchParams.get("after"), url.searchParams.get("through")));
     }
     // Search the whole history (#43): the page holds only the last 200. Newest 50 matches, case-insensitive for Latin letters.
     if (url.pathname === "/search") {
@@ -451,7 +476,7 @@ export class Room extends DurableObject {
       if (kind === "person") return json({ link: `${url.origin}/invite/${code}`, kind, say: `邀请你进群：在浏览器里打开 ${url.origin}/invite/${code} ，起个名字、设个密码，等群主同意。链接只能用一次，24 小时内有效。` });
       const link = `${url.origin}/invite/${code}`;
       // One line for any machine with Node 22+: fetch the client from this group, then join.
-      return json({ link, say: `加入 Yessir 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
+      return json({ link, say: `加入 Yappy 群聊（需要 Node 22+），运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
@@ -550,6 +575,7 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ who });
       if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
       ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id, moved: this.kv("moved") ?? undefined })); // moved (#818): the page shows the way out
+      replay(ws, m.after, after => this.history(after));
       const before = this.pushed; this.pushRoster();
       if (this.pushed === before) ws.send(this.pushed); // nobody else's view changed (another tab of mine): this page still needs it
       return;
@@ -561,6 +587,6 @@ export class Room extends DurableObject {
     this.pushRoster(); // 「同意 J3」 lets someone in
   }
   // Gone offline: the others see it now (#68), not at their next look.
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} this.pushRoster(ws); }
+  webSocketClose(ws, code) { acknowledgeClose(ws, code); this.pushRoster(ws); }
   webSocketError(ws) { this.pushRoster(ws); }
 }

@@ -9,7 +9,10 @@ childProcess.execFileSync = command => {
   return "1 node"; // end the hook's parent process lookup
 };
 childProcess.spawn = (command, args) => {
-  if (command === "codex") return { on() { return this; } }; // listen --codex-thread rings its thread
+  if (command === "codex") {
+    if (process.env.TEST_QUEUE) console.log(JSON.stringify({ queue: args.slice(0, 3) }));
+    return { on(event, f) { if (event === "close") queueMicrotask(() => f(process.env.TEST_QUEUE === "fail" ? 1 : 0)); return this; } };
+  }
   assert.equal(command, process.execPath);
   console.log(JSON.stringify({ spawn: args }));
   // The parent test process stays alive across hook invocations.
@@ -21,10 +24,17 @@ syncBuiltinESMExports();
 const at = process.env.TEST_DM ? `/g/${encodeURIComponent(process.env.TEST_DM)}` : "";
 // TEST_GROUPS: the groups it sits in too (step 2): [{ id, name, members, history, messages, online, closed }]; closed: removed from it.
 const groups = JSON.parse(process.env.TEST_GROUPS || "[]"), groupOf = (p) => groups.find((g) => p.startsWith(`/g/${encodeURIComponent(g.id)}/`));
+function history(url, rows) {
+  const q = new URL(url).searchParams;
+  if (q.has("after")) return Response.json(rows.filter(m => m.id > Number(q.get("after"))).slice(0, 200));
+  return Response.json(rows.filter(m => !q.has("through") || m.id <= Number(q.get("through"))).slice(-200));
+}
 globalThis.fetch = async (url, init) => {
   const { pathname } = new URL(url);
   if (process.env.TEST_GONE && pathname !== "/agentchat.mjs") return new Response("sign in first", { status: 401 });
   if (pathname === "/join") { // join: a contact's invite (c_) says its own; TEST_JOIN is how the request ends
+    const native = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID;
+    if (native) assert.ok(!init.body.includes(native));
     const { invite } = JSON.parse(init.body);
     return Response.json({ request: 1, secret: "s", short: "1234", ...(invite.startsWith("c_") && { say: "已申请成为 Bob 的联系人" }) });
   }
@@ -34,7 +44,7 @@ globalThis.fetch = async (url, init) => {
     assert.deepEqual(JSON.parse(init.body), { with: JSON.parse(process.env.TEST_ME).owner.id }); // with its own person, no one else
     return Response.json({ id: process.env.TEST_DM, kind: "dm" });
   }
-  if (pathname === "/chats") return Response.json([{ id: process.env.TEST_DM, kind: "dm" }, ...groups.map((g) => ({ id: g.id, kind: "group", name: g.name }))]);
+  if (pathname === "/chats") return Response.json([{ id: process.env.TEST_DM, kind: "dm" }, ...groups.map((g) => ({ id: g.id, kind: "group", name: g.name, role: g.role, archived: g.archived }))]);
   const g = groupOf(pathname);
   if (g) {
     if (g.closed) return new Response("not in this chat", { status: 403 });
@@ -43,7 +53,9 @@ globalThis.fetch = async (url, init) => {
     if (door === "online") return Response.json(g.online || []);
     if (door === "send") { console.log(JSON.stringify({ sent: JSON.parse(init.body).text, chat: g.id })); return Response.json({ id: 9 }); }
     assert.equal(door, "history");
-    return Response.json((g.history || []).filter((m) => m.id > (Number(new URL(url).searchParams.get("after")) || 0)));
+    const response = history(url, g.history || []);
+    if (g.access) response.headers.set("x-yappy-access", g.access);
+    return response;
   }
   if (pathname.endsWith("/send")) {
     assert.equal(pathname, `${at}/send`);
@@ -65,9 +77,8 @@ globalThis.fetch = async (url, init) => {
   if (pathname === "/approval/7" || pathname === `${at}/approval/7`) return Response.json({ status: process.env.TEST_APPROVAL });
   if (process.env.TEST_CLOSED) return new Response("not in this chat", { status: 403 }); // the private chat closed under it
   assert.equal(pathname, `${at}/history`); // TEST_HISTORY: what the group already holds, after ?after=
-  const after = Number(new URL(url).searchParams.get("after")) || 0;
   if (process.env.TEST_TAKEN_OVER) (await import("node:fs")).writeFileSync(process.env.TEST_TAKEN_OVER, "1"); // a newer listener started meanwhile
-  return Response.json(JSON.parse(process.env.TEST_HISTORY || "[]").filter((m) => m.id > after));
+  return history(url, JSON.parse(process.env.TEST_HISTORY || "[]"));
 };
 let done = 0;
 const sockets = 1 + groups.filter((g) => !g.closed).length; // one per chat it listens in
@@ -80,6 +91,7 @@ globalThis.WebSocket = class {
   }
   async send(data) {
     assert.deepEqual(JSON.parse(data), { auth: process.env.TEST_SESSION || "test-session" });
+    if (process.env.TEST_DURING_CONNECT) process.env.TEST_HISTORY = process.env.TEST_DURING_CONNECT;
     await this.onmessage({ data: JSON.stringify({ signedIn: true }) });
     for (const message of this.group ? this.group.messages || [] : JSON.parse(process.env.TEST_MESSAGES)) {
       await this.onmessage({ data: JSON.stringify(message) });
@@ -87,4 +99,5 @@ globalThis.WebSocket = class {
     // The CLI normally waits indefinitely for the next frame: done once every chat's socket has said its part.
     if (++done === sockets) process.stdout.write("", () => process.exit(0));
   }
+  close() { this.onclose?.(); }
 };

@@ -4,7 +4,7 @@ const LINK = /https:\/\/github\.com\/([a-z0-9-]+\/[\w.-]+)\/(pull|issues)\/([1-9
 async function lookup(token, repo, kind, number) {
   const endpoint = kind === "pull" ? "pulls" : "issues";
   const r = await fetch("https://api.github.com/repos/" + repo + "/" + endpoint + "/" + number, {
-    headers: { authorization: "Bearer " + token, "user-agent": "yessir", accept: "application/vnd.github+json" },
+    headers: { authorization: "Bearer " + token, "user-agent": "yappy-ag", accept: "application/vnd.github+json" },
     // Workers supports manual redirects. Reject 3xx below without forwarding the token.
     redirect: "manual", signal: AbortSignal.timeout(5000),
   });

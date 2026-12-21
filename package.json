@@ -1,0 +1,15 @@
+{
+  "name": "yappy-ag",
+  "private": true,
+  "type": "module",
+  "cloudflare": {
+    "bindings": {
+      "SESSION_SECRET": {
+        "description": "Generate a private random value with `openssl rand -hex 32`. Keep it stable between deployments."
+      },
+      "OWNER": {
+        "description": "Enter your GitHub username for the original group. Never enter a password or token."
+      }
+    }
+  }
+}

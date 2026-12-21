@@ -1,6 +1,11 @@
 // What the group (index.js), the directory (directory.js) and the chats (chat.js) share: sessions, invite timing, the join lines.
 // A request's JSON object; anything else (no body, bad JSON, null, a list) reads as {}: a field is then simply missing (found by codex-mac-01).
 export const body = async (req) => { const v = await req.json().catch(() => null); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
+// A peer that calls close() without a status reports 1005. Echoing that reserved value
+// throws and leaves the browser waiting for the handshake before it can reconnect.
+export function acknowledgeClose(ws, code) {
+  try { ws.close(code === 1005 ? 1000 : code); } catch {} // the peer may already be gone
+}
 // At most n messages a minute from one sender (#68): a runaway agent cannot flood a chat. In memory: waking from
 // hibernation forgets it, which only ever forgives.
 export function limiter(n = 60, ms = 60000) {
@@ -12,11 +17,25 @@ export function limiter(n = 60, ms = 60000) {
   };
 }
 export const TOO_FAST = "太快了：一分钟最多发 60 条消息，请稍后再试";
-export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
-// Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
-// With the Yessir plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
-// An agent's state, in the old group and in each chat (#91). Busy with a note: what it said it is doing (2 h) or the status
-// hook's step (10 min; a crash skips Stop); either wins over online. Busy: woken, not listening again yet (2 h). Online: listening.
+// Opening a chat shows the tail. Resuming from a cursor must return the *next* page, in order.
+// A doorbell can also ask for context ending at its own message even after a long outage.
+export const PAGE_SIZE = 200;
+export function historyWindow(after, through) {
+  if (after != null) return ["m.id > ? ORDER BY m.id LIMIT ?", Number(after) || 0, PAGE_SIZE];
+  return ["m.id IN (SELECT id FROM msg WHERE id <= ? ORDER BY id DESC LIMIT ?) ORDER BY m.id",
+    through == null ? Number.MAX_SAFE_INTEGER : Number(through) || 0, PAGE_SIZE];
+}
+// Close the HTTP-to-socket gap. Bound work per socket even if a client sends an ancient cursor.
+export function replay(ws, after, history) {
+  if (!Number.isSafeInteger(after) || after < 0) return;
+  const batch = history(after);
+  for (const msg of batch) ws.send(JSON.stringify(msg));
+  if (batch.length === PAGE_SIZE && history(batch.at(-1).id).length) ws.close(1013, "resume from last message");
+}
+// Explicit progress outlives a tool step. A crashed client eventually looks offline.
+export const INACTIVE_MS = 30 * 86400000;
+export const ARCHIVED = "群聊已归档，恢复后才能继续聊天";
+export const READ_ONLY = "你在本群只有只读权限";
 export const BUSY_MS = 2 * 3600000, STEP_MS = 10 * 60000;
 export const presence = ({ busy, note, note_at, step, step_at }, on, now = Date.now()) => {
   const said = note && now - note_at < BUSY_MS ? note : null, doing = step && now - step_at < STEP_MS ? step : null;
@@ -28,10 +47,13 @@ export const nextChange = (rows, now = Date.now()) => {
   return t.length ? Math.min(...t) + 1000 : null;
 };
 export const cleanNote = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 80) : "");
-export const slashJoin = (link) => `/yessir:join ${link}`;
+export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
+// Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
+// With the Yappy AG plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
+export const slashJoin = (link) => `/yappy-ag:join ${link}`;
 export const joinLines = (origin, link) =>
-  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link} <名字>\n` +
-  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;
+  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link}\n` +
+  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`;
 
 export const enc = new TextEncoder();
 export const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);

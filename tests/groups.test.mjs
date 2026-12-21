@@ -1,5 +1,5 @@
-// #39 step 2: groups. Anyone with an account makes one and owns it; its owner alone invites (people by a link, agents
-// with a short code), lets in, removes and renames; a member may leave. g~<id>, checked against its own seats like a private chat.
+// Groups. Owners can add contacts, invite newcomers, remove members and rename the group.
+// A member may leave. g~<id>, checked against its own seats like a private chat.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { group } from "./fixtures/group.mjs";
@@ -40,6 +40,126 @@ test("bob makes a group and owns it: in his list, him its one member, a note tha
   for (const name of ["", "   ", "x".repeat(41), "a\u0007b", 42]) await g.post("/chats/group", bob, { name }, 400);
   for (let i = 1; i <= 20; i++) await g.post("/chats/group", carol, { name: `群 ${i}` });
   await g.post("/chats/group", carol, { name: "第 21 个" }, 403);
+});
+
+test("only owners set read-only access, including for existing sockets and future joins", async t => {
+  const { g, bob, carol, dave, ids, made, at, bring, agentIn, texts } = await setup(t);
+  await bring(carol);
+  const row = async s => (await g.get("/chats", s)).find(c => c.id === made.id);
+  const person = at("/members/" + encodeURIComponent(ids.carol));
+  const set = (token, role, status) => g.patch(person, token, { role }, status);
+  const agent = await agentIn("codex-test");
+  const socket = await g.chatSocket(made.id, carol), chat = g.env.CHAT.get(made.id);
+  assert.equal((await row(carol)).role, "member");
+  for (const role of ["owner", "admin", "", 1]) await set(bob, role, 400);
+  await set(carol, "viewer", 403);
+  await set(agent.session, "viewer", 403);
+  await g.patch(at("/members/" + ids.bob), bob, { role: "viewer" }, 400);
+  await g.patch(at("/members/" + agent.id), bob, { role: "viewer" }, 400);
+  await g.patch(at("/members/" + ids.dave), bob, { role: "viewer" }, 404);
+  await g.patch(at(""), carol, { defaultRole: "viewer" }, 403);
+  await g.patch(at(""), bob, { defaultRole: "admin" }, 400);
+  await g.patch(at(""), bob, { defaultRole: "viewer" });
+  assert.equal((await row(bob)).defaultRole, "viewer");
+  assert.equal((await row(carol)).role, "member"); // only new members
+  await bring(dave);
+  await g.patch(at(""), bob, { defaultRole: "member" });
+  assert.equal((await row(dave)).role, "viewer");
+  await g.post(at("/send"), dave, { text: "@codex-test test" }, 403);
+  const before = await texts();
+  await set(bob, "viewer");
+  assert.equal(lastSent(socket).members.find(m => m.id === ids.carol).role, "viewer");
+  await chat.webSocketMessage(socket, JSON.stringify({ text: "@codex-test cannot run" }));
+  assert.match(lastSent(socket).error, /只读/);
+  await g.post(at("/send"), carol, { text: "blocked" }, 403);
+  await set(carol, "member", 403);
+  assert.deepEqual(await texts(carol), before);
+  await g.post(at("/send"), bob, { text: "can still read" });
+  assert.equal(lastSent(socket).text, "can still read");
+  await g.patch(at(""), bob, { archived: true });
+  await set(bob, "member", 423);
+  await g.patch(at(""), bob, { defaultRole: "viewer" }, 423);
+  await g.patch(at(""), bob, { archived: false });
+  assert.equal((await row(carol)).role, "viewer");
+  await set(bob, "member");
+  await chat.webSocketMessage(socket, JSON.stringify({ text: "@codex-test works" }));
+  assert.equal((await texts()).at(-1), "@codex-test works");
+});
+
+test("the owner archives a group for everyone, including connected agents, without changing its history", async t => {
+  const { g, bob, carol, dave, made, at, bring, agentIn, texts } = await setup(t);
+  await bring(carol);
+  const a = await agentIn("helper");
+  const invite = await g.post(at("/invites"), bob, { kind: "person" });
+  const link = await g.post(at("/invites"), bob, { kind: "agent" });
+  const dm = await g.post("/chats/dm", bob, { with: a.id });
+  const agent = await g.chatSocket(made.id, a.session), person = await g.chatSocket(made.id, carol);
+  const chat = g.env.CHAT.get(made.id);
+  await g.post(at("/send"), bob, { text: "keep this" });
+  await g.settle();
+  const mobile = await g.meSocket(carol), other = await g.meSocket(bob);
+  const snapshot = await texts(), members = await g.get(at("/members"), bob);
+  const row = async s => (await g.get("/chats", s)).find(c => c.id === made.id);
+  const set = (s, archived, status = 200) => g.patch(at(""), s, { archived }, status);
+  await set(dave, true, 403);
+  await set(a.session, true, 403);
+  await set(carol, true, 403);
+  await set(bob, "false", 400);
+  await g.patch(at(""), bob, { archived: true, name: "oops" }, 400);
+  assert.deepEqual(await set(bob, true), { archived: true });
+  for (const s of [bob, carol, a.session]) {
+    assert.equal((await row(s)).archived, true);
+    await g.post(at("/send"), s, { text: "no" }, 423);
+    assert.deepEqual(await texts(s), snapshot);
+  }
+  for (const ws of [agent, person]) {
+    assert.deepEqual(lastSent(ws), { archived: true });
+    await chat.webSocketMessage(ws, JSON.stringify({ text: "unsent draft" }));
+    assert.equal(lastSent(ws).text, "unsent draft");
+    assert.equal(lastSent(ws).archived, true);
+  }
+  assert.equal(JSON.parse((await g.chatSocket(made.id, carol)).send.mock.calls[0].arguments[0]).archived, true);
+  for (const page of [mobile, other]) assert.deepEqual(page.got.slice(1), [{ changed: true }]);
+  await set(carol, false, 403);
+  await g.post(at("/invites"), bob, { kind: "agent" }, 423);
+  await g.post("/groups/accept", dave, { code: invite.code }, 423);
+  await g.post("/join", null, { invite: code(link.link), id: "later" }, 423);
+  await g.patch(at(""), bob, { name: "renamed" }, 423);
+  assert.deepEqual(await g.get(at("/members"), bob), members);
+  assert.deepEqual(await texts(), snapshot);
+  await g.post(`/g/${dm.id}/send`, a.session, { text: "DM works" });
+  await set(bob, false);
+  assert.deepEqual(lastSent(agent), { archived: false });
+  assert.equal((await row(carol)).archived, undefined);
+  await chat.webSocketMessage(agent, JSON.stringify({ text: "back" }));
+  assert.deepEqual(await texts(), [...snapshot, "back"]);
+  await g.post("/groups/accept", dave, { code: invite.code });
+  await g.post("/join", null, { invite: code(link.link), id: "later" });
+});
+
+test("group cleanup affects only confirmed offline agents in that group, preserving their messages and identities", async t => {
+  const { g, bob, carol, ids, made, at, bring, agentIn } = await setup(t);
+  await bring(carol);
+  const agents = [];
+  for (const name of ["idle", "online", "busy", "kept"]) agents.push(await agentIn(name));
+  const [off, on, working, unselected] = agents;
+  await g.post(at("/send"), off.session, { text: "previous result" });
+  await g.chatSocket(made.id, on.session);
+  await g.post("/busy", working.session, { note: "working" });
+  const selected = [off.id, on.id, working.id];
+  await g.post(at("/cleanup"), bob, { ids: [ids.carol] }, 400);
+  await g.post(at("/cleanup"), on.session, { ids: selected }, 403);
+  assert.deepEqual((await g.post(at("/cleanup"), carol, { ids: selected })).removed, []);
+  await g.patch(at(""), bob, { archived: true });
+  const history = await g.get(at("/history"), carol);
+  assert.deepEqual(await g.post(at("/cleanup"), bob, { ids: selected }), { removed: [off.id], skipped: [on.id, working.id] });
+  assert.deepEqual(await g.get(at("/history"), carol), history);
+  assert.equal(history.at(-1).name, "idle");
+  assert.equal((await g.get("/me", off.session)).id, off.id);
+  assert.ok((await g.get(at("/members"), bob)).some(m => m.id === unselected.id));
+  await g.get(at("/history"), off.session, 403);
+  await g.patch(at(""), bob, { archived: false });
+  assert.deepEqual((await g.post(at("/members"), bob, { ids: [off.id] })).added, [off.id]);
 });
 
 test("a person's link: carol opens it signed in and is in; used once, for a day; one name each in a group, any case", async t => {
@@ -202,6 +322,72 @@ test("only a group's own doors reach the directory, each with its method, and on
   assert.equal((await g.raw("PATCH", "/g/g~000000000000", bob, { name: "x" })).status, 403); // no such group: as good as not in it
 });
 
+test("an owner adds a mutual contact once, directly, without sharing their DM or creating a group link", async t => {
+  const { g, bob, carol, dave, ids, made, at, texts } = await setup(t);
+  const link = await g.post("/contacts/link", carol);
+  await g.post("/contacts/accept", bob, { code: link.code });
+  const dm = await g.post("/chats/dm", bob, { with: ids.carol });
+  await g.post(`/g/${dm.id}/send`, bob, { text: "private" });
+  await g.post(at("/send"), bob, { text: "project history" });
+  await g.settle();
+  const page = await g.meSocket(carol);
+  const add = () => g.post(at("/members"), bob, { ids: [ids.carol, ids.carol] });
+  const results = await Promise.all([add(), add()]);
+  assert.deepEqual(results.flatMap(r => r.added), [ids.carol]);
+  assert.deepEqual(results.flatMap(r => r.skipped), [{ id: ids.carol, why: "已经在群里" }]);
+  assert.equal(g.env.DIR.get().sql.exec("SELECT count(*) AS n FROM invite WHERE chat = ?", made.id).one().n, 0);
+  assert.ok(page.got.some(m => m.changed));
+  assert.equal((await g.get("/chats", carol)).find(c => c.id === made.id).role, "member");
+  assert.deepEqual(await texts(carol), ["Bob 建了群「晚饭 小组」", "project history", "Bob 添加了成员 Carol"]);
+  assert.deepEqual((await g.get(`/g/${dm.id}/history`, carol)).map(m => m.text), ["private"]);
+  await g.get(at("/history"), dave, 403);
+  await g.post(at("/leave"), carol);
+  await g.get(at("/history"), carol, 403);
+  assert.deepEqual((await g.get("/contacts", carol)).contacts.map(c => c.id), [ids.bob]);
+});
+
+test("a previous group or pending contact request is insufficient, and only the owner can bring a contact", async t => {
+  const { g, bob, carol, dave, ids, made, bring, agentIn } = await setup(t);
+  await bring(carol);
+  const helper = await agentIn("helper");
+  const next = await g.post("/chats/group", bob, { name: "Next" });
+  const path = `/g/${next.id}/members`;
+  await g.post("/contacts/request", bob, { chat: made.id, to: ids.carol });
+  const [q] = (await g.get("/contacts", carol)).pending;
+  assert.deepEqual((await g.post(path, bob, { ids: [ids.carol] })).added, []);
+  await g.post("/contacts/accept", carol, { code: q.id, decision: "allow" });
+  assert.deepEqual(await g.post(path, bob, { ids: [ids.carol, helper.id, ids.dave] }),
+    { added: [ids.carol, helper.id], skipped: [{ id: ids.dave, why: "不是你的联系人" }] });
+  await g.post("/contacts/accept", dave, { code: (await g.post("/contacts/link", carol)).code });
+  await g.post(path, carol, { ids: [ids.dave] }, 403);
+  await g.post(path, helper.session, { ids: [ids.dave] }, 403);
+  await g.get(path, dave, 403);
+  await g.post(path, bob, { ids: [ids.dave, null] }, 400);
+  await g.post(path, bob, { ids: Array.from({ length: 51 }, (_, i) => "u:" + i.toString(16).padStart(12, "0")) }, 400);
+});
+
+test("a direct add checks name collisions and a contact deletion already in progress", async t => {
+  const { g, bob, carol, ids, at, agentIn } = await setup(t);
+  await g.post("/contacts/accept", carol, { code: (await g.post("/contacts/link", bob)).code });
+  const conflict = await agentIn("CAROL");
+  const add = () => g.post(at("/members"), bob, { ids: [ids.carol] });
+  assert.deepEqual((await add()).skipped, [{ id: ids.carol, why: "群里已经有叫 Carol 的了" }]);
+  await g.remove(at("/members/" + conflict.id), bob);
+  const dm = await g.post("/chats/dm", carol, { with: ids.bob });
+  const chat = g.env.CHAT.get(dm.id), fetch = chat.fetch.bind(chat);
+  let started, finish;
+  const closing = new Promise(r => (started = r)), release = new Promise(r => (finish = r));
+  chat.fetch = async req => { if (new URL(req.url).pathname === "/internal/leave") { started(); await release; } return fetch(req); };
+  const removing = g.remove("/contacts/" + ids.bob, carol);
+  await closing;
+  const adding = add();
+  await new Promise(r => setImmediate(r));
+  finish();
+  await removing;
+  assert.deepEqual(await adding, { added: [], skipped: [{ id: ids.carol, why: "不是你的联系人" }] });
+  await g.get(at("/history"), carol, 403);
+});
+
 // #712: an agent bob already has comes into his group in one step: no link, no short code; it is his.
 test("bob puts his own agent in his group: his alone, once; it reads on from when it sat down, its private chat says where", async t => {
   const { g, bob, carol, ids, made, at, texts, bring } = await setup(t);
@@ -219,10 +405,107 @@ test("bob puts his own agent in his group: his alone, once; it reads on from whe
   await g.post(at("/members"), carol, { ids: [helper.id] }, 403); // the owner adds
   await g.post(at("/members"), bob, { ids: [] }, 400);
   assert.deepEqual(await g.post(at("/members"), bob, { ids: [helper.id, hers.id, ids.carol, helper.id] }),
-    { added: [helper.id], skipped: [{ id: hers.id, why: "不是你的 agent" }, { id: ids.carol, why: "不是你的 agent" }] });
+    { added: [helper.id], skipped: [{ id: hers.id, why: "不是你的 agent" }, { id: ids.carol, why: "不是你的联系人" }] });
   assert.deepEqual(await g.post(at("/members"), bob, { ids: [helper.id] }), { added: [], skipped: [{ id: helper.id, why: "已经在群里" }] });
   assert.equal((await texts()).at(-1), "Bob 添加了成员 helper");
   const its = (await g.get("/chats", helper.session)).find(c => c.id === made.id);
   assert.equal(its.since, before); // the @ that comes right after still rings it
   assert.equal((await g.get(`/g/${dm.id}/history`, helper.session)).at(-1).text, "Bob 把 helper 拉进了群「晚饭 小组」");
+});
+
+test("each person brings their own agent; approval grants group access only, and leaving takes it along", async t => {
+  const { g, bob, carol, dave, ids, made, at, bring, agentIn } = await setup(t);
+  const alice = await agentIn("claude-mac-123abc");
+  await bring(carol);
+  const link = (await g.post("/invites", carol)).link;
+  const asked = await g.post("/join", null, { invite: code(link), id: "codex-linux-456def", device: "private-host" });
+  const [{ id }] = (await g.get("/contacts", carol)).pending;
+  await g.post("/contacts/pending/" + id, carol, { decision: "allow" });
+  const a = await g.get("/join/" + asked.request, asked.secret);
+  const dm = await g.post("/chats/dm", a.session, { with: ids.carol });
+  const request = () => g.post(at("/members"), carol, { ids: [a.id] });
+  await g.post(at("/members"), dave, { ids: [a.id] }, 403);
+  await g.post(at("/members"), alice.session, { ids: [a.id] }, 403);
+  await g.post(at("/members"), carol, { ids: [alice.id] }, 403);
+  for (const r of await Promise.all([request(), request()])) assert.deepEqual(r, { requested: a.id });
+  await g.get(at("/history"), a.session, 403);
+  const pending = await g.get(at("/pending"), bob);
+  assert.equal(pending.length, 1);
+  const q = pending[0];
+  assert.equal(q.by, ids.carol);
+  assert.equal(q.name, "codex-linux-456def");
+  assert.ok(!q.short && !q.device);
+  const decide = at("/pending/" + q.id);
+  await g.post(decide, carol, { decision: "allow" }, 403);
+  await g.post(decide, bob, { decision: "allow" });
+  await g.post(decide, bob, { decision: "allow" }, 409);
+  await g.get("/join/c" + q.id, "null", 403);
+  assert.equal((await g.get(at("/members"), bob)).find(m => m.id === a.id).owner, ids.carol);
+  assert.equal((await g.get("/me", a.session)).owner.id, ids.carol);
+  const permission = at("/members/" + ids.carol);
+  await g.patch(permission, bob, { role: "viewer" });
+  await g.post(at("/members"), carol, { ids: [a.id] }, 403);
+  await g.post(at("/send"), a.session, { text: "cannot post for a viewer" }, 403);
+  await g.post(`/g/${dm.id}/send`, carol, { text: "still private" });
+  await g.patch(permission, bob, { role: "member" });
+  const ws = await g.chatSocket(made.id, a.session);
+  for (const s of [bob, carol, alice.session]) {
+    await g.post(at("/send"), s, { text: "@codex-linux-456def check" });
+    assert.equal(lastSent(ws).text, "@codex-linux-456def check");
+  }
+  await g.post(at("/send"), a.session, { text: "@Bob OK" });
+  await g.post("/chats/dm", bob, { with: a.id }, 403);
+  await g.get("/g/" + dm.id + "/history", bob, 403);
+  await g.post(at("/approval"), a.session, { what: "deploy" }, 403);
+  const ap = await g.post("/g/" + dm.id + "/approval", a.session, { what: "test" });
+  await g.post("/g/" + dm.id + "/approval/" + ap.id, bob, { decision: "allow" }, 403);
+  await g.post("/g/" + dm.id + "/approval/" + ap.id, carol, { decision: "deny" });
+  await g.remove(at("/members/" + alice.id), carol, 403);
+  await g.remove(at("/members/" + a.id), carol);
+  assert.equal(ws.close.mock.callCount(), 1);
+  await g.get(at("/history"), a.session, 403);
+  await request();
+  const again = (await g.get(at("/pending"), bob))[0].id;
+  await g.post(at("/pending/" + again), bob, { decision: "allow" });
+  await g.post(at("/leave"), carol);
+  await g.get(at("/history"), a.session, 403);
+  assert.equal((await g.get("/me", a.session)).owner.id, ids.carol);
+  await g.get("/g/" + dm.id + "/history", a.session);
+});
+
+test("an agent request cannot outlive its person leaving, a revocation, a denial or its hour", async t => {
+  const { g, bob, carol, at, bring } = await setup(t);
+  await bring(carol);
+  const inv = await g.post("/invites", carol);
+  const asked = await g.post("/join", null, { invite: code(inv.link), id: "carol-dev" });
+  const [{ id }] = (await g.get("/contacts", carol)).pending;
+  await g.post("/contacts/pending/" + id, carol, { decision: "allow" });
+  const a = await g.get("/join/" + asked.request, asked.secret);
+  for (const mode of ["deny", "expired", "leave", "revoke"]) {
+    await g.post(at("/members"), carol, { ids: [a.id] });
+    const [q] = await g.get(at("/pending"), bob);
+    const decide = at("/pending/" + q.id);
+    if (mode === "deny") await g.post(decide, bob, { decision: "deny" });
+    if (mode === "expired") g.advance(3600001);
+    if (mode === "leave") { await g.post(at("/leave"), carol); await bring(carol); }
+    if (mode === "revoke") await g.remove("/contacts/" + a.id, carol);
+    await g.post(decide, bob, { decision: "allow" }, 409);
+    assert.deepEqual(await g.get(at("/pending"), bob), []);
+    await g.get(at("/history"), a.session, 403);
+  }
+});
+
+test("browser sockets fill the history-to-connect gap once, after checking membership", async t => {
+  const { g, bob, carol, made, at } = await setup(t);
+  const { id } = await g.post(at("/send"), bob, { text: "loaded" });
+  await g.post(at("/send"), bob, { text: "during connect" });
+  const frames = ws => ws.send.mock.calls.map(c => JSON.parse(c.arguments[0])).filter(m => m.sender).map(m => m.text);
+  assert.deepEqual(frames(await g.chatSocket(made.id, carol, id)), []);
+  const socket = await g.chatSocket(made.id, bob, id);
+  await g.post(at("/send"), bob, { text: "live" });
+  assert.deepEqual(frames(socket), ["during connect", "live"]);
+  const old = await g.login("alice");
+  const one = await g.post("/send", old, { text: "before" });
+  await g.post("/send", old, { text: "after" });
+  assert.deepEqual(frames(await g.tryConnect(old, one.id)), ["after"]);
 });
