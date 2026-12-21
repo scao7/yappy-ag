@@ -224,10 +224,12 @@ export class Chat extends DurableObject {
       if (task && task[1] === PHASES.working) summary.headers.set("x-working-on", task[2]);
       if (named?.startsWith("dm~a:")) {
         if (this.members().some(m => m.inactive)) summary.headers.set("x-inactive-agent", "1");
-        const pending = this.sql.exec("SELECT id, at FROM approval WHERE status = 'pending' AND at > ? ORDER BY id LIMIT 1", Date.now() - APPROVAL_MS).toArray()[0];
+        // The first prompt and the count must describe the same set of live cards.
+        const pending = member?.kind === "user" && this.sql.exec("SELECT id, at, COUNT(*) OVER () AS n FROM approval WHERE status = 'pending' AND at > ? ORDER BY id LIMIT 1", Date.now() - APPROVAL_MS).toArray()[0];
         if (pending) {
           summary.headers.set("x-approval", String(pending.id));
           summary.headers.set("x-approval-at", String(pending.at));
+          summary.headers.set("x-approval-count", String(pending.n));
         }
       }
       return summary;
