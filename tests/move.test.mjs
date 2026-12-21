@@ -36,6 +36,8 @@ test("Bob, signed in with Gmail and knowing the old group's password, takes it: 
   const there = await g.get(`/g/${moved.id}/history`, bob);
   assert.deepEqual(there.filter(m => m.sender !== "system").map(m => [m.sender, m.name, m.text]), [[bobId, "Bob", "@alice 你好"], [aliceNow, "alice", "@human 收到"]]);
   assert.match(there.at(-1).text, /Bob 把老群搬到了这里：alice 现在是 Bob 的 agent/);
+  assert.equal(there.at(-1).by, bobId);
+  assert.ok(there.slice(0, -1).every(m => !("by" in m)));
 
   const said = (await g.post("/send", human, { text: "还在吗" }, 409)).error; // read only, and it says why
   assert.match(said, /这个群已经搬到群主的账号里（群「开发群」）/);

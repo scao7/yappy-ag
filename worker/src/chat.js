@@ -19,7 +19,8 @@ export class Chat extends DurableObject {
     const columns = new Set(this.sql.exec("PRAGMA table_info(seat)").toArray().map(c => c.name));
     for (const field of ["owner TEXT", "role TEXT", "busy INTEGER", "note TEXT", "note_at INTEGER", "step TEXT", "step_at INTEGER", "last_seen INTEGER"])
       if (!columns.has(field.split(" ")[0])) this.sql.exec(`ALTER TABLE seat ADD COLUMN ${field}`);
-    this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT, by TEXT)");
+    if (!this.sql.exec("PRAGMA table_info(msg)").toArray().some(c => c.name === "by")) this.sql.exec("ALTER TABLE msg ADD COLUMN by TEXT");
     if (!columns.has("last_seen")) this.sql.exec("UPDATE seat SET last_seen = (SELECT MAX(at) FROM msg WHERE sender = seat.id) WHERE kind = 'agent'");
     // Everyone who ever sat here, by their last name: who left or was removed still signs their old messages. Not a seat.
     this.sql.exec("CREATE TABLE IF NOT EXISTS known(id TEXT PRIMARY KEY, name TEXT)");
@@ -92,17 +93,18 @@ export class Chat extends DurableObject {
     if (!disconnected) this.show();
   }
   tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.readyState !== 2 && ws.readyState !== 3 && ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
-  post(sender, text, card = false) {
+  post(sender, text, { card = false, by = null } = {}) {
     if (this.archived) return null; // also keep system notes out of a frozen history
     if (typeof text !== "string" || !text.trim() || text.length > 4000) return null;
     // A card comes from /approval only; and an agent never answers one, so its 同意 A1 cannot sit by a card looking like its person's.
     if (!card && (CARD.test(text) || (DECIDE.test(text) && this.sql.exec("SELECT kind FROM seat WHERE id = ?", sender).toArray()[0]?.kind === "agent"))) return null;
-    const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text) VALUES (?, ?, ?) RETURNING id", at, sender, text).one().id;
+    const at = Date.now(), id = this.sql.exec("INSERT INTO msg(at, sender, text, by) VALUES (?, ?, ?, ?) RETURNING id", at, sender, text, by).one().id;
     const name = this.sql.exec("SELECT name FROM known WHERE id = ?", sender).toArray()[0]?.name;
     if (sender.startsWith("a:") && !this.sockets(sender).length) this.seen(sender);
     if (sender.startsWith("a:") && !card) this.progress(sender, null);
-    this.tell({ id, at, sender, text, ...(name && { name }) });
-    this.said({ id, at, sender, text });
+    const message = { id, at, sender, text, ...(by && { by }) };
+    this.tell(name ? { ...message, name } : message);
+    this.said(message);
     const d = DECIDE.exec(text), row = d && this.approval(d[2]); // the person's word on a card, typed or from the page's buttons
     if (row && this.person() === sender)
       this.sql.exec("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending' AND at > ?", /^(同意|批准|allow)$/i.test(d[1]) ? "allow" : "deny", row.id, Date.now() - APPROVAL_MS);
@@ -114,11 +116,11 @@ export class Chat extends DurableObject {
     const ids = this.sql.exec("SELECT id FROM seat").toArray().map((r) => r.id);
     this.ctx.waitUntil(this.env.DIR.get(this.env.DIR.idFromName("dir")).fetch(new Request("https://dir/internal/said", { method: "POST", body: JSON.stringify({ ids, chat, last }) })).catch(() => {}));
   }
-  last() { return this.sql.exec("SELECT id, at, sender, text FROM msg ORDER BY id DESC LIMIT 1").toArray()[0] || null; }
+  last() { return this.sql.exec("SELECT id, at, sender, text, by FROM msg ORDER BY id DESC LIMIT 1").toArray()[0] || null; }
   // Messages with who sent them by name (none for system notes): the reader needs no member list to sign them.
   msgs(where, ...args) {
-    return this.sql.exec(`SELECT m.id, m.at, m.sender, m.text, k.name FROM msg m LEFT JOIN known k ON k.id = m.sender WHERE ${where}`, ...args).toArray()
-      .map(({ name, ...m }) => ({ ...m, ...(name && { name }) }));
+    return this.sql.exec(`SELECT m.id, m.at, m.sender, m.text, m.by, k.name FROM msg m LEFT JOIN known k ON k.id = m.sender WHERE ${where}`, ...args).toArray()
+      .map(({ name, by, ...m }) => ({ ...m, ...(name && { name }), ...(by && { by }) }));
   }
 
   history(after, through) {
@@ -234,7 +236,10 @@ export class Chat extends DurableObject {
       }
       return summary;
     }
-    if (url.pathname === "/internal/note" && req.method === "POST") return json({ id: this.post("system", (await req.json()).text) }); // who came, left, was removed
+    if (url.pathname === "/internal/note" && req.method === "POST") {
+      const { text, by } = await req.json(); // Only the directory supplies the actor of a system message.
+      return json({ id: this.post("system", text, { by }) });
+    }
     if (url.pathname === "/internal/tell" && req.method === "POST") { this.tell(await req.json()); return json({ ok: true }); } // {type:"pending"}: no content, the owner asks
     if (url.pathname === "/ws") { // signs in with its first message, like the group's
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
@@ -279,7 +284,7 @@ export class Chat extends DurableObject {
         if (!this.seat(who.id) || this.person() !== person) return json({ error: "not in this chat" }, 403);
       }
       const what = sent.what, id = this.sql.exec("INSERT INTO approval(at, agent, what, status, source, task) VALUES (?, ?, ?, 'pending', ?, ?) RETURNING id", Date.now(), who.id, what, source, task).one().id;
-      this.post(who.id, `@${person} [审批 A${id}] ${who.id} 想执行：\n${what}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
+      this.post(who.id, `@${person} [审批 A${id}] ${who.id} 想执行：\n${what}\n回复「同意 A${id}」或「拒绝 A${id}」`, { card: true });
       return json({ id });
     }
     const ap = url.pathname.match(/^\/approval\/(\d+)$/);
