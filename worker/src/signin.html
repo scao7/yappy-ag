@@ -13,6 +13,7 @@ button{width:100%;font:inherit;padding:11px;border:0;border-radius:10px;backgrou
 </style></head><body>
 <form id="f"><h1 id="t" data-en="Sign in">登录</h1><p id="d" data-en="Enter your group password. Invited members also enter their name. Group owners leave the name blank.">输入你的群聊密码。被邀请进群的人先填自己的名字；群主不填名字。</p>
 <input id="n" autocomplete="username" placeholder="名字（群主不填）" data-en-placeholder="Name (leave blank for owner)" maxlength="40">
+<input hidden id="code" type="password" autocomplete="off" placeholder="群主设置码" data-en-placeholder="Owner setup code" aria-label="群主设置码" data-en-aria-label="Owner setup code">
 <input id="p1" type="password" autocomplete="current-password" placeholder="密码" data-en-placeholder="Password" required minlength="8">
 <label id="sh" style="display:block;font-size:13px;color:#667;margin:-2px 0 10px"><input type="checkbox" id="show" style="width:auto;margin:0 6px 0 0"><span data-en="Show password">显示密码</span></label>
 <button id="b" data-en="Sign in">登录</button><div id="err"></div></form>
@@ -23,19 +24,27 @@ const language = languageLink();
 $("f").prepend(language);
 $("show").onchange = () => ($("p1").type = $("show").checked ? "text" : "password"); // one box: look before you set it
 let setup = false;
-fetch("/human/state").then((r) => r.json()).then(({ password }) => {
+fetch("/human/state").then((r) => r.json()).then(({ password, setup: mode }) => {
   if (password) return;
   setup = true; $("n").hidden = true;
+  if (mode === "locked") {
+    $("d").textContent = L("请先在 Cloudflare 中设置至少 16 位的 OWNER_SETUP_CODE 密钥，再刷新页面。", "Set the OWNER_SETUP_CODE secret in Cloudflare to at least 16 characters, then reload this page.");
+    $("p1").hidden = $("sh").hidden = $("b").hidden = true;
+    return;
+  }
+  $("code").hidden = mode !== "code";
+  $("code").required = mode === "code";
   $("t").textContent = L("注册", "Set up owner account"); $("b").textContent = L("注册并登录", "Create account and sign in"); document.title = L("注册 · Yappy", "Create account · Yappy");
   $("p1").autocomplete = "new-password";
-  $("d").textContent = L("第一次使用：注册群主账号，设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。", "Choose an owner password of at least 8 characters. You can set it here only once. Check it with Show password. Keep it out of chat and any files agents can read.");
+  $("d").textContent = (mode === "code" ? L("输入部署时的 OWNER_SETUP_CODE。", "Enter the OWNER_SETUP_CODE from your deployment. ") : "") +
+    L("首次设置群主密码，至少 8 位。请勿在聊天中分享。", "Choose an owner password of at least 8 characters. Keep it out of chat.");
 });
 $("f").onsubmit = async (e) => {
   e.preventDefault(); $("err").textContent = ""; language.hidden = true;
   const name = setup ? "" : $("n").value.trim(); // a name: a person the human invited; none: the human
   const r = await fetch(setup ? "/human/setup" : name ? "/person/login" : "/human/login", {
     method: "POST", headers: { "content-type": "application/json", },
-    body: JSON.stringify(name ? { name, password: $("p1").value } : { password: $("p1").value }),
+    body: JSON.stringify({ password: $("p1").value, ...(name && { name }), ...(setup && { setupCode: $("code").value }) }),
   }).catch(() => null);
   language.hidden = false;
   if (!r) return ($("err").textContent = L("连不上服务器，再试一次", "Cannot reach the server. Try again."));

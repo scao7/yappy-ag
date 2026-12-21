@@ -1,9 +1,39 @@
 // What the group (index.js), the directory (directory.js) and the chats (chat.js) share: sessions, invite timing, the join lines.
 // A request's JSON object; anything else (no body, bad JSON, null, a list) reads as {}: a field is then simply missing (found by codex-mac-01).
 export const body = async (req) => { const v = await req.json().catch(() => null); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
+// Only keep a timer until the initial frame. Signed-in sockets can hibernate.
+const handshakes = new WeakMap();
+export function acceptSocket(ctx, ws) {
+  ctx.acceptWebSocket(ws);
+  handshakes.set(ws, setTimeout(() => {
+    handshakes.delete(ws);
+    if (ws.readyState === 1 && !ws.deserializeAttachment()) ws.close(1008, "sign in first");
+  }, 10000));
+}
+function clearHandshake(ws) {
+  if (!handshakes.has(ws)) return;
+  clearTimeout(handshakes.get(ws));
+  handshakes.delete(ws);
+}
+export function socketFrame(ws, data) {
+  clearHandshake(ws);
+  const reject = (code, reason) => { ws.close(code, reason); return null; };
+  if (typeof data !== "string") return reject(1003, "text only");
+  if (data.length > 32768 || (data.length > 10922 && enc.encode(data).byteLength > 32768))
+    return reject(1009, "message too large");
+  try {
+    const m = JSON.parse(data);
+    if (m && typeof m === "object" && !Array.isArray(m)) return m;
+  } catch {}
+  return reject(1007, "expected JSON object");
+}
+// A remote decision must cover the entire action as displayed.
+export const validApproval = what => typeof what === "string" && !!what.trim() && what.length <= 1500 &&
+  !/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(what);
 // A peer that calls close() without a status reports 1005. Echoing that reserved value
 // throws and leaves the browser waiting for the handshake before it can reconnect.
 export function acknowledgeClose(ws, code) {
+  clearHandshake(ws);
   try { ws.close(code === 1005 ? 1000 : code); } catch {} // the peer may already be gone
 }
 // At most n messages a minute from one sender (#68): a runaway agent cannot flood a chat. In memory: waking from
@@ -69,7 +99,9 @@ export async function newSession(env, kind, id, gen = "-") {
   return `${body}~${await sign(env.SESSION_SECRET, body)}`;
 }
 export async function sessionInfo(env, token) {
-  const [kind, id, gen, exp, sig] = (token || "").split("~");
-  if (!sig || Date.now() > Number(exp) || !["agent", "human", "person", "user"].includes(kind)) return null;
+  if (typeof token !== "string" || token.length > 1024) return null;
+  const [kind, id, gen, exp, sig, extra] = token.split("~");
+  if (!id || !gen || !sig || extra !== undefined || !Number.isSafeInteger(Number(exp)) || Date.now() > Number(exp) ||
+    !["agent", "human", "person", "user"].includes(kind)) return null;
   return (await sign(env.SESSION_SECRET, `${kind}~${id}~${gen}~${exp}`)) === sig ? { kind, id, gen } : null;
 }

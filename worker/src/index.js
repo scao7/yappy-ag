@@ -6,13 +6,14 @@
 //   A person the human invited signs in with a name and a password of their own: they talk and @ agents, and decide nothing.
 import { DurableObject } from "cloudflare:workers";
 import { GitHubPreviews } from "./github.js";
+import { protect, htmlPage } from "./security.js";
 import page from "./page.html";
 import signin from "./signin.html";
 import person from "./person.html";
 import language from "./language.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, acknowledgeClose, body, limiter, TOO_FAST, historyWindow, replay, presence, nextChange, cleanNote } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, acceptSocket, acknowledgeClose, socketFrame, validApproval, body, limiter, TOO_FAST, historyWindow, replay, presence, nextChange, cleanNote } from "./common.js";
 export { Chat } from "./chat.js";
 
 // Inline the same small language picker on each page, with no extra browser request.
@@ -33,25 +34,31 @@ const RESERVED = ["human", "system", "all"];
 const personInvite = async (env, url) => (await (await env.ROOM.get(env.ROOM.idFromName("main"))
   .fetch(new Request(new URL(`/internal${url.pathname}`, url)))).json()).kind === "person";
 // Sign in as anyone, for local runs and tests only: never with real Google set up, never on a public host.
-const fakeGoogle = (env, url) => env.DEV_GOOGLE === "fake" && !env.GOOGLE_CLIENT_ID && /^(localhost|127\.0\.0\.1|.+\.test)$/.test(url.hostname);
+const localHost = url => /^(localhost|127\.0\.0\.1|.+\.test)$/.test(url.hostname);
+const fakeGoogle = (env, url) => env.DEV_GOOGLE === "fake" && !env.GOOGLE_CLIENT_ID && localHost(url);
 const githubLogin = async (auth) => {
   const r = await fetch("https://api.github.com/user", { headers: { authorization: auth, "user-agent": "yappy-ag" } });
   return r.ok ? (await r.json()).login : null;
 };
 
 export default {
-  async fetch(req, env) {
+  fetch(req, env) {
     // Without the signing secret nothing can sign in; say so before any route stores anything (found in the merge rehearsal).
     if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: .dev.vars)", { status: 500 });
+    return protect(req, env, routes.fetch);
+  },
+};
+const routes = {
+  async fetch(req, env, actor) {
     const url = new URL(req.url);
     // A person's invite opens a page (name + password); an agent's stays a line of text for its terminal.
-    if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return htmlPage(PERSON, url);
     if (url.pathname === "/" || /^\/(contact|group)\/\w+$/.test(url.pathname)) {
       // Only a public creator handle is allowed in the optional link. No payment widget or third-party scripts.
       const handle = env.BUY_ME_A_COFFEE;
       const html = typeof handle === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(handle)
         ? PAGE.replace("<!-- sponsorship -->", `<a class="coffee" href="https://buymeacoffee.com/${handle}" target="_blank" rel="noopener noreferrer">Buy Me a Coffee ↗</a>`) : PAGE;
-      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return htmlPage(html, url);
     }
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname)) {
@@ -66,7 +73,7 @@ export default {
       ];
       return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
-    if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/signin") return htmlPage(SIGNIN, url);
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
     const to = (s) => ({ fetch: (r, who = null) => { const f = new Request(r); f.headers.delete("x-who"); f.headers.delete("x-internal"); if (who) f.headers.set("x-who", JSON.stringify(who)); return s.fetch(f); } });
@@ -80,8 +87,7 @@ export default {
       const r = await dir.fetch(req), j = await r.clone().json();
       return j.status === "approved" ? json({ status: "approved", id: j.id, say: j.say, since: j.since, session: await newSession(env, "agent", j.id, j.gen) }) : r;
     }
-    // The first password is set on /signin by whoever comes first (the owner, right after deploying); then it is locked.
-    // Before it exists anyone with the owner's gh could be the human anyway, so a session check here added nothing but a step.
+    // The Room verifies the deployment's setup code before it sets the first password.
     if (url.pathname === "/human/setup") return room.fetch(req);
 
     // An agent (or, before browser sign-in is set up, the owner's CLI) trades a GitHub token for a session.
@@ -161,9 +167,8 @@ export default {
       const d = url.pathname.match(/^\/g\/(g~[0-9a-f]{12})(?:\/(invites|pending|pending\/\d+|members\/[ua](?::|%3[aA])[0-9a-f]{12}|leave))?$/)
         || (req.method === "POST" && url.pathname.match(/^\/g\/(g~[0-9a-f]{12})\/(members|cleanup)$/)); // adding members is the directory's; reading them, the chat's (#712)
       if (d) {
-        const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, "")); // none: the directory says sign in
         const inner = new URL(url); inner.search = ""; inner.pathname = `/g/${d[1]}${d[2] ? `/${decodeURIComponent(d[2])}` : ""}`; // its links keep this origin
-        return dir.fetch(new Request(inner, req), as);
+        return dir.fetch(new Request(inner, req), actor);
       }
       const g = url.pathname.match(/^\/g\/([^/]+)\/(history|search|members|online|send|ws|approval|approval\/\d+)$/);
       let chat = null; try { chat = g && decodeURIComponent(g[1]); } catch {} // not even decodable: no such chat
@@ -173,13 +178,12 @@ export default {
       const inner = new Request(door, req), at = to(env.CHAT.get(env.CHAT.idFromName(chat)));
       inner.headers.set("x-chat", chat); // which chat this is, for its pushes (#68): the Worker's word, not the client's
       if (g[2] === "ws") return at.fetch(inner); // signs in with its first message
-      const as = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""));
-      return as ? at.fetch(inner, as) : json({ error: "sign in first" }, 401);
+      return actor ? at.fetch(inner, actor) : json({ error: "sign in first" }, 401);
     }
     if (url.pathname === "/me/ws") return dir.fetch(req); // a person's pushes (#68): signs in with its first message
     // A WebSocket signs in with its first message (no secret in the URL); everything else with a bearer header.
-    let who = null;
-    if (url.pathname !== "/ws" && !(who = await sessionInfo(env, (req.headers.get("authorization") || "").replace(/^Bearer /, ""))))
+    const who = url.pathname === "/ws" ? null : actor;
+    if (url.pathname !== "/ws" && !who)
       return json({ error: "sign in first" }, 401);
     if (url.pathname === "/move" && req.method === "POST") { // #720: signed in with Gmail, the old group's password proves it is theirs to take
       if (who?.kind !== "user") return json({ error: "先用 Gmail 登录，再在这里输入老群的密码" }, 403);
@@ -285,22 +289,28 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO human(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, String(v));
   }
   async humanRoutes(req, url) {
-    if (url.pathname === "/human/state") return json({ password: !!this.kv("hash"), gen: this.kv("gen") ?? "-", moved: !!this.kv("moved") }); // moved (#94): the page stops offering the old group
-    const { password } = await body(req);
+    const code = this.env.OWNER_SETUP_CODE;
+    const setup = code?.length >= 16 ? "code" : !code && localHost(url) ? "local" : "locked";
+    if (url.pathname === "/human/state") return json({ password: !!this.kv("hash"), gen: this.kv("gen") ?? "-", moved: !!this.kv("moved"),
+      ...(!this.kv("hash") && { setup }) });
+    if (req.method !== "POST") return json({ error: "POST required" }, 405);
+    const { password, setupCode } = await body(req);
     if (typeof password !== "string" || password.length < 8 || password.length > 200) return json({ error: "密码至少 8 位" }, 400);
     if (url.pathname === "/human/setup") {
       // Set once. Resetting is a server-side act (delete the row), never a request.
       if (this.kv("hash")) return json({ error: "密码已经设置过了" }, 409);
-      const salt = crypto.randomUUID();
-      this.kv("salt", salt); this.kv("hash", await pbkdf2(password, salt)); this.kv("gen", crypto.randomUUID().slice(0, 8));
+      if (setup === "locked" || (setup === "code" && setupCode !== code)) return json({ error: "群主设置码无效" }, 403);
+      const salt = crypto.randomUUID(), hash = await pbkdf2(password, salt);
+      if (this.kv("hash")) return json({ error: "密码已经设置过了" }, 409);
+      this.kv("salt", salt); this.kv("hash", hash); this.kv("gen", crypto.randomUUID().slice(0, 8));
     } else {
       // At most 5 wrong tries per 15 minutes.
       const fails = JSON.parse(this.kv("fails") || "[]").filter((t) => Date.now() - t < 900000);
       if (fails.length >= 5) return json({ error: "错误次数太多，15 分钟后再试" }, 429);
-      if (!this.kv("hash") || (await pbkdf2(password, this.kv("salt"))) !== this.kv("hash")) {
-        this.kv("fails", JSON.stringify([...fails, Date.now()]));
-        return json({ error: "密码不对" }, 403);
-      }
+      if (!this.kv("hash")) return json({ error: "密码不对" }, 403);
+      // Count the attempt before awaiting the hash, including simultaneous requests.
+      this.kv("fails", JSON.stringify([...fails, Date.now()]));
+      if ((await pbkdf2(password, this.kv("salt"))) !== this.kv("hash")) return json({ error: "密码不对" }, 403);
       this.kv("fails", "[]");
     }
     return json({ session: await newSession(this.env, "human", "human", this.kv("gen")) });
@@ -312,11 +322,9 @@ export class Room extends DurableObject {
     const row = typeof name === "string" ? this.person(name) : null;
     const fails = JSON.parse(row?.fails || "[]").filter((t) => Date.now() - t < 900000);
     if (fails.length >= 5) return json({ error: "错误次数太多，15 分钟后再试" }, 429);
-    const hash = await pbkdf2(String(password ?? ""), row?.salt ?? "-"); // same work for an unknown name
-    if (!row || hash !== row.hash) {
-      if (row) this.sql.exec("UPDATE person SET fails = ? WHERE id = ?", JSON.stringify([...fails, Date.now()]), row.id);
-      return json({ error: "名字或密码不对" }, 403);
-    }
+    if (row) this.sql.exec("UPDATE person SET fails = ? WHERE id = ?", JSON.stringify([...fails, Date.now()]), row.id);
+    const hash = await pbkdf2(typeof password === "string" && password.length <= 200 ? password : "", row?.salt ?? "-"); // same work for an unknown name
+    if (!row || hash !== row.hash || this.person(row.id)?.gen !== row.gen) return json({ error: "名字或密码不对" }, 403);
     this.sql.exec("UPDATE person SET fails = '[]' WHERE id = ?", row.id);
     return json({ session: await newSession(this.env, "person", row.id, row.gen) });
   }
@@ -432,7 +440,7 @@ export class Room extends DurableObject {
     if (url.pathname === "/ws") {
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
       const [client, server] = Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server);
+      acceptSocket(this.ctx, server);
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/send" && req.method === "POST") {
@@ -543,10 +551,9 @@ export class Room extends DurableObject {
       if (!this.env.GITHUB_CLIENT_ID && !this.kv("hash") && this.env.APPROVALS_WITHOUT_BROWSER_SIGNIN !== "local-dev-only")
         return json({ error: "approvals need the human's password (set it at /signin)" }, 503);
       const { what } = await body(req);
-      if (typeof what !== "string" || !what.trim()) return json({ error: "what is missing" }, 400);
-      const short = what.slice(0, 1500);
-      const id = this.sql.exec("INSERT INTO approval(at, agent, what, status) VALUES (?, ?, ?, 'pending') RETURNING id", Date.now(), who.id, short).one().id;
-      this.post(who, `@${this.ownerOf(who.id)} [审批 A${id}] ${who.id} 想执行：\n${short}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
+      if (!validApproval(what)) return json({ error: "Invalid or oversized approval" }, 400);
+      const id = this.sql.exec("INSERT INTO approval(at, agent, what, status) VALUES (?, ?, ?, 'pending') RETURNING id", Date.now(), who.id, what).one().id;
+      this.post(who, `@${this.ownerOf(who.id)} [审批 A${id}] ${who.id} 想执行：\n${what}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
       return json({ id });
     }
     const ap = url.pathname.match(/^\/approval\/(\d+)$/);
@@ -566,7 +573,8 @@ export class Room extends DurableObject {
     return json({ error: "not found" }, 404);
   }
   async webSocketMessage(ws, data) {
-    let m; try { m = JSON.parse(data); } catch { return; }
+    const m = socketFrame(ws, data);
+    if (!m) return;
     let me = ws.deserializeAttachment()?.who;
     if (me && !this.live(me)) return ws.close(1008, "sign in again"); // the password changed since
     if (!me) {
@@ -581,6 +589,7 @@ export class Room extends DurableObject {
       return;
     }
     const sender = me.kind === "human" ? "human" : me.id;
+    if (typeof m.text !== "string" || m.text.length > 4000) return ws.close(1008, "invalid message");
     if (this.kv("moved")) return ws.send(JSON.stringify({ error: this.movedSay(this.kv("moved")), text: m.text })); // the page puts the text back
     if (this.tooFast(sender)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me, m.text);

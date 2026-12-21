@@ -100,10 +100,12 @@ test("bob's agent asks him in their private chat; he alone answers, on the card 
   await g.post(at("/send"), bob, { text: "同意 A3" }); // too late, typed too
   assert.equal(await status(3), "expired");
 
-  const long = await ask("x".repeat(3000));
+  const long = await ask("x".repeat(1500));
   assert.equal((await last()).text.split("\n")[1].length, 1500);
   assert.equal(long, 4);
-  for (const what of [undefined, "", "  ", 42]) await g.post(at("/approval"), a.session, { what }, 400);
+  for (const what of [undefined, "", "  ", 42, "x".repeat(1501), "x\u202e", "x\rhidden"])
+    await g.post(at("/approval"), a.session, { what }, 400);
+  assert.equal((await last()).text.split("\n")[1].length, 1500); // no partial cards
 });
 
 test("a card comes from /approval only: nobody types or sends one, so a card always is what the agent asked", async t => {

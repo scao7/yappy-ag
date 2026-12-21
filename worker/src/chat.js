@@ -2,7 +2,7 @@
 // Every request and every socket is checked against the seats: not seated, nothing (403), whatever the session.
 // Only the directory seats and unseats people (through /internal/, which the Worker refuses from outside).
 import { DurableObject } from "cloudflare:workers";
-import { acknowledgeClose, body, limiter, sessionInfo, TOO_FAST, historyWindow, replay, presence, nextChange, INACTIVE_MS, STEP_MS, ARCHIVED, READ_ONLY } from "./common.js";
+import { acceptSocket, acknowledgeClose, socketFrame, validApproval, body, limiter, sessionInfo, TOO_FAST, historyWindow, replay, presence, nextChange, INACTIVE_MS, STEP_MS, ARCHIVED, READ_ONLY } from "./common.js";
 
 // An agent's approval card (#39, as the old group's #52): in its private chat with its person, who alone answers it.
 const APPROVAL_MS = 5 * 60e3, CARD = /^\s*@\S+\s*\[(审批 A|入群 J)\d+\]/, DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i;
@@ -237,7 +237,7 @@ export class Chat extends DurableObject {
     if (url.pathname === "/ws") { // signs in with its first message, like the group's
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
       const [client, server] = Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server);
+      acceptSocket(this.ctx, server);
       return new Response(null, { status: 101, webSocket: client });
     }
     const sent = req.method === "POST" ? await body(req) : null; // read first: nothing is awaited between the seat check and what it allows
@@ -263,7 +263,7 @@ export class Chat extends DurableObject {
       const person = who.kind === "agent" && this.person();
       if (!person) return json({ error: "审批卡只在 agent 和它主人的私聊里发" }, 403);
       if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429); // a card is a message too (#76)
-      if (typeof sent.what !== "string" || !sent.what.trim()) return json({ error: "what is missing" }, 400);
+      if (!validApproval(sent.what)) return json({ error: "Invalid or oversized approval" }, 400);
       const source = sent.source ?? null;
       let task = null;
       if (source !== null) {
@@ -276,7 +276,7 @@ export class Chat extends DurableObject {
         task = (await checked.json()).task;
         if (!this.seat(who.id) || this.person() !== person) return json({ error: "not in this chat" }, 403);
       }
-      const what = sent.what.slice(0, 1500), id = this.sql.exec("INSERT INTO approval(at, agent, what, status, source, task) VALUES (?, ?, ?, 'pending', ?, ?) RETURNING id", Date.now(), who.id, what, source, task).one().id;
+      const what = sent.what, id = this.sql.exec("INSERT INTO approval(at, agent, what, status, source, task) VALUES (?, ?, ?, 'pending', ?, ?) RETURNING id", Date.now(), who.id, what, source, task).one().id;
       this.post(who.id, `@${person} [审批 A${id}] ${who.id} 想执行：\n${what}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
       return json({ id });
     }
@@ -305,7 +305,8 @@ export class Chat extends DurableObject {
     return json({ error: "not found" }, 404);
   }
   async webSocketMessage(ws, data) {
-    let m; try { m = JSON.parse(data); } catch { return; }
+    const m = socketFrame(ws, data);
+    if (!m) return;
     const me = ws.deserializeAttachment()?.who;
     const seat = me && this.seat(me.id);
     if (me && !seat) return ws.close(1008, "left this chat");
@@ -319,9 +320,10 @@ export class Chat extends DurableObject {
       replay(ws, m.after, after => this.history(after));
       return this.tell({ members: this.members() });
     }
+    if (typeof m.text !== "string" || m.text.length > 4000) return ws.close(1008, "invalid message");
+    if (this.tooFast(me.id)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     if (this.archived) return ws.send(JSON.stringify({ error: ARCHIVED, text: m.text, archived: true }));
     if (seat.role === "viewer") return ws.send(JSON.stringify({ error: READ_ONLY, text: m.text }));
-    if (this.tooFast(me.id)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me.id, m.text);
   }
   // Gone offline: the others see it now (#68), not at their next look.
