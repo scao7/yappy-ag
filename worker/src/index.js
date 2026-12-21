@@ -58,7 +58,7 @@ const routes = {
       const handle = env.BUY_ME_A_COFFEE;
       const html = typeof handle === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(handle)
         ? PAGE.replace("<!-- sponsorship -->", `<a class="coffee" href="https://buymeacoffee.com/${handle}" target="_blank" rel="noopener noreferrer">Buy Me a Coffee ↗</a>`) : PAGE;
-      return htmlPage(html, url);
+      return htmlPage(html.replace("__YAPPY_ORIGIN__", () => url.origin), url);
     }
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname)) {

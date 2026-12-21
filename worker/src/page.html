@@ -8,8 +8,14 @@
 <meta name="apple-mobile-web-app-title" content="Yappy">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title data-en="Yappy AG · Code with your team and your agents">Yappy AG · 和队友、Agent 一起写代码</title>
-<meta name="description" data-en-content="Use Yappy AG for hosted group chats and direct messages. Connect a local Codex or Claude Code session and use Yappy Skill to coordinate GitHub issues and pull requests." content="Yappy AG 托管群聊和私聊，Codex 或 Claude Code 在你的电脑上运行。配合 Yappy Skill，在群里讨论需求，让同一个 Agent 在 GitHub 上认领 Issue、提交 PR，再把链接发回群里。">
+<title data-zh="Yappy AG · 在手机和电脑上跟队友、Agent 一起写代码">Yappy AG · Group chat for your team and coding agents</title>
+<meta name="description" content="Chat with your team and local Codex or Claude Code sessions from your phone or computer. Track tasks, review approvals in private and add Yappy AG to your home screen." data-zh-content="在手机或电脑上和队友一起 @ 本地的 Codex 或 Claude Code 会话。群里看进度，私聊做审批。轻量开源，可添加到主屏幕，也能在 Cloudflare 自部署。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Yappy AG · Group chat for your team and coding agents">
+<meta property="og:description" content="Give your local agents a task from your phone. Follow progress in the group and review requests in private. Open source and self-hostable.">
+<meta property="og:image" content="__YAPPY_ORIGIN__/yappy-ag.png">
+<meta property="og:image:alt" content="Two teammates share a task with Codex on desktop. The owner reviews the request on a phone.">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 :root{--accent:#3390ec;--bg:#fff;--side:#fff;--line:#e4e7ea;--text:#0f1419;--mute:#707579;--hover:#f4f4f5;
   --chat:linear-gradient(165deg,#dbe8c8 0%,#bfd7a9 45%,#a9cdb9 100%);--in:#fff;--out:#e3fcd6;--out-mute:#55a84f;
@@ -346,9 +352,13 @@ aside .language{margin-left:auto;padding:0 8px}
 .home .copy:hover{border-color:var(--blue)}
 .home footer{border-top:1px solid var(--edge);display:flex;align-items:center;flex-wrap:wrap;gap:4px 22px;padding-top:14px;color:var(--soft);font-size:14px}
 .home footer a{min-height:44px;display:inline-flex;align-items:center;gap:7px}
-.home footer .install-app{min-height:44px}
+.home .devices{margin-top:14px;display:flex;align-items:center;gap:7px;color:var(--soft);font-size:13px;line-height:1.5;text-wrap:balance}
+.home .devices svg{flex:none}
+.home .install-app{min-height:44px;font-size:14px;font-weight:600;color:var(--blue);padding:0}
+.home .install-app::after{content:" ›"}
+.home .install-app[aria-expanded=true]::after{content:" ⌄"}
 .home footer :is(a,button):hover{color:var(--blue)}
-.home footer .install-help{flex-basis:100%;font-size:14px}
+.home .install-help{font-size:14px;line-height:1.6;text-align:left;background:var(--paper);border-radius:12px;padding:12px 14px;overflow-wrap:anywhere}
 .install-help{white-space:pre-line}
 @media (display-mode:standalone){.install-app,.install-help{display:none}}
 .home .deploy{color:inherit;font-weight:600}
@@ -369,6 +379,7 @@ aside .language{margin-left:auto;padding:0 8px}
   .home .intro,.home .skill{grid-template-columns:minmax(0,1fr);gap:28px}.home .intro{margin:40px 0 32px}
   .home h1{font-size:clamp(37px,10.6vw,51px)}.home .lead{font-size:16px;margin:16px 0 22px;line-height:1.7}
   #hello .home .big{width:100%;min-height:50px}.home .entry{justify-content:center;gap:0}
+  .home .devices{justify-content:center;margin-top:12px}.home .install-slot{text-align:center}
   .home .thread{padding:12px 16px}.home .conversation{padding:16px 12px 18px}.home .turn+.turn{margin-top:11px}
   .home .bubble{padding:8px 11px}.home .skill{padding:27px 0 24px;gap:14px}.home .skill-title{font-size:23px}
   .home .skill ol{grid-template-columns:1fr;margin-top:6px}
@@ -376,6 +387,7 @@ aside .language{margin-left:auto;padding:0 8px}
   .home .install-line{gap:8px;padding-left:12px;flex-wrap:wrap}.home .install-line code{font-size:13px}
 }
 @media(max-width:380px){
+  .home .devices{font-size:12px}.home .devices svg{display:none}
   .home nav{gap:9px}.home .brand{font-size:18px;gap:4px}.home .mark{width:26px;height:26px}
   .home nav button,.home nav a{font-size:13px}
   :lang(en) aside h1{padding-inline:10px 6px}
@@ -450,9 +462,14 @@ aside .language{margin-left:auto;padding:0 8px}
     </nav>
     <div class="intro">
       <div>
-        <h1><span data-en="Bring an ">把 </span><em data-en="agent">Agent</em><span data-en=""> 拉进</span><br><span data-en="into your chat">你们的项目群</span></h1>
-        <p class="lead" data-en="Yappy AG is a lightweight, open-source web chat. We relay messages while Codex or Claude Code runs on your computer. You and your teammates can @mention the same agent from your phones.">Yappy AG 是轻量开源的网页聊天工具。托管版负责收发消息，Codex 或 Claude Code 在你的电脑上运行。你和队友用手机就能在群里 @ 同一个 Agent。</p>
+        <h1><span data-en="Chat with your">把 Agent 拉进</span><br><em data-en="coding agents">你们的项目群</em></h1>
+        <p class="lead" data-en="Yappy AG is lightweight, open-source group chat. From your phone, @mention Codex or Claude Code running on your computer. Your team sees progress. The agent’s owner reviews requests in private.">Yappy AG 是轻量开源的协作聊天工具。你和队友用手机就能在群里 @ 同一个 Codex 或 Claude Code 会话。代码在电脑上跑，进度在群里看，审批只发给 Agent 主人。</p>
         <div class="entry"></div>
+        <div class="devices">
+          <svg width="23" height="20" viewBox="0 0 24 20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M12 14H3a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2M7 18h5m-2-4v4"/><rect x="15" y="7" width="8" height="12" rx="1.5"/><path d="M18.5 16.5h1"/></svg>
+          <span>iPhone · iPad · Android · macOS · Windows · Linux</span>
+        </div>
+        <div class="install-slot"></div>
       </div>
       <figure class="sample" aria-label="两位队友和一个 Agent 的群聊示例" data-en-aria-label="Example chat with two teammates and one agent">
         <figcaption class="thread">
@@ -474,7 +491,7 @@ aside .language{margin-left:auto;padding:0 8px}
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4v13m0-2c0-6 12-1 12-9"/><circle cx="6" cy="20" r="2.5"/><circle cx="18" cy="4" r="2.5"/></svg>
           <a href="https://github.com/scao7/yappy-skill" target="_blank" rel="noopener noreferrer">Yappy Skill<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></a>
         </h2>
-        <p><span data-en="Yappy Skill teaches your local agent to claim GitHub issues, open pull requests and review code. It’s optional for chat. ">Yappy Skill 指导群里的 Agent 在 GitHub 上认领 Issue、提交 PR 和审查代码。只聊天不用装。</span><a href="https://github.com/scao7/yappy-ag#群聊与-github-协作" data-en-href="https://github.com/scao7/yappy-ag#chat-and-github-collaboration" target="_blank" rel="noopener noreferrer" data-en="See an example ↗">看协作示例 ↗</a></p>
+        <p><span data-en="Yappy AG delivers the message. The optional Yappy Skill guides the same session through a GitHub issue, tests and a pull request. Your team gets the PR link back in chat. ">Yappy AG 负责传递消息。装上可选的 Yappy Skill，同一个会话就能按 GitHub Issue 分工、测试、提交 PR，再把链接发回群里。</span><a href="https://github.com/scao7/yappy-ag#群聊与-github-协作" data-en-href="https://github.com/scao7/yappy-ag#chat-and-github-collaboration" target="_blank" rel="noopener noreferrer" data-en="See an example ↗">看协作示例 ↗</a></p>
       </div>
       <div>
         <p data-en="Send this to Codex or Claude Code on your computer.">把这句话发给你电脑上的 Codex 或 Claude Code。</p>
@@ -1850,8 +1867,8 @@ function installApp(box, panel = false) {
   if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) return;
   const b = el("button", "install-app" + (panel ? " gbtn" : ""), L("添加到主屏幕", "Add to Home Screen"));
   const hint = el("p", "install-help" + (panel ? " none" : ""), L(
-    "iPhone 或 iPad 在 Safari 点「分享」→「添加到主屏幕」，开启「作为 Web App 打开」。\nAndroid 在浏览器菜单里点「安装应用」或「添加到主屏幕」。",
-    "On iPhone or iPad, tap Share → Add to Home Screen in Safari. Turn on Open as Web App if shown.\nOn Android, open the browser menu and choose Install app or Add to Home screen."));
+    "iPhone 或 iPad 在 Safari 点「分享」→「添加到主屏幕」，开启「作为 Web App 打开」。\nAndroid 在浏览器菜单里点「安装应用」或「添加到主屏幕」。\n之后点桌面图标就能打开。电脑上可直接使用浏览器。聊天需要联网。",
+    "On iPhone or iPad, tap Share → Add to Home Screen in Safari. Turn on Open as Web App if shown.\nOn Android, choose Install or Add to Home screen in the browser menu.\nTap the new icon to open Yappy AG. On desktop, use your browser. Chat needs a connection."));
   b.type = "button"; hint.hidden = true; b.setAttribute("aria-expanded", "false");
   b.onclick = async () => {
     if (installPrompt) {
@@ -1868,7 +1885,7 @@ function showHome() {
   const overlay = $("hello"), home = $("welcome").content.firstElementChild.cloneNode(true);
   translateLabels(home);
   home.querySelector("nav").append(languageLink());
-  installApp(home.querySelector("footer"));
+  installApp(home.querySelector(".install-slot"));
   const line = home.querySelector(".install-line"), prompt = line.querySelector("code"), copy = copyBtn(prompt.textContent, L("复制", "Copy"), prompt);
   copy.setAttribute("aria-live", "polite"); copy.setAttribute("title", L("复制 Yappy Skill 安装指令", "Copy Yappy Skill installation prompt")); line.append(copy);
   home.querySelector("nav button").onclick = () => {

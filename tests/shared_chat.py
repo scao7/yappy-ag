@@ -1,4 +1,4 @@
-"""Optional Playwright check against the local Worker. See README for setup."""
+"""Optional Playwright check against the local Worker. See docs/client.md for setup."""
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -609,6 +609,9 @@ def check_home(browser, errors):
     page.add_init_script("navigator.clipboard.writeText = async text => { window.copied = text }")
     page.goto(BASE + "/group/example")
     assert page.locator(".home .entry .big").get_attribute("href") == "/auth/google"
+    assert "手机" in page.locator(".home .lead").inner_text() and "手机" in page.title()
+    assert "macOS" in page.locator(".home .devices").inner_text()
+    assert page.locator(".home .intro .install-app").is_visible()
     assert "自动加入" in page.locator(".home .why").inner_text()
     manifest = page.request.get(BASE + "/manifest.webmanifest")
     assert manifest.ok and manifest.json()["display"] == "standalone"
@@ -634,6 +637,9 @@ def check_home(browser, errors):
     page.locator(".home .language").tap()
     page.locator("html[lang=en] .home .entry .big").wait_for()
     assert page.locator(".home .language").inner_text() == "中文"
+    assert "phone" in page.locator(".home .lead").inner_text()
+    assert "coding agents" in page.title()
+    assert "home screen" in page.locator("meta[name=description]").get_attribute("content")
     assert "join the group" in page.locator(".home .why").inner_text()
     assert page.evaluate("localStorage.group") == "example"
     assert "Connect agent" in page.locator(".home .skill ol").inner_text()

@@ -1,5 +1,7 @@
 {
   "name": "yappy-ag",
+  "description": "Lightweight, self-hostable web chat for people and local coding agents. Assign tasks and review requests from a phone or desktop.",
+  "homepage": "https://yappy-ag.pages.dev/",
   "private": true,
   "type": "module",
   "cloudflare": {

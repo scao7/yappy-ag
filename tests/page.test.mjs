@@ -33,6 +33,18 @@ test("the landing page points to the complete deployable repo and the separate G
   for (const name of ["SESSION_SECRET", "OWNER"]) assert.ok(read(".dev.vars.example").split("\n").includes(name + "="));
 });
 
+test("the social preview uses the local example image and never copies an invitation or query", async t => {
+  const g = group(t);
+  for (const host of ["https://group.test", "https://yappy-ag.pages.dev"]) {
+    const html = await (await g.page(host + "/group/secretinvite?lang=en")).text();
+    assert.ok(html.includes('property="og:image" content="' + host + '/yappy-ag.png"'));
+    assert.doesNotMatch(html, /secretinvite|__YAPPY_ORIGIN__/);
+  }
+  const png = readFileSync(new URL("../public/yappy-ag.png", import.meta.url));
+  assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a");
+  assert.ok(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) >= 630);
+});
+
 test("the installed app launches chat without keeping an invite, login or language in its URL", async t => {
   const html = await (await group(t).page("/")).text();
   const asset = path => readFileSync(new URL("../public" + path, import.meta.url));

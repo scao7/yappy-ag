@@ -14,7 +14,11 @@ const english = (override || systemLanguage()) === "en";
 const L = (zh, en) => english ? en : zh;
 document.documentElement.lang = L("zh", "en");
 function translateLabels(root) {
-  if (!english) return;
+  if (!english) {
+    for (const e of root.querySelectorAll("[data-zh]")) e.textContent = e.dataset.zh;
+    for (const e of root.querySelectorAll("[data-zh-content]")) e.content = e.dataset.zhContent;
+    return;
+  }
   for (const e of root.querySelectorAll("[data-en]")) e.textContent = e.dataset.en;
   for (const attr of ["title", "aria-label", "placeholder", "content", "href"]) {
     const key = "data-en-" + attr;
