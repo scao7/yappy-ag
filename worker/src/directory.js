@@ -323,6 +323,15 @@ export class Directory extends DurableObject {
       this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (url.pathname === "/internal/approval-source" && req.method === "POST") {
+      const { source, agent, owner } = await req.json();
+      if (this.agent(agent)?.owner !== owner || !this.inGroup(source, owner) || !this.inGroup(source, agent))
+        return json({ error: "No shared group" }, 403);
+      const group = await this.chat(source)("last?member=" + encodeURIComponent(agent));
+      if (!group.ok) return json({ error: "Group unavailable" }, 502);
+      if (group.headers.has("x-archived") || group.headers.has("x-viewer")) return json({ error: "Read-only group" }, 403);
+      return json({ task: Number(group.headers.get("x-working-on")) || null });
+    }
     if (url.pathname === "/internal/said" && req.method === "POST") { // a chat's new message, to whoever sits there
       const { ids, chat, last } = await req.json();
       if (last) this.tell(ids, { chat, last }); else this.touch(...ids);
@@ -398,13 +407,14 @@ export class Directory extends DurableObject {
     if (url.pathname === "/chats" && req.method === "GET") { // my chats, each with its last message (the chat's own, asked in parallel)
       const rows = this.sql.exec("SELECT chat, since FROM seat WHERE member = ? ORDER BY chat", who.id).toArray();
       return json(await Promise.all(rows.map(async ({ chat: id, since }) => {
-        const summary = await this.chat(id)(id.startsWith("g~") ? "last?member=" + encodeURIComponent(who.id) : "last").catch(() => null);
+        const summary = await this.chat(id)("last?member=" + encodeURIComponent(who.id)).catch(() => null);
         const last = await summary?.json().catch(() => null);
         const tail = last && { last_id: last.id, last_at: last.at, last_sender: last.sender, last_text: last.text.slice(0, 80) };
+        const working = who.kind === "agent" && summary?.headers.has("x-working-on");
         if (id.startsWith("g~")) { // a group: my role in it; its owner also how many wait to be let in
           const g = this.group(id), mine = g?.owner === who.id;
           const role = mine ? "owner" : summary?.headers.has("x-viewer") ? "viewer" : "member";
-          return { id, kind: "group", name: g?.name ?? "?", role, since,
+          return { id, kind: "group", name: g?.name ?? "?", role, since, ...(working && { working }),
             ...(summary?.headers.has("x-archived") && { archived: true }),
             ...(mine && summary?.headers.has("x-default-viewer") && { defaultRole: "viewer" }),
             ...(mine && { pending: this.pending(id).length }), ...tail };
@@ -412,7 +422,7 @@ export class Directory extends DurableObject {
         const peer = this.who(id.split("~").slice(1).find((m) => m !== who.id));
         const inactive = peer?.kind === "agent" && summary?.headers.has("x-inactive-agent");
         const approval = Number(summary?.headers.get("x-approval"));
-        return { id, kind: "dm", name: peer?.name ?? "?", peer: peer?.id, peer_kind: peer?.kind, ...tail,
+        return { id, kind: "dm", name: peer?.name ?? "?", peer: peer?.id, peer_kind: peer?.kind, ...tail, ...(working && { working }),
           ...(peer?.kind === "agent" && approval && { approval, approvalAt: Number(summary.headers.get("x-approval-at")) }), ...(inactive && { inactive }) };
       })));
     }

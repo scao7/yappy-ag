@@ -439,6 +439,7 @@ test("a scoped approval goes to the owner's DM even before a command exists and 
     const r = ask(status);
     const first = JSON.parse(r.stdout.split("\n")[0]);
     assert.equal(first.in, DM);
+    assert.equal(first.source, GROUP);
     assert.equal(first.card, "「晚饭 小组」 · Create private repository example/demo");
     assert.equal(r.status, status === "allow" ? 0 : 1);
     assert.equal(r.stdout.includes("Nothing was executed"), status === "allow");
@@ -447,6 +448,23 @@ test("a scoped approval goes to the owner's DM even before a command exists and 
     const r = ask("allow", what);
     assert.equal(r.status, 1); assert.equal(r.stdout, "");
   }
+});
+
+test("approval links use explicit or unambiguous task context, never the group name or most recent ring", t => {
+  const { dir, run } = sandbox(t), id = "claude-mac-01", other = "g~eeeeeeeeeeee";
+  const groups = [{id: GROUP, name: "Team", working: true}, {id: other, name: "Team"}];
+  writeFileSync(join(dir, "woke-" + id), other);
+  const card = args => JSON.parse(run(args, {
+    env: asContact(dir, { TEST_GROUPS: JSON.stringify(groups) }), approval: "deny",
+    input: { tool_name: "Bash", tool_input: { command: "gh repo create example/demo --private" } },
+  }).split("\n")[0]);
+  assert.equal(card(["gate-hook", id]).source, GROUP);
+  groups[1].working = true;
+  assert.equal(card(["gate-hook", id]).source, undefined);
+  groups[0].working = false;
+  assert.equal(card(["gate-hook", id]).source, other);
+  groups[1].working = false;
+  assert.equal(card(["gate-hook", id]).source, undefined);
 });
 
 test("in a group it hears @ itself, @all and what has no @, from whoever by name; in private, everything; each chat keeps its own mark", t => {

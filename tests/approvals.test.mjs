@@ -19,6 +19,37 @@ async function setup(t) {
   return { g, bob, carol, a, ids, dm, at, ask, status, last };
 }
 
+test("a private approval links to its shared group and verified task across a rename, never a URL or a stranger's group", async t => {
+  const { g, bob, carol, a, dm, at } = await setup(t);
+  const { id } = await g.post("/chats/group", bob, { name: "Team" });
+  const { id: other } = await g.post("/chats/group", carol, { name: "Team" });
+  const path = "/g/" + id, what = "Create a private repository";
+  const ask = (source, status) => g.post(at("/approval"), a.session, { source, task: 9000, what }, status);
+  for (const bad of ["https://example.org", dm.id, id + "?invite=bad", 19]) await ask(bad, 400);
+  await ask(id, 403);
+  await ask(other, 403);
+  await g.post(path + "/members", bob, { ids: [a.id] });
+  const mid = (await g.post(path + "/send", bob, { text: "@helper check access" })).id;
+  await g.get(path + "/history?through=" + mid, a.session);
+  assert.equal((await g.get("/chats", a.session)).find(c => c.id === id).working, true);
+  const request = await ask(id);
+  await g.patch(path, bob, { name: "Team 2" });
+  const url = at("/approval/" + request.id);
+  assert.deepEqual(await g.get(url, bob), { id: request.id, agent: a.id, status: "pending", source: id, task: mid });
+  assert.equal((await g.get(url + "?details=1", bob)).what, what);
+  assert.equal((await g.get(url + "?details=1", a.session)).source, undefined);
+  await g.get(url, carol, 403);
+  assert.ok(!(await g.get(path + "/history", bob)).some(m => m.text.includes(what)));
+  await g.post(url, bob, { decision: "deny" });
+  assert.equal((await g.get(url, bob)).source, id);
+  await g.patch(path, bob, { archived: true });
+  await ask(id, 403);
+  await g.patch(path, bob, { archived: false });
+  await g.remove(path + "/members/" + a.id, bob);
+  await ask(id, 403);
+  await g.post("/internal/approval-source", a.session, { source: id }, 404);
+});
+
 test("only the owner sees pending private approval details, even after another message", async t => {
   const { g, bob, carol, a, dm, at, ask } = await setup(t);
   const summary = async () => (await g.get("/chats", bob)).find(c => c.id === dm.id);

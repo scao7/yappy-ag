@@ -169,6 +169,11 @@ pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .card .ct{font-size:13.5px;color:var(--mute);margin-bottom:4px}.card .ct b{color:var(--text);font-weight:600;margin-right:6px}
 .card pre{white-space:pre-wrap;word-break:break-all;margin:4px 0}
 .card .st{font-size:13.5px;color:var(--mute);margin-top:4px}
+.source-link{display:flex;align-items:center;gap:6px;min-height:38px;color:var(--tag);font-size:14px;font-weight:600;text-decoration:none;line-height:1.35;min-width:0}
+.source-link span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.source-link::after{content:"›";font-size:21px;line-height:1}
+.source-link:hover span{text-decoration:underline}
+.private .source-link{margin:0 16px;flex:none}
 .card .st.allow{color:#36a64f;font-weight:600}.card .st.deny{color:#e53935;font-weight:600}
 .card .code{font:600 32px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2em;margin:6px 0 2px}.card .code small{font:13px system-ui,sans-serif;letter-spacing:0;color:var(--mute);margin-right:10px;vertical-align:middle}
 .card .hint{font-size:13px;color:var(--mute)}
@@ -513,6 +518,9 @@ document.addEventListener("click", e => {
 });
 const h = new URLSearchParams(location.hash.slice(1)).get("s");
 if (h) { localStorage.s = h; history.replaceState(null, "", location.pathname); }
+const groupLink = location.hash.match(/^#group=(g~[0-9a-f]{12})(?:&message=([1-9]\d{0,14}))?$/);
+let locating = groupLink && { group: groupLink[1], task: Number(groupLink[2]) || null };
+if (groupLink) history.replaceState(null, "", location.pathname + location.search);
 const linked = location.pathname.match(/^\/(contact|group)\/(\w+)$/); // 加我为联系人 or 进群 (#39): kept until signed in with Gmail
 if (linked) { localStorage[linked[1]] = linked[2]; history.replaceState(null, "", "/"); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
@@ -648,7 +656,7 @@ function card(id, agent, what, at, mid, to) {
   t.append(el("b", null, L(`审批 A${id}`, `Approval A${id}`)), L(`${name(agent)} 想执行`, `${name(agent)} wants to run`));
   box.append(t, el("pre", null, what), st);
   cards.set(id, { box, st, kb, at, agent, what, mid, to, status: null }); paint(id, null); cardStatus(id); // anyone can read it; only the owner decides
-  if (Date.now() < at + APPROVAL_MS) setTimeout(() => { const c = cards.get(id); if (c?.box.isConnected && (c.status === "pending" || c.status === null)) cardStatus(id); }, at + APPROVAL_MS - Date.now() + 2000); // its decision comes as a message; only running out needs a look
+  if (Date.now() < at + APPROVAL_MS) setTimeout(() => { const c = cards.get(id); if (box.isConnected && c?.box === box && (c.status === "pending" || c.status === null)) cardStatus(id); }, at + APPROVAL_MS - Date.now() + 2000); // its decision comes as a message; only running out needs a look
   return [box, kb];
 }
 // A card's buttons arrive after its status: stay at the bottom if we were there.
@@ -693,15 +701,56 @@ function pinPaint() {
   });
   if (all.length > 1) { const m = el("button", "more", pinOpen ? L("收起 ▴", "Show less ▴") : L(`还有 ${all.length - 1} 个等你决定 ▾`, `${all.length - 1} more pending ▾`)); m.type = "button"; m.onclick = () => { pinOpen = !pinOpen; stick(pinPaint); }; box.append(m); }
 }
+// Only a verified group reference can become a navigation link. Never parse approval text or an invite.
+function sourceLink(row, dm) {
+  const c = chats.find(c => c.kind === "group" && c.id === row.source);
+  if (!ACCOUNT || !c || !/^g~[a-f0-9]{12}$/.test(c.id)) return;
+  const task = Number.isSafeInteger(row.task) && row.task > 0 ? row.task : null;
+  const text = L("查看原群", "View group") + " · " + chatName(c) + (task ? " #" + task : "");
+  const link = el("a", "source-link");
+  link.href = "#group=" + c.id + (task ? "&message=" + task : "");
+  link.append(el("span", null, text));
+  link.onclick = e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    link.closest("dialog")?.close();
+    if (!chats.some(p => p.id === c.id)) return refreshChats();
+    if (room === c.id) return task && jump(task);
+    if (x.value || replyTo) resume = { me, room, draft: x.value, reply: replyTo?.id };
+    if (row.status === "pending") reviewing = { dm, id: row.id, group: c.id };
+    locating = { group: c.id, task };
+    openChat(c.id);
+  };
+  return link;
+}
 async function cardStatus(id) {
+  const card = cards.get(id);
   const r = await fetch(api(`/approval/${id}`), { headers: auth() }).catch(() => null);
-  if (r?.ok) { const row = await r.json(); paint(id, row.agent && row.agent !== cards.get(id).agent ? "gone" : row.status); } else if (r?.status === 404) paint(id, "gone");
+  const row = r?.ok && await r.json().catch(() => null);
+  if (!card || cards.get(id) !== card) return;
+  if (r?.status === 404 || (row?.agent && row.agent !== card.agent)) return paint(id, "gone");
+  if (!row) return;
+  card.origin = row.source && row;
+  paint(id, row.status);
+  paintSource(card);
 }
 async function decide(id, decision) {
-  cards.get(id).kb.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  const card = cards.get(id);
+  card.kb.querySelectorAll("button").forEach((b) => (b.disabled = true));
   const r = await fetch(api(`/approval/${id}`), { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ decision }) }).catch(() => null);
-  if (r?.ok || r?.status === 409) paint(id, (await r.json()).status);
+  const result = (r?.ok || r?.status === 409) && await r.json().catch(() => null);
+  if (cards.get(id) !== card) return;
+  if (result) paint(id, result.status);
   else paint(id, "pending", r ? L(`没成功（${r.status}），再点一次`, `Failed (${r.status}). Try again.`) : L("连不上服务器，再点一次", "Cannot reach the server. Try again."));
+}
+function paintSource(card) {
+  if (!card.origin) return;
+  const c = chats.find(p => p.id === card.origin.source);
+  if (card.groupName === c?.name) return;
+  card.groupName = c?.name;
+  card.link?.remove();
+  card.link = sourceLink(card.origin, room);
+  if (card.link) stick(() => card.st.before(card.link));
 }
 // A question with choices: an agent's lines "- [ ] A ..." become boxes to tick and one 提交 that replies 「选 A、C」.
 const CHOICE = /^\s*[-*]\s*\[ \]\s+(.+)$/gm, polls = new Map();
@@ -823,10 +872,12 @@ const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sen
 const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
 const visibleChats = () => chats.filter(c => !c.inactive || c.id === room);
 // A private prompt follows its owner across rooms. Resolve its ID only in its own DM.
-let approvalExpiry;
+let approvalExpiry, reviewing;
 function privateNotice() {
   if (!ACCOUNT) return;
-  const bar = $("privateApproval"), c = chats.find(c => c.kind === "dm" && c.peer_kind === "agent" && c.id !== room && c.approval);
+  const preferred = reviewing?.group === room && chats.find(c => c.id === reviewing.dm && c.approval === reviewing.id);
+  if (!preferred) reviewing = null;
+  const bar = $("privateApproval"), c = preferred || chats.find(c => c.kind === "dm" && c.peer_kind === "agent" && c.id !== room && c.approval);
   bar.hidden = !c;
   const fresh = c && (bar.dataset.chat !== c.id || bar.dataset.aid !== String(c.approval));
   if (!c || fresh) document.querySelector("dialog.private[open]")?.close();
@@ -865,13 +916,16 @@ function privateNotice() {
       actions.append(b);
     }
     dlg.setAttribute("aria-label", title);
-    dlg.append(el("h3", null, title), el("pre", "request", q.what), note, actions);
+    dlg.append(el("h3", null, title), el("pre", "request", q.what));
+    const link = sourceLink(q, c.id);
+    if (link) dlg.append(link);
+    dlg.append(note, actions);
     document.body.append(dlg); dlg.showModal();
     const timer = setTimeout(finish, Math.max(0, q.at + APPROVAL_MS - Date.now()));
     dlg.onclose = () => { clearTimeout(timer); dlg.remove(); };
   };
   // Only interrupt once. While typing, keep the private Review button available instead.
-  if (fresh && !document.hidden && !document.querySelector("input:focus,textarea:focus")) bar.click();
+  if (fresh && !locating && !document.hidden && !document.querySelector("input:focus,textarea:focus")) bar.click();
 }
 function chatList() {
   privateNotice();
@@ -943,10 +997,11 @@ async function refreshChats() { // the server's list of my chats; an older serve
   const newest = () => visibleChats().filter(c => !c.archived).sort((a, b) => (lastOf(b)?.at || 0) - (lastOf(a)?.at || 0))[0]?.id;
   if (!chats.some((c) => c.id === room)) {
     if (/^g~/.test(room || "") && !note) note = L(`你已不在「${document.querySelector("header .t b").textContent}」里了`, `You’re no longer in “${document.querySelector("header .t b").textContent}”.`); // removed by its owner
-    const target = resume?.room || newest();
+    if (locating && !chats.some(c => c.id === locating.group)) locating = null;
+    const target = locating?.group || resume?.room || newest();
     return target ? openChat(target) : none();
   }
-  const c = cur(); chatTitle(c);
+  const c = cur(); chatTitle(c); cards.forEach(paintSource);
   if (acctGroup() && owner() && c.pending !== gpend.length) refreshPending(); // renamed by its owner
   chatList();
 }
@@ -1192,6 +1247,7 @@ function openChat(id) {
   document.body.classList.remove("side"); const c = chats.find((x) => x.id === id);
   if (c && chatFilter !== "all" && c.kind !== chatFilter) { chatFilter = "all"; if (id === room) chatList(); }
   if (id === room || !c) return; // not in my list (yet): stay where I am
+  if (locating?.group !== id) locating = null;
   document.body.classList.remove("empty", "moved");
   room = id;
   x.value = ""; grow(); picker(); // never carry a private draft or an @ selection into another chat
@@ -1935,6 +1991,10 @@ async function start() {
   if (cursor != null && received > cursor && list.length >= 200) return start();
   expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
   log.scrollTop = log.scrollHeight;
+  if (locating?.group === room) {
+    if (locating.task) jump(locating.task);
+    locating = null;
+  }
   if (resume && resume.room === room) {
     if (!x.value) {
       x.value = resume.draft; grow();

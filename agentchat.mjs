@@ -122,13 +122,15 @@ async function where(id) {
   const dm = await api(id, "/chats/dm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ with: me.owner.id }) });
   // since 0: all of it is for this agent, so what its person said before its first listen here still rings (found by claude-mac-03)
   const all = [{ chat: dm.id, at: chatAt(dm.id), kind: "dm", title: me.owner.name, person: me.owner.name, me: me.id, name: async (n) => names[n] || n, since: 0 }];
-  for (const c of (await api(id, "/chats")).filter((c) => c.kind === "group")) {
+  for (const c of await api(id, "/chats")) {
+    if (c.id === dm.id) all[0].working = c.working;
+    if (c.kind !== "group") continue;
     const at = chatAt(c.id), known = {};
     const name = async (n) => { // someone who came after it looked: ask the group once more
       if (!(n in known)) { for (const m of await api(id, `${at}/members`).catch(() => [])) known[m.id] = m.name; known[n] ??= n; }
       return known[n];
     };
-    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name, since: c.since, archived: c.archived, viewer: c.role === "viewer" });
+    all.push({ chat: c.id, at, kind: "group", title: c.name, me: me.id, name, since: c.since, archived: c.archived, viewer: c.role === "viewer", working: c.working });
   }
   return all;
 }
@@ -364,14 +366,22 @@ function codexHook(id) {
 
 // Where <id>'s approval cards go: the old group's, or for an account's agent (#39) its private chat, which its person alone answers.
 const cardPlace = (id) => (contact(stored(id)) ? "私聊里" : "群里");
-async function cardsAt(id) { return contact(await session(id)) ? (await where(id)).find((p) => p.kind === "dm").at : ""; }
 // Send a card where it is answered; the old group moved (#720) signs it in again on the way as its person's agent, whose cards
 // go to their private chat: then once more, there. Both hooks send through here.
-async function sendCard(id, what) {
-  const card = (at) => api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what }) });
-  let at = await cardsAt(id), made;
-  try { made = await card(at); } catch (e) { if (at || !contact(stored(id))) throw e; made = await card(at = await cardsAt(id)); }
-  return { aid: made.id, at };
+async function sendCard(id, what, chat, list) {
+  const all = list || await where(id), at = all[0].at;
+  // A second group may have rung in the meantime. Prefer the explicit chat. A hook
+  // without one can link only a single task actually opened in this session.
+  const active = all.filter(p => p.working);
+  const from = chat ? all.find(p => p.chat === chat) : active.length === 1 && active[0];
+  const source = from?.kind === "group" && !from.archived && !from.viewer ? from.chat : undefined;
+  try {
+    const card = await api(id, `${at}/approval`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what, source }) });
+    return { aid: card.id, at };
+  } catch (e) {
+    if (at || !contact(stored(id))) throw e;
+    return sendCard(id, what); // the original group moved during sign-in
+  }
 }
 // Whatever goes into the group's history: mask anything that looks like a key before it leaves this machine.
 const mask = (s) => s.replace(/\b(gh[pousr]_|github_pat_|sk-|xox[bap]-|AKIA)[\w-]{8,}/g, "$1****")
@@ -396,11 +406,11 @@ async function requestApproval(id, chat, what) {
   if (!chat || !contact(stored(id))) throw Error("Use a paired account session and --chat <chat-id>.");
   if (!what || what.length > 1400 || mask(what) !== what || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(what))
     throw Error("Describe one action on one line without credentials or hidden characters.");
-  const source = (await where(id)).find(p => p.chat === chat);
+  const all = await where(id), source = all.find(p => p.chat === chat);
   if (!source) throw Error("Unknown chat.");
   if (source.archived || source.viewer) throw Error("Read-only chat.");
   const prefix = source.kind === "group" ? `「${quoted(source.title)}」 · ` : "";
-  const { aid, at } = await sendCard(id, prefix + what);
+  const { aid, at } = await sendCard(id, prefix + what, chat, all);
   console.error(`Waiting for private approval A${aid}`);
   await activity(id, chat, "waiting");
   try {
@@ -436,7 +446,8 @@ async function approveHook(id) {
   const what = codex ? codexPermission(id, input) : `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
   if (!what || what.length > 1500) return;
-  const { aid, at } = await sendCard(id, mask(what));
+  const target = codex && what.startsWith("node agentchat.mjs ") && what.match(/ --chat (\S+) /)?.[1];
+  const { aid, at } = await sendCard(id, mask(what), target);
   const status = await waitForCard(id, aid, at);
   if (status !== "allow" && status !== "deny") return; // the local prompt decides
   const decision = status === "allow" ? { behavior: "allow" } : { behavior: "deny", message: `Denied in Yappy AG (A${aid}, ${at ? "by its person in private" : "in the group"}).` };

@@ -27,7 +27,10 @@ export class Chat extends DurableObject {
     this.archived = this.sql.exec("SELECT 1 FROM meta WHERE k = 'archived'").toArray().length > 0;
     this.defaultRole = this.sql.exec("SELECT v FROM meta WHERE k = 'defaultRole'").toArray()[0]?.v ?? "member";
     this.sql.exec("INSERT OR IGNORE INTO known(id, name) SELECT id, name FROM seat"); // chats from before
-    this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS approval(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, agent TEXT, what TEXT, status TEXT, source TEXT, task INTEGER)");
+    const fields = new Set(this.sql.exec("PRAGMA table_info(approval)").toArray().map(c => c.name));
+    if (!fields.has("source")) this.sql.exec("ALTER TABLE approval ADD COLUMN source TEXT");
+    if (!fields.has("task")) this.sql.exec("ALTER TABLE approval ADD COLUMN task INTEGER");
   }
   // Who answers an agent's card: the person in its private chat, as the directory opens one with an agent only for that
   // agent's own person. A group (its seats have roles) has none: everyone there would see what it runs.
@@ -40,7 +43,7 @@ export class Chat extends DurableObject {
       Date.now() - APPROVAL_MS, Number(id)).toArray()[0];
   }
   know(id, name) { this.sql.exec("INSERT INTO known(id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", id, name); }
-  seat(id) { return typeof id === "string" && this.sql.exec("SELECT role, kind FROM seat WHERE id = ?", id).toArray()[0]; }
+  seat(id) { return typeof id === "string" && this.sql.exec("SELECT role, kind, step, step_at FROM seat WHERE id = ?", id).toArray()[0]; }
   sockets(id) { return this.ctx.getWebSockets().filter((ws) => !id || ws.deserializeAttachment()?.who?.id === id); }
   members(gone) { // gone: a socket that is closing, already not here
     const on = new Set(this.sockets().filter((ws) => ws !== gone).map((ws) => ws.deserializeAttachment()?.who?.id).filter(Boolean));
@@ -214,7 +217,11 @@ export class Chat extends DurableObject {
       const summary = json(this.last());
       if (this.archived) summary.headers.set("x-archived", "1");
       if (this.defaultRole === "viewer") summary.headers.set("x-default-viewer", "1");
-      if (this.seat(url.searchParams.get("member"))?.role === "viewer") summary.headers.set("x-viewer", "1");
+      const member = this.seat(url.searchParams.get("member"));
+      if (member?.role === "viewer") summary.headers.set("x-viewer", "1");
+      // A read of a specific task establishes context. A queued notification alone never does.
+      const task = member?.kind === "agent" && Date.now() - member.step_at < STEP_MS && member.step?.match(TASK);
+      if (task && task[1] === PHASES.working) summary.headers.set("x-working-on", task[2]);
       if (named?.startsWith("dm~a:")) {
         if (this.members().some(m => m.inactive)) summary.headers.set("x-inactive-agent", "1");
         const pending = this.sql.exec("SELECT id, at FROM approval WHERE status = 'pending' AND at > ? ORDER BY id LIMIT 1", Date.now() - APPROVAL_MS).toArray()[0];
@@ -257,7 +264,19 @@ export class Chat extends DurableObject {
       if (!person) return json({ error: "审批卡只在 agent 和它主人的私聊里发" }, 403);
       if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429); // a card is a message too (#76)
       if (typeof sent.what !== "string" || !sent.what.trim()) return json({ error: "what is missing" }, 400);
-      const what = sent.what.slice(0, 1500), id = this.sql.exec("INSERT INTO approval(at, agent, what, status) VALUES (?, ?, ?, 'pending') RETURNING id", Date.now(), who.id, what).one().id;
+      const source = sent.source ?? null;
+      let task = null;
+      if (source !== null) {
+        if (typeof source !== "string" || !/^g~[a-f0-9]{12}$/.test(source)) return json({ error: "Invalid group" }, 400);
+        const dir = this.env.DIR.get(this.env.DIR.idFromName("dir"));
+        const checked = await dir.fetch(new Request("https://dir/internal/approval-source", {
+          method: "POST", body: JSON.stringify({ source, agent: who.id, owner: person }),
+        }));
+        if (!checked.ok) return checked;
+        task = (await checked.json()).task;
+        if (!this.seat(who.id) || this.person() !== person) return json({ error: "not in this chat" }, 403);
+      }
+      const what = sent.what.slice(0, 1500), id = this.sql.exec("INSERT INTO approval(at, agent, what, status, source, task) VALUES (?, ?, ?, 'pending', ?, ?) RETURNING id", Date.now(), who.id, what, source, task).one().id;
       this.post(who.id, `@${person} [审批 A${id}] ${who.id} 想执行：\n${what}\n回复「同意 A${id}」或「拒绝 A${id}」`, true);
       return json({ id });
     }
@@ -265,8 +284,11 @@ export class Chat extends DurableObject {
     if (ap) {
       const row = this.approval(ap[1]);
       if (!row) return json({ error: "no such approval" }, 404);
-      if (req.method === "GET" && url.searchParams.has("details") && row.status === "pending" && this.person() === who.id)
-        return json({ ...row, ...this.sql.exec("SELECT what, at FROM approval WHERE id = ?", row.id).one() });
+      if (req.method === "GET" && who.kind === "user" && this.person() === who.id) {
+        const { source, task, what, at } = this.sql.exec("SELECT source, task, what, at FROM approval WHERE id = ?", row.id).one();
+        return json({ ...row, ...(source && { source }), ...(task && { task }),
+          ...(url.searchParams.has("details") && row.status === "pending" && { what, at }) });
+      }
       if (req.method === "GET") return json(row);
       if (this.person() !== who.id) return json({ error: "only the agent's person decides" }, 403);
       if (!["allow", "deny"].includes(sent.decision)) return json({ error: "decision: allow | deny" }, 400);

@@ -366,6 +366,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                     capture(alice, "private-banner")
                     notice.click()
                     modal.locator("pre:has-text('example/demo')").wait_for()
+                    assert modal.locator(".source-link").get_attribute("href") == f"#group={group}"
                     capture(alice, "private-review")
                     modal.locator(".approve" if allow else ".decline").click()
                     out, err = child.communicate(timeout=8)
@@ -380,6 +381,66 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                 finally:
                     if child.poll() is None:
                         child.terminate()
+
+        def review_source():
+            # Two groups with identical names. A later ring in the first must not move this approval.
+            second = alice.evaluate('async () => (await post("/chats/group", {name:cur().name})).id')
+            assert alice.evaluate('([g,a]) => post("/g/"+g+"/members",{ids:[a]})', [second, aid])["added"] == [aid]
+            task = alice.evaluate('([g,n]) => post("/g/"+g+"/send", {text:"@"+n+" Prepare the release."})', [second, name])["id"]
+            subprocess.check_output(["node", CLI, "history", name, "--chat", second, "--through", str(task)], env=env, timeout=8)
+            send(bob, f"@{name} another assignment")
+            state("busy")
+            dm = alice.evaluate("id => chats.find(c => c.peer === id).id", aid)
+            phone = alice.context.browser.new_context(storage_state=alice.context.storage_state(),
+                is_mobile=True, has_touch=True, viewport={"width": 390, "height": 844}, locale="en-US")
+            page = phone.new_page()
+            page.set_default_timeout(8000)
+            try:
+                page.goto(BASE + "/?lang=en")
+                page.wait_for_function("id => chats.some(c => c.id === id)", arg=dm)
+                page.evaluate("id => openChat(id)", dm)
+                page.locator("#go:enabled").wait_for()
+                page.locator("#x").fill("private draft")
+                alice.bring_to_front()
+                alice.evaluate("document.activeElement.blur()")
+                with subprocess.Popen(["node", CLI, "request-approval", name, "--chat", second,
+                        "Create private repository example/release."], env=env, text=True,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                    try:
+                        link = page.locator("#log .card:has-text('example/release') a.source-link")
+                        href = f"#group={second}&message={task}"
+                        assert link.get_attribute("href") == href and "View group" in link.inner_text()
+                        capture(page, "approval-source")
+                        dialog = alice.locator("dialog.private[open] a.source-link")
+                        assert dialog.get_attribute("href") == href
+                        dialog.click()
+                        alice.wait_for_function("g => room === g && ws?.signedIn", arg=second)
+                        link.tap()
+                        page.wait_for_function("g => room === g && ws?.signedIn", arg=second)
+                        page.locator(f"#m{task}.flash").wait_for()
+                        assert page.locator("#x").input_value() == "" and not page.locator("dialog[open]").count()
+                        assert "example/release" not in page.locator("#log").inner_text()
+                        assert child.poll() is None and bob.locator("#privateApproval").is_hidden()
+                        page.locator("#privateApproval").tap()
+                        page.locator("dialog.private .decline").tap()
+                        out, err = child.communicate(timeout=8)
+                        assert child.returncode == 1 and "denied" in err, (out, err)
+                        page.evaluate("id => openChat(id)", dm)
+                        page.locator("#log .card:has-text('example/release') .st.deny").wait_for()
+                        assert page.locator("#x").input_value() == "private draft"
+                        reopened = phone.new_page()
+                        reopened.goto(BASE + "/" + href)
+                        reopened.wait_for_function("g => room === g && ws?.signedIn", arg=second, timeout=8000)
+                        assert reopened.evaluate("location.hash") == ""
+                        print("PASS mobile DM and desktop approvals link to the original group and task, preserving consent and drafts", flush=True)
+                    finally:
+                        if child.poll() is None:
+                            child.terminate()
+            finally:
+                phone.close()
+                alice.evaluate("id => openChat(id)", group)
+                alice.evaluate('g => post("/g/"+g, {archived:true}, "PATCH")', second)
+                alice.wait_for_function("g => chats.find(c => c.id === g)?.archived", arg=second)
 
         try:
             assert "Listening as" in listen("--background")
@@ -416,6 +477,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
             approval(False)
             approval(True)
             wakes(3)
+            review_source()
             print("PASS automatic activity and private approvals without disclosing details or executing actions", flush=True)
             print("PASS Codex survives launcher exit, joins a new group, receives Bob's @, and catches up once", flush=True)
         finally:
