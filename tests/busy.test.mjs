@@ -56,6 +56,27 @@ test("a queued task, its read and its private approval update only the origin an
   assert.deepEqual(await seen(), [["busy", "已排队"], ["online"]]);
 });
 
+test("a generic tool hook cannot hide the task or private approval, whichever arrives first", async t => {
+  const { g, bob, a, made, listen, seen } = await setup(t);
+  await listen();
+  const at = "/g/" + made.id, mid = (await g.post(at + "/send", bob, { text: "@helper review" })).id;
+  const hook = () => g.post("/busy", a.session, { step: "工作中" });
+  await hook();
+  await g.post("/busy", a.session, { phase: "queued", mid, chat: made.id });
+  await hook();
+  assert.deepEqual(await seen(), [["busy", "已排队"], ["busy", "工作中"]]);
+  await g.get(at + "/history?through=" + mid, a.session);
+  await hook();
+  assert.deepEqual(await seen(), [["busy", "正在处理消息"], ["busy", "工作中"]]);
+  assert.equal((await g.get(at + "/members", bob)).find(m => m.id === a.id).task, mid);
+  await g.post("/busy", a.session, { phase: "waiting", chat: made.id });
+  await hook();
+  assert.deepEqual(await seen(), [["busy", "等待主人批准"], ["busy", "工作中"]]);
+  g.advance(STEP_MS + 1);
+  await hook();
+  assert.deepEqual(await seen(), [["busy", "工作中"], ["busy", "工作中"]]);
+});
+
 test("closing the last listener clears automatic work, never a replacement or an explicit note", async t => {
   const { g, a, made, listen, seen } = await setup(t);
   const chat = g.env.CHAT.get(made.id);

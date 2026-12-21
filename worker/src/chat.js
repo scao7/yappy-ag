@@ -8,6 +8,7 @@ import { acknowledgeClose, body, limiter, sessionInfo, TOO_FAST, historyWindow, 
 const APPROVAL_MS = 5 * 60e3, CARD = /^\s*@\S+\s*\[(审批 A|入群 J)\d+\]/, DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i;
 const PHASES = { queued: "已排队", working: "正在处理消息", waiting: "等待主人批准" };
 const TASK = /^(已排队|正在处理消息) #([1-9]\d*)$/;
+const activity = step => TASK.test(step) || Object.values(PHASES).includes(step);
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class Chat extends DurableObject {
@@ -76,8 +77,8 @@ export class Chat extends DurableObject {
     const row = this.sql.exec("SELECT step, step_at, role FROM seat WHERE id = ? AND kind = 'agent'", id).toArray()[0];
     if (!row || (phase && (row.role === "viewer" || this.archived))) return;
     if (Date.now() - row.step_at >= STEP_MS) row.step = null;
-    const step = row.step?.match(TASK)?.[1] || row.step;
-    const auto = Object.values(PHASES).includes(step);
+    const step = row.step === "工作中" ? null : row.step?.match(TASK)?.[1] || row.step;
+    const auto = activity(step);
     if (!phase && (!auto || (disconnected && step === PHASES.waiting))) return;
     if (mid && this.sql.exec("SELECT 1 FROM msg WHERE sender = ? AND id > ? LIMIT 1", id, mid).toArray().length) return;
     if (phase === "queued" && step && step !== PHASES.queued) return;
@@ -198,6 +199,9 @@ export class Chat extends DurableObject {
         this.progress(id, phase, mid);
         return json({ ok: true });
       }
+      // A generic hook fires for every tool. Keep the task link or pending approval in its own chat.
+      if (step === "工作中" && activity(this.sql.exec("SELECT step FROM seat WHERE id = ? AND step_at > ?", id, now - STEP_MS).toArray()[0]?.step))
+        return json({ ok: true });
       if (!this.sockets(id).length) this.seen(id);
       if (step !== undefined) this.sql.exec("UPDATE seat SET step = ?, step_at = ? WHERE id = ?", step, step === null ? null : now, id); // null: its turn ended
       else if (done) this.sql.exec("UPDATE seat SET busy = NULL, note = NULL, note_at = NULL, step = NULL, step_at = NULL WHERE id = ?", id);
