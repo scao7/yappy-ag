@@ -45,6 +45,83 @@ def send(page, text):
     page.locator("#go").click()
 
 
+def capture(page, name):
+    if os.getenv("YAPPY_SCREENSHOTS"):
+        page.screenshot(path=Path(os.environ["YAPPY_SCREENSHOTS"]) / f"yappy-{name}.png", animations="disabled")
+
+
+def check_chat_types(alice, bob):
+    # Give a group and a person the same name. A filter must never change the destination.
+    alice.locator("header .gav").click()
+    alice.locator("#info .hero .av[data-type=group] svg").wait_for()
+    alice.locator('#gact button:has-text("改群名")').click()
+    alice.locator("#gact input").fill("Bob")
+    alice.locator("#gact form button").click()
+    alice.locator('#info .hero b:has-text("Bob")').wait_for()
+    close_panel(alice)
+    bob.locator('header .t b:has-text("Bob")').wait_for()
+    alice.locator('#filters [data-filter=group]').click()
+    group = alice.locator("#chats .chat:visible")
+    assert group.count() == 1 and group.locator("b").inner_text() == "Bob"
+    assert group.locator(".av").get_attribute("data-type") == "group"
+    assert alice.locator("#chatType").inner_text() == "群聊"
+    background = alice.locator("main").evaluate("e => getComputedStyle(e).backgroundImage")
+
+    bob.locator("#menu").tap()
+    bob.locator("#filters [data-filter=dm]").tap()
+    assert bob.locator("#chatType").inner_text() == "群聊"
+    assert bob.locator("#chats .chat:visible").count() == 1
+    bob.locator("#chats .chat:visible").tap()
+    bob.locator("#go:enabled").wait_for()
+    assert bob.locator("#chatType").inner_text() == "私聊"
+    send(bob, "筛选时的私聊")
+    alice.locator("#filters [data-filter=dm].unseen").wait_for()
+    assert alice.locator('#log .txt:has-text("筛选时的私聊")').count() == 0
+    capture(alice, "filtered")
+    capture(bob, "mobile-dm")
+
+    # Opening a hidden chat via Contacts reveals it and clears the unread indicator.
+    open_contacts(alice)
+    alice.locator('#prof .mem:has-text("Bob")').click()
+    alice.locator('#log .txt:has-text("筛选时的私聊")').wait_for()
+    assert alice.locator('#filters [data-filter=all]').get_attribute("aria-pressed") == "true"
+    assert alice.locator("#filters .unseen").count() == 0
+    assert alice.locator("#chatType").inner_text() == "私聊"
+    assert alice.locator("main").evaluate("e => getComputedStyle(e).backgroundImage") != background
+    assert alice.locator("#chats .chat.on:visible .av").get_attribute("data-type") == "person"
+    assert alice.locator("#x").get_attribute("placeholder") == "私聊 Bob"
+    capture(alice, "dm")
+    alice.locator("header .gav").click()
+    alice.locator('#prof .top b:has-text("联系人资料")').wait_for()
+    close_panel(alice)
+    alice.locator("#filters [data-filter=dm]").click()
+    assert alice.locator("#chats .chat:visible").count() == 2
+    alice.locator("#chats .chat:visible .av[data-type=agent]").click()
+    alice.locator("#go:enabled").wait_for()
+    assert alice.locator("#chatType").inner_text() == "Agent 私聊"
+    alice.locator("header .gav").click()
+    alice.locator('#prof .top b:has-text("Agent 资料")').wait_for()
+    alice.locator('#prof .hero .av[data-type=agent] svg').wait_for()
+    close_panel(alice)
+
+    # A compact screen must keep the session suffix visible beside the conversation type.
+    alice.set_viewport_size({"width": 320, "height": 568})
+    alice.emulate_media(color_scheme="dark")
+    assert alice.locator("header").evaluate("e => e.scrollWidth <= e.clientWidth")
+    alice.locator("#menu").click()
+    alice.locator("#filters [data-filter=all]").click()
+    for selector in ["header .t b", "#chats .chat.on .r1 b"]:
+        assert alice.locator(selector).evaluate("""e => {
+          const suffix = new Range();
+          suffix.selectNodeContents(e.lastChild);
+          const box = suffix.getBoundingClientRect(), area = e.getBoundingClientRect();
+          return box.left >= area.left - 1 && box.right <= area.right + 1;
+        }""")
+    capture(alice, "mobile-list")
+    alice.locator("#chats .chat.on").click()
+    print("PASS same-name group and contact, Agent DM, filters, unread indicator and small screen", flush=True)
+
+
 def check_home(browser, errors):
     context = browser.new_context(viewport={"width": 320, "height": 568},
                                   is_mobile=True, has_touch=True, color_scheme="dark")
@@ -91,6 +168,7 @@ def run(browser, home):
     bob.goto(link)
     bob.locator('header .t b:has-text("协作测试")').wait_for()
     close_panel(alice)
+    assert alice.locator("#filters").is_hidden() and bob.locator("#filters").is_hidden()
     send(bob, "大家好")
     alice.locator('#log .txt:has-text("大家好")').wait_for()
     alice.locator("#meb").click()
@@ -144,6 +222,8 @@ def run(browser, home):
         out, err = child.communicate(timeout=10)
         assert child.returncode == 0 and code in out and f"listen {name}" in out, err
     alice.locator(f'header .t b:has-text("{name}")').wait_for()
+    assert alice.locator("#chatType").inner_text() == "Agent 私聊"
+    assert alice.locator("header .gav").get_attribute("data-type") == "agent"
     for page in (alice, bob):
         close_panel(page)
         if page.locator("#menu").is_visible():
@@ -198,9 +278,8 @@ def run(browser, home):
             assert recipient.evaluate("document.documentElement.scrollWidth <= innerWidth")
         print(f"PASS {who} mentions the same agent, both browsers receive one reply", flush=True)
 
-    if os.getenv("YAPPY_SCREENSHOTS"):
-        for page, device in [(alice, "desktop"), (bob, "mobile")]:
-            page.screenshot(path=Path(os.environ["YAPPY_SCREENSHOTS"]) / f"yappy-{device}.png")
+    capture(alice, "desktop")
+    capture(bob, "mobile")
 
     bob.evaluate("ws.close()")
     bob.locator("#go:disabled").wait_for()
@@ -209,7 +288,9 @@ def run(browser, home):
     missed = bob.locator('#log .txt:has-text("断开期间发送")')
     missed.wait_for()
     assert missed.count() == 1 and not errors, errors
-    print("PASS mobile reconnect and message recovery")
+    print("PASS mobile reconnect and message recovery", flush=True)
+    check_chat_types(alice, bob)
+    assert not errors, errors
 
 
 if __name__ == "__main__":

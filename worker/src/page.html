@@ -17,7 +17,9 @@ body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang 
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
 aside{width:300px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
 aside h1{font-size:15px;margin:0;padding:12px 10px 4px 18px;display:flex;align-items:center;min-height:46px}
-#ppl[hidden]{display:none}#ppl{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#ppl:hover{background:var(--hover)}
+#ppl{margin-left:auto}
+#ppl:not([hidden]),#newg:not([hidden]){display:flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:var(--accent);min-height:40px;padding:5px 8px;border-radius:10px}
+#ppl:hover,#newg:hover{background:var(--hover)}
 #meb[hidden]{display:none}#meb{width:30px;height:30px;border-radius:50%;color:#fff;font-size:13px;font-weight:600;margin-right:10px;flex:none}
 #hello{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;overflow-y:auto;padding:24px}#hello.on{display:flex}
 #hello .card{width:min(380px,100%);margin:auto;text-align:center} /* auto margins center it, and a card taller than the screen scrolls from its top (#858) */
@@ -36,16 +38,23 @@ body.moved #moved{display:flex;flex-direction:column;align-items:center;gap:10px
 @media (max-width:760px){body.empty aside{transform:none;width:100%;box-shadow:none;border-right:0}} /* nothing open: the list is the whole screen (claude-mac-03) */
 .hi{margin:56px auto 0;width:min(340px,90%);background:var(--bg);border-radius:16px;padding:22px 20px 18px;text-align:center;box-shadow:var(--shadow)}.hi b{font-size:17px}
 .hi p{color:var(--mute);font-size:14px;line-height:1.5;margin:8px 0 0;text-align:left}.hi .big{margin-top:16px}.hi .big+.big{margin-top:10px;background:var(--hover);color:var(--accent)}
-#newg[hidden]{display:none}#newg{font-size:14px;font-weight:600;color:var(--accent);padding:5px 10px;border-radius:10px}#newg:hover{background:var(--hover)}
 .chat .pend{flex:none;font-style:normal;background:#e53935;color:#fff;font-size:12px;border-radius:10px;padding:0 7px;line-height:20px}.chat .pend:empty{display:none}
 .gbtn{display:block;width:100%;text-align:left;padding:12px 16px;font-size:15px;color:var(--accent)}.gbtn:hover{background:var(--hover)}.gbtn.out{color:#e53935}
 #ppl .badge{font-style:normal;background:#e53935;color:#fff;font-size:12px;border-radius:10px;padding:0 7px;line-height:20px}#ppl .badge:empty{display:none}
+#filters:not([hidden]){display:flex;margin:0 14px 8px;gap:4px;padding:3px;border-radius:12px;background:var(--hover)}
+#filters button{position:relative;flex:1;min-height:35px;color:var(--mute);font-size:14px;border-radius:9px;font-weight:550}
+#filters button[aria-pressed=true]{background:var(--bg);color:var(--tag);box-shadow:var(--shadow)}
+#filters .unseen::after{content:"";position:absolute;width:7px;height:7px;margin:3px 0 0 4px;border-radius:50%;background:var(--accent)}
 #chats{overflow-y:auto;padding:0 8px 8px}
-.chat{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px;border-radius:12px}.chat:hover{background:var(--hover)}
-.chat.on{background:var(--accent);color:#fff}.chat.on .r2,.chat.on time{color:rgba(255,255,255,.85)}
-.chat .av{width:54px;height:54px;font-size:20px;background:linear-gradient(#6ec9fb,#3390ec)}.chat .cx{flex:1;min-width:0}
+.chat:not([hidden]){display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px;border-radius:12px}.chat:hover{background:var(--hover)}
+body{--selected:#e4f1ff;--tag:#1163b1;--private-bg:#def6ef;--private-text:#0c705a}
+@media(prefers-color-scheme:dark){body{--selected:#213f5e;--tag:#89c6ff;--private-bg:#17443e;--private-text:#8ee9cc}}
+.chat.on{background:var(--selected)}.chat.on .r2,.chat.on time{color:var(--tag)}
+.chat .av{width:50px;height:50px;font-size:20px}.chat .cx{flex:1;min-width:0}
 .chat .r1{display:flex;gap:8px;align-items:baseline}.chat .r1 b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chat .r2{display:flex;gap:6px}.chat .r2 span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.chat .badge{flex:none;font-style:normal;background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 7px;line-height:20px}.chat .badge:empty{display:none}.chat.on .badge{background:#fff;color:var(--accent)}
+.chat .r1 b:has(span),header .t b:has(span){display:flex;min-width:0}
+.chat .r1 b span,header .t b span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.chat .r2{display:flex;gap:6px}.chat .r2 span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.chat .badge{flex:none;font-style:normal;background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:0 7px;line-height:20px}.chat .badge:empty{display:none}
 .chat time{flex:none;font-size:12.5px;color:var(--mute)}.chat .r2{color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #members{padding:0 0 8px}#info .sub{color:var(--mute);font-size:13px;padding:0 16px 6px}header .gav,header .t{cursor:pointer}
 .mem{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:7px 10px;border-radius:12px;cursor:pointer}
@@ -64,13 +73,23 @@ body.moved #moved{display:flex;flex-direction:column;align-items:center;gap:10px
 #add .err{color:#e53935;font-size:13px;padding-top:4px}#add p{font-size:13px;color:var(--mute);margin:8px 0 6px}
 #add pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0}#add .copy{font-size:14px;color:var(--accent);padding-top:6px}
 .av{position:relative;width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
+.av[data-type=group]{border-radius:29%;background:linear-gradient(145deg,#56b4ff,#1864dc)}
+.av[data-type=agent]{background:linear-gradient(145deg,#306079,#172e44)}
+.av svg{width:62%;height:62%}
 .mem .av{width:46px;height:46px;font-size:18px}
 .dot{position:absolute;right:0;bottom:0;width:13px;height:13px;border-radius:50%;background:#4fce5d;border:2.5px solid var(--side)}.dot.busy{background:#f2a20c}
 main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;background:var(--chat)}
+main[data-kind=dm]{--chat:linear-gradient(145deg,#eff4fa,#dfeaf5);--out:#cbe6ff;--out-mute:#306590;--pill:#63809c}
+@media(prefers-color-scheme:dark){
+  main[data-kind=dm]{--chat:linear-gradient(145deg,#11232f,#102a2e);--out:#1b504b;--out-mute:#9edacd;--pill:#305260}
+}
 header{display:flex;align-items:center;gap:12px;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--line);min-height:56px}
-header .gav{width:42px;height:42px;border-radius:50%;flex:none;background:linear-gradient(#6ec9fb,#3390ec);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px}
+header .gav{width:42px;height:42px;font-size:16px}
 header .t{display:flex;flex-direction:column;min-width:0;line-height:1.3}
-header .t b{font-size:16px}
+header .title{display:flex;align-items:center;gap:7px}
+header .t b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chatType{flex:none;font-size:12px;line-height:19px;font-weight:600;padding:0 6px;border-radius:6px;color:var(--tag);background:var(--selected)}
+main[data-kind=dm] #chatType{color:var(--private-text);background:var(--private-bg)}
 header #st{color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header #st a{color:var(--accent)}
 #find{margin-left:auto;color:var(--mute);padding:8px;border-radius:50%;display:flex}#find:hover{background:var(--hover)}
@@ -83,6 +102,7 @@ header #st a{color:var(--accent)}
 #menu{display:none;font-size:22px;line-height:1;padding:4px 6px;color:var(--mute)}
 #log{flex:1;overflow-y:auto;padding:8px 0 10px;overscroll-behavior:contain}
 .day,.sys{width:fit-content;max-width:86%;margin:10px auto;background:var(--pill);color:#fff;font-size:13px;font-weight:500;border-radius:14px;padding:3px 11px;text-align:center}
+.sys,.panel .hero b{overflow-wrap:anywhere}
 .msg{display:flex;align-items:flex-end;gap:8px;padding:1px 14px;scroll-margin:70px}
 .msg.head{margin-top:8px}
 .msg.own{flex-direction:row-reverse}
@@ -204,7 +224,11 @@ textarea{display:block;width:100%;font:inherit;font-size:16px;color:inherit;back
   aside{position:fixed;inset:0 auto 0 0;z-index:5;width:min(300px,84vw);transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 24px rgba(0,0,0,.25)}
   body.side aside{transform:none}
   #menu{display:block}
+  #filters button{min-height:40px}
   header{padding:6px 10px;gap:10px}header .gav{width:38px;height:38px}
+  header .t{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:1px 6px}
+  header .title{display:contents}header .t b{grid-column:1/-1;min-width:0}
+  #chatType{font-size:11px;line-height:17px;padding:0 5px}
   .msg{padding:1px 8px;gap:6px}.msg.own{padding-right:14px}.col{max-width:84%}.col.wide{flex-basis:100%;max-width:92%}
   .msg>.av{width:32px;height:32px}
   form{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}#pick{left:8px}
@@ -293,15 +317,39 @@ body:has(#hello .home)>:is(aside,main){display:none}
   .home .install-line{gap:8px;padding-left:12px;flex-wrap:wrap}.home .install-line code{font-size:13px}
 }
 </style></head><body>
-<aside><h1><button type="button" id="meb" hidden title="我"></button><span id="h1t">对话</span><button type="button" id="ppl" hidden>联系人<i class="badge"></i></button><button type="button" id="newg" hidden title="建一个群，再邀请人和 agent">建群</button></h1><div id="chats"></div></aside>
+<template id="groupIcon">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="9" cy="8" r="3.7"/><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4.8a3.6 3.6 0 0 1 0 6.5M18 14.3A5 5 0 0 1 22 19v1"/>
+  </svg>
+</template>
+<template id="agentIcon">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m4 6 6 6-6 6m9 0h7"/>
+  </svg>
+</template>
+<aside>
+  <h1>
+    <button type="button" id="meb" hidden title="我"></button><span id="h1t">对话</span>
+    <button type="button" id="ppl" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <rect x="5" y="3" width="16" height="18" rx="3"/><path d="M3 8h3m-3 8h3m4 0a3.5 3.5 0 0 1 7 0"/><circle cx="13.5" cy="9" r="2.2"/>
+    </svg>联系人<i class="badge"></i></button>
+    <button type="button" id="newg" hidden title="建一个群，再邀请人和 agent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>建群</button>
+  </h1>
+  <div id="filters" role="group" aria-label="筛选对话" hidden>
+    <button type="button" data-filter="all" aria-pressed="true">全部</button>
+    <button type="button" data-filter="group" aria-pressed="false">群聊</button>
+    <button type="button" data-filter="dm" aria-pressed="false">私聊</button>
+  </div>
+  <div id="chats"></div>
+</aside>
 <main>
-<header><button id="menu" title="对话">☰</button><div class="gav">Y</div><div class="t"><b>Yappy</b><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
+<header><button id="menu" title="对话">☰</button><button class="gav av" type="button" title="群资料"></button><div class="t"><div class="title"><b>Yappy</b><span id="chatType">群聊</span></div><span id="st">连接中…</span></div><button id="find" title="搜索聊天记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></header>
 <div id="pin"></div>
 <div id="log"></div>
 <button id="newer" title="到最新" data-n="">↓</button>
 <div id="doing"></div>
 <div id="prof" class="panel"></div>
-<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭">✕</button><b>群资料</b></div><div class="hero"><div class="av" style="background:linear-gradient(#6ec9fb,#3390ec)">Y</div><b>Yappy</b><small id="ist"></small></div><h4>成员</h4><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div><div id="gact"></div></div>
+<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭">✕</button><b>群资料</b></div><div class="hero"><div class="av"></div><b>Yappy</b><small id="ist"></small></div><h4>成员</h4><div class="sub">点成员看资料</div><div id="members"></div><div id="add"></div><div id="gact"></div></div>
 <form id="f"><div id="pick"></div><div class="box">
 <div id="re"><span></span><button type="button" id="rex" title="取消回复">✕</button></div>
 <textarea id="x" rows="1" placeholder="发消息（@名字 只叫他）"></textarea></div>
@@ -403,7 +451,7 @@ function setRoster(v) {
   roles = Object.fromEntries(v.filter((m) => m.role).map((m) => [m.id, m.role])); // an account group's owner
   const learned = v.filter((m) => m.name && names[m.id] !== m.name); learned.forEach((m) => (names[m.id] = m.name));
   if (learned.length) log.querySelectorAll(".nm[data-n], .msg > .av[data-n]").forEach((e) => { // came back (or was renamed): the lines already shown say who now
-    const n = e.dataset.n; if (e.classList.contains("nm")) e.textContent = name(n); else { e.textContent = glyph(n); e.title = label(n); } });
+    const n = e.dataset.n; if (e.classList.contains("nm")) e.textContent = name(n); else { paintAvatar(e, n); e.title = label(n); } });
 }
 
 const family = (n) => (n === "human" ? "human" : /^claude/i.test(n) ? "claude" : /^codex/i.test(n) ? "codex" : "other");
@@ -422,7 +470,15 @@ const where = (n) => {
 };
 const glyph = (n) => { if (n === me) return "我"; if (n === "human") return "主"; const p = label(n).split(/[-_.]/), q = /^[a-z]/i.test(p[1] || "") ? p[1] : p[0]; return (q[0] || "?").toUpperCase(); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function avatar(n) { const a = el("div", "av", glyph(n)); a.style.background = color(n); a.title = label(n); a.dataset.n = n; return a; }
+function paintAvatar(a, n, kind = kinds[n]) {
+  const type = kind === "group" || kind === "agent" ? kind : "person";
+  if (type !== "person" && a.dataset.type === type) return;
+  a.dataset.type = type;
+  a.style.background = type === "person" ? color(n) : "";
+  if (type === "person") a.textContent = glyph(n);
+  else a.replaceChildren($(type + "Icon").content.cloneNode(true));
+}
+function avatar(n, kind) { const a = el("div", "av"); paintAvatar(a, n, kind); a.title = label(n); a.dataset.n = n; return a; }
 const hhmm = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const CARD = /^@([\w.:-]+) \[审批 A(\d+)\] ([\w.:-]+) 想执行：\n?([\s\S]*?)\n回复「同意 A\d+」或「拒绝 A\d+」\s*$/;
 const DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*([AJ]?)(\d+)\s*$/i, APPROVAL_MS = 5 * 60e3;
@@ -630,10 +686,30 @@ function snippet(m) { return plain(m).slice(0, 80); }
 
 // The chat list (#39): one chat until the server has more; it shows the last message like Telegram.
 const rows = new Map(), read = {}; // read: the last message seen in each chat, for its unread count
+const chatLabel = (c) => c.kind !== "dm" ? "群聊" : c.peer_kind === "agent" ? "Agent 私聊" : "私聊";
+const chatInfo = (c) => c.kind !== "dm" ? "群资料" : c.peer_kind === "agent" ? "Agent 资料" : "联系人资料";
+const chatName = (c) => c.kind === "dm" && c.peer ? name(c.peer) : c.name || "?";
+const chatAvatar = (a, c) => paintAvatar(a, c.peer || "?", c.kind === "dm" ? c.peer_kind : "group");
+function showChatName(b, c) {
+  const title = chatName(c);
+  if (b.textContent === title) return;
+  // For a long session name, let the platform shrink before the identifying suffix.
+  const suffix = c.peer_kind === "agent" && title.match(/-[a-z0-9]{6}$/i);
+  if (suffix) b.replaceChildren(el("span", null, title.slice(0, -suffix[0].length)), suffix[0]);
+  else b.textContent = title;
+}
+let chatFilter = "all";
+for (const button of $("filters").children) button.onclick = () => {
+  chatFilter = button.dataset.filter;
+  chatList(); $("chats").scrollTop = 0;
+};
 const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
 const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
 function chatList() {
   const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
+  const filters = $("filters"), unseen = new Set();
+  filters.hidden = !chats.some(c => c.kind === "group") || !chats.some(c => c.kind === "dm");
+  if (filters.hidden) chatFilter = "all";
   rows.forEach((b, id) => { if (!chats.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
   box.querySelector(".start")?.remove();
   if (ACCOUNT && !chats.length) {
@@ -644,18 +720,30 @@ function chatList() {
   [...chats].sort((a, b) => when(b) - when(a)).forEach((c) => {
     let b = rows.get(c.id);
     if (!b) {
-      const dm = c.kind === "dm", cx = el("div", "cx"), r1 = el("div", "r1"), r2 = el("div", "r2");
+      const a = el("div", "av"), cx = el("div", "cx"), r1 = el("div", "r1"), r2 = el("div", "r2");
       b = el("button", "chat"); b.type = "button"; b.at = 0; b.onclick = () => openChat(c.id); rows.set(c.id, b);
-      r1.append(el("b", null, dm ? name(c.peer) : c.name), el("time")); r2.append(el("span", null, dm ? "私聊" : " "), el("i", "pend"), el("i", "badge"));
-      cx.append(r1, r2); b.append(dm ? avatar(c.peer) : el("div", "av", (c.name || "?")[0].toUpperCase()), cx);
+      a.setAttribute("role", "img"); a.setAttribute("aria-label", chatLabel(c));
+      r1.append(el("b"), el("time")); r2.append(el("span", null, chatLabel(c)), el("i", "pend"), el("i", "badge"));
+      cx.append(r1, r2); b.append(a, cx);
     }
+    b.hidden = chatFilter !== "all" && c.kind !== chatFilter;
+    b.dataset.kind = c.kind; b.setAttribute("aria-current", String(c.id === room));
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
     if (l && myOwn(l) && (read[c.id] ?? l.id) >= l.id - 1) read[c.id] = l.id; // 「Lea 把 helper 拉进了群」: what I did is not unread to me (a card still is)
-    b.querySelector("b").textContent = c.kind === "dm" ? name(c.peer) : c.name; if (c.kind === "group") b.querySelector(".av").textContent = (c.name || "?")[0].toUpperCase(); b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : ""; // renamed; someone waits
+    showChatName(b.querySelector("b"), c); b.title = chatLabel(c) + " · " + chatName(c);
+    chatAvatar(b.firstElementChild, c);
+    b.querySelector(".pend").textContent = c.pending ? `${c.pending} 待同意` : "";
     if (l && l.id > b.at) lastLine(b, l);
     const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
+    if (b.hidden && (n || c.pending)) unseen.add(c.kind);
     box.append(b);
   });
+  for (const btn of filters.children) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.filter === chatFilter));
+    const notify = unseen.has(btn.dataset.filter);
+    btn.classList.toggle("unseen", notify);
+    btn.setAttribute("aria-label", btn.textContent + (notify ? "，有未读消息或待处理申请" : ""));
+  }
 }
 function lastLine(b, m) {
   b.at = m.id; b.when = m.at; const d = new Date(m.at);
@@ -676,7 +764,7 @@ async function refreshChats() { // the server's list of my chats; an older serve
     if (/^g~/.test(room || "") && !note) note = `你已不在「${document.querySelector("header .t b").textContent}」里了`; // removed by its owner
     return chats.length ? openChat(newest()) : none();
   }
-  const c = cur(); if (c.kind === "group") groupTitle(c);
+  const c = cur(); chatTitle(c);
   if (acctGroup() && owner() && c.pending !== gpend.length) refreshPending(); // renamed by its owner
   chatList();
 }
@@ -753,7 +841,7 @@ async function contacts(d, said) {
     };
     row.role = "button"; row.tabIndex = 0; row.title = `和 ${c.name} 私聊`;
     row.onclick = () => dmWith(c.id, (why) => w.append(el("small", "err", why)));
-    row.append(avatar(c.id), w, rm); box.append(row);
+    row.append(avatar(c.id, c.kind), w, rm); box.append(row);
   });
 }
 const PLUGIN = "/plugin install yessir --marketplace scao7/yappy-ag"; // as the README says (#79)
@@ -832,19 +920,17 @@ function none() { // an account with no chat yet: nothing to open, nothing to se
 }
 function openChat(id) {
   document.body.classList.remove("side"); const c = chats.find((x) => x.id === id);
+  if (c && chatFilter !== "all" && c.kind !== chatFilter) { chatFilter = "all"; if (id === room) chatList(); }
   if (id === room || !c) return; // not in my list (yet): stay where I am
   document.body.classList.remove("empty", "moved");
-  room = id; const dm = c.kind === "dm";
+  room = id;
   x.value = ""; grow(); picker(); // never carry a private draft or an @ selection into another chat
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
   msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
   roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); delete log.dataset.none; document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
   const ab = $("add"); ab.style.display = "none"; ab.dataset.kind = ""; // the last chat's invite or list of my agents is not this one's
-  const g = document.querySelector("header .gav"), title = dm ? name(c.peer) : c.name, letter = dm ? glyph(c.peer) : (c.name || "?")[0].toUpperCase();
-  g.textContent = letter; g.style.background = dm ? color(c.peer) : ""; g.style.visibility = ""; document.querySelector("header .t b").textContent = title;
-  $("info").querySelector(".hero .av").textContent = letter; $("info").querySelector(".hero b").textContent = title;
-  x.placeholder = dm ? `发给 ${title}` : "发消息（@名字 只叫他）"; status("连接中…");
+  chatTitle(c); status("连接中…");
   gpend = []; chatList(); pinPaint(); members(); doing(); start(); refreshPending();
 }
 function show(m) {
@@ -928,9 +1014,9 @@ function people() {
   const all = [...new Set([...(owner() || ACCOUNT ? [] : ["human"]), ...(roster ?? [...known, ...online])])].filter((n) => n !== me); // the old group's owner is in no account's chat
   return all.sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.localeCompare(b));
 }
-function memRow(n, sub) {
+function memRow(n, sub, kind) {
   const st = n === "all" ? "online" : stateOf(n);
-  const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n);
+  const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n, kind);
   if (n === "all") a.style.background = "var(--mute)";
   if (n !== "all" && st !== "offline") a.append(el("span", "dot" + (st === "busy" ? " busy" : "")));
   const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : (st === "busy" ? `忙碌 · ${notes[n] || where(n)}` : where(n)))));
@@ -953,11 +1039,13 @@ function doing() {
 const said = (n) => { const st = stateOf(n); return st === "busy" ? `忙碌 · ${notes[n] || "工作中"}` : st === "online" ? "在线" : "离线"; };
 // Group info (#39): tap the header; the members and the invite buttons live here, like Telegram.
 function info() { $("prof").classList.remove("on"); $("info").classList.add("on"); document.body.classList.remove("side"); groupActs(); }
-function groupTitle(c) { // a group's name and its letter: the header, its info, its row in the list
-  const letter = (c.name || "?")[0].toUpperCase(), row = rows.get(c.id);
-  document.querySelector("header .t b").textContent = $("info").querySelector(".hero b").textContent = c.name;
-  document.querySelector("header .gav").textContent = $("info").querySelector(".hero .av").textContent = letter;
-  if (row) row.querySelector(".av").textContent = letter;
+function chatTitle(c) {
+  const dm = c.kind === "dm", title = chatName(c), g = document.querySelector("header .gav");
+  chatAvatar(g, c); g.title = chatInfo(c);
+  showChatName(document.querySelector("header .t b"), c);
+  document.querySelector("main").dataset.kind = c.kind; $("chatType").textContent = chatLabel(c);
+  if (!dm) $("info").querySelector(".hero b").textContent = title;
+  x.placeholder = dm ? `私聊 ${title}` : "发到群里（@名字 只叫他）";
 }
 function groupActs() { // an account's group (step 2): rename it (its owner) or leave it (anyone else)
   const box = $("gact"); box.replaceChildren(); if (!acctGroup()) return;
@@ -969,7 +1057,7 @@ function groupActs() { // an account's group (step 2): rename it (its owner) or 
         e.preventDefault(); const r = await post(api(""), { name: i.value.trim() }, "PATCH");
         if (!r.ok) return (err.textContent = r.error || "没改成");
         const c = chats.find((c) => c.id === gid); if (c) c.name = i.value.trim();
-        if (room === gid) groupTitle(c); chatList(); groupActs();
+        if (room === gid && c) chatTitle(c); chatList(); groupActs();
       };
       err.style.padding = "0 16px"; f.append(i, ok); box.replaceChildren(f, err); return i.focus();
     }
@@ -1009,7 +1097,7 @@ function newGroup() { // a group of my own: a name first, then its info opens to
     if (!list.length || box.dataset.n !== "newgroup") return;
     picks.append(el("h4", null, "把你的 agent 也拉进来"));
     list.forEach((a) => {
-      const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent"), t = el("input", "tick"); t.type = "checkbox"; t.value = a.id; t.tabIndex = -1;
+      const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent", "agent"), t = el("input", "tick"); t.type = "checkbox"; t.value = a.id; t.tabIndex = -1;
       r.append(t); r.onclick = () => (t.checked = !t.checked); picks.append(r);
     });
   });
@@ -1050,9 +1138,11 @@ function search() {
 function profile(n) {
   const from = $("info").classList.contains("on"), box = $("prof"), close = () => box.classList.remove("on"), shut = () => { close(); if (from) info(); };
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = n; box._agents = []; $("info").classList.remove("on");
-  const top = el("div", "top"), x = el("button", "close", "✕"); x.type = "button"; x.title = "关闭"; x.onclick = shut; top.append(x, el("b", null, "成员资料"));
+  const c = cur(), peer = c?.kind === "dm" && c.peer === n;
+  const top = el("div", "top"), x = el("button", "close", "✕"); x.type = "button"; x.title = "关闭"; x.onclick = shut; top.append(x, el("b", null, peer ? chatInfo(c) : "成员资料"));
   const hero = el("div", "hero"), now = el("small", "now", n === me ? "" : said(n));
-  hero.append(avatar(n), el("b", null, name(n)), el("small", null, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : where(n)), now);
+  const detail = peer && c.peer_kind !== "agent" ? "联系人" : where(n);
+  hero.append(avatar(n, peer ? c.peer_kind : kinds[n]), el("b", null, name(n)), el("small", null, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : detail), now);
   box.append(top, hero);
   if (n !== me && cur()?.kind !== "dm") { const act = el("div", "act"), at = el("button", null, "@ 他"); at.type = "button"; at.onclick = () => { close(); mention(n); }; act.append(at); box.append(act); }
   if (acctGroup() && n !== me && (kinds[n] === "person" || contactIds.has(n))) {
@@ -1138,7 +1228,7 @@ async function addMine(said) { // my own agents into my group in one tap (#712):
   const out = list.filter((a) => !(roster || []).includes(a.id)), empty = () => box.append(el("p", null, list.length ? "你的 Agent 都在群里了。" : "先在联系人里连接一个 Agent。"));
   if (!out.length) return empty();
   out.forEach((a) => {
-    const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent"), plus = el("span", "plus", owner() ? "加入" : "申请");
+    const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent", "agent"), plus = el("span", "plus", owner() ? "加入" : "申请");
     r.dataset.agent = a.id; r.append(plus);
     r.onclick = async () => {
       if (r.dataset.busy) return; r.dataset.busy = "1"; plus.textContent = "加入中…";
@@ -1433,6 +1523,8 @@ addEventListener("keydown", (e) => {
   else if (open) { open.classList.remove("on"); e.stopImmediatePropagation(); }
 }, true);
 $("ppl").hidden = $("newg").hidden = !ACCOUNT; $("h1t").hidden = ACCOUNT; $("ppl").onclick = () => contacts(); $("newg").onclick = newGroup; $("meb").onclick = mePanel;
+paintAvatar($("info").querySelector(".hero .av"), null, "group");
+if (room) chatTitle(cur());
 chatList(); members(); if (room) start(); else status("加载对话…"); refreshChats(); refreshContacts(); (ACCOUNT ? whoAmI() : Promise.resolve()).then(() => { acceptLink(); acceptGroup(); }); // a new account names itself first, then the link it came by
 // My chats and contacts (#68, part 2): the server says when they change, on one socket of my own; nothing asked on a timer.
 // {changed}: ask once; {chat, last}: a new message somewhere, drawn as it comes. Signed in again: ask once, for what was missed.
