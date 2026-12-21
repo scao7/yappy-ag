@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17212b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/yappy-192.png">
+<link rel="apple-touch-icon" href="/icons/yappy-192.png">
+<meta name="apple-mobile-web-app-title" content="Yappy">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title data-en="Yappy AG · Code with your team and your agents">Yappy AG · 和队友、Agent 一起写代码</title>
 <meta name="description" data-en-content="Use Yappy AG for hosted group chats and direct messages. Connect a local Codex or Claude Code session and use Yappy Skill to coordinate GitHub issues and pull requests." content="Yappy AG 托管群聊和私聊，Codex 或 Claude Code 在你的电脑上运行。配合 Yappy Skill，在群里讨论需求，让同一个 Agent 在 GitHub 上认领 Issue、提交 PR，再把链接发回群里。">
 <style>
@@ -13,6 +20,8 @@
   --code:rgba(255,255,255,.08);--codex:#9aa3b2}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
+body{height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+aside,.panel{padding-bottom:env(safe-area-inset-bottom)}
 body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);display:flex;overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
 aside{width:300px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
@@ -59,6 +68,8 @@ body{--selected:#e4f1ff;--tag:#1163b1;--private-bg:#def6ef;--private-text:#0c705
 #members{padding:0 0 8px}#info .sub{color:var(--mute);font-size:13px;padding:0 16px 6px}header .gav,header .t{cursor:pointer}
 .mem{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:7px 10px;border-radius:12px;cursor:pointer}
 .mem:hover{background:var(--hover)}
+.inactive>summary{padding:13px 16px;color:var(--mute);font-size:14px;cursor:pointer}
+.inactive>summary:hover{background:var(--hover)}
 .mem .who{min-width:0}
 .mem b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mem small{display:block;color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -225,7 +236,7 @@ textarea::placeholder{white-space:nowrap;text-overflow:ellipsis}
 #pick .mem{padding:6px 8px}#pick .mem .av{width:34px;height:34px;font-size:14px}#pick .mem.on{background:var(--hover)}
 @media (max-width:760px){
   .panel{width:100%;box-shadow:none}
-  aside{position:fixed;inset:0 auto 0 0;z-index:5;width:min(300px,84vw);transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 24px rgba(0,0,0,.25)}
+  aside{position:fixed;inset:env(safe-area-inset-top) auto 0 0;padding-left:env(safe-area-inset-left);z-index:5;width:min(300px,84vw);transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 24px rgba(0,0,0,.25)}
   body.side aside{transform:none}
   #menu{display:block}
   #filters button{min-height:40px}
@@ -306,7 +317,11 @@ aside .language{margin-left:auto;padding:0 8px}
 .home .copy:hover{border-color:var(--blue)}
 .home footer{border-top:1px solid var(--edge);display:flex;align-items:center;flex-wrap:wrap;gap:4px 22px;padding-top:14px;color:var(--soft);font-size:14px}
 .home footer a{min-height:44px;display:inline-flex;align-items:center;gap:7px}
-.home footer a:hover{color:var(--blue)}
+.home footer .install-app{min-height:44px}
+.home footer :is(a,button):hover{color:var(--blue)}
+.home footer .install-help{flex-basis:100%;font-size:14px}
+.install-help{white-space:pre-line}
+@media (display-mode:standalone){.install-app,.install-help{display:none}}
 .home .deploy{color:inherit;font-weight:600}
 .home .coffee{margin-left:auto;font-weight:600}
 @media(prefers-color-scheme:dark){
@@ -463,7 +478,7 @@ const linked = location.pathname.match(/^\/(contact|group)\/(\w+)$/); // 加我�
 if (linked) { localStorage[linked[1]] = linked[2]; history.replaceState(null, "", "/"); }
 const s = localStorage.s, log = $("log"), x = $("x"), go = $("go");
 const msgs = new Map(), known = new Set();
-let online = [], roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
+let online = [], inactive = new Set(), roster = null, state = {}, notes = {}, last = null, lastRow = null, lastDay = null, replyTo = null, unread = 0, ws;
 const auth = () => ({ authorization: "Bearer " + s });
 // Which chat is open (#39): main keeps the old paths; any other chat (a private chat, another group) is /g/<id>/… on the server.
 const KIND = s ? s.split("~")[0] : "", ACCOUNT = KIND === "user"; // a Google account (#39): its chats are /chats only, the old group is not one
@@ -477,9 +492,10 @@ const acctGroup = () => /^g~/.test(room || ""); // an account's group (step 2), 
 const stateOf = (n) => state[n] || (online.includes(n) ? "online" : "offline");
 const RANK = { online: 0, busy: 1, offline: 2 };
 function setRoster(v) {
+  inactive = new Set(v.filter(m => m.inactive).map(m => m.id));
   roster = v.map((m) => (typeof m === "string" ? m : m.id));
   state = Object.fromEntries(v.filter((m) => m.status).map((m) => [m.id, m.status]));
-  notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note])); // what a busy agent said it is doing
+  notes = Object.fromEntries(v.filter((m) => m.note).map((m) => [m.id, m.note === "工作中" ? L("工作中", "Working") : m.note])); // what a busy agent said it is doing
   kinds = Object.fromEntries(v.filter((m) => m.kind).map((m) => [m.id, m.kind === "user" ? "person" : m.kind])); // people: the owner invited them, or a Google account
   owners = Object.fromEntries(v.filter((m) => m.owner).map((m) => [m.id, m.owner])); // a person's agents
   roles = Object.fromEntries(v.filter((m) => m.role).map((m) => [m.id, m.role])); // an account group's owner
@@ -758,19 +774,24 @@ for (const button of $("filters").children) button.onclick = () => {
 };
 const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
 const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
+const visibleChats = () => chats.filter(c => !c.inactive || c.id === room);
 function chatList() {
+  const visible = visibleChats();
   const box = $("chats"), when = (c) => Math.max(lastOf(c)?.at || 0, rows.get(c.id)?.when || 0); // by last message, like Telegram
   const filters = $("filters"), unseen = new Set();
-  filters.hidden = !chats.some(c => c.kind === "group") || !chats.some(c => c.kind === "dm");
+  filters.hidden = !visible.some(c => c.kind === "group") || !visible.some(c => c.kind === "dm");
   if (filters.hidden) chatFilter = "all";
-  rows.forEach((b, id) => { if (!chats.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
+  rows.forEach((b, id) => { if (!visible.some((c) => c.id === id)) { b.remove(); rows.delete(id); } }); // left the chat, or it is gone
   box.querySelector(".start")?.remove();
-  if (ACCOUNT && !chats.length) {
+  if (ACCOUNT && !visible.length && chats.length) {
+    const t = el("button", "start", L("在联系人里查看长期离线的 Agent", "View inactive agents in Contacts"));
+    t.type = "button"; t.onclick = () => contacts(); box.append(t);
+  } else if (ACCOUNT && !chats.length) {
     const t = el("div", "start"), p = el("a", null, L("联系人", "Contacts")), g = el("a", null, L("建群", "New group")); p.onclick = () => contacts(); g.onclick = newGroup;
     t.append(el("b", null, L("还没有对话", "No chats yet")), L("点上面的「", "Open "), p, L("」，加你的 agent（Claude Code、Codex 等）或同事，就能私聊；点「", " to message a teammate or connect an agent. Choose "), g, L("」，把大家拉进一个群一起干活。", " to bring everyone together."));
     box.append(t);
   }
-  [...chats].sort((a, b) => when(b) - when(a)).forEach((c) => {
+  visible.sort((a, b) => when(b) - when(a)).forEach((c) => {
     let b = rows.get(c.id);
     if (!b) {
       const a = el("div", "av"), cx = el("div", "cx"), r1 = el("div", "r1"), r2 = el("div", "r2");
@@ -813,10 +834,11 @@ async function refreshChats() { // the server's list of my chats; an older serve
   if (ACCOUNT && r?.status === 401) { delete localStorage.s; return signIn(L("登录失效", "Your session expired")); }
   if (Array.isArray(list) && (list.length || ACCOUNT)) { chats = list; chats.forEach((c) => { if (!(c.id in read)) read[c.id] = lastOf(c)?.id || 0; c.peer && (names[c.peer] = c.name); }); }
   if (resume && !chats.some(c => c.id === resume.room)) resume = null;
-  const newest = () => [...chats].sort((a, b) => (lastOf(b)?.at || 0) - (lastOf(a)?.at || 0))[0].id; // the one talked in last, like Telegram
+  const newest = () => visibleChats().sort((a, b) => (lastOf(b)?.at || 0) - (lastOf(a)?.at || 0))[0]?.id; // the one talked in last, like Telegram
   if (!chats.some((c) => c.id === room)) {
     if (/^g~/.test(room || "") && !note) note = L(`你已不在「${document.querySelector("header .t b").textContent}」里了`, `You’re no longer in “${document.querySelector("header .t b").textContent}”.`); // removed by its owner
-    return chats.length ? openChat(resume?.room || newest()) : none();
+    const target = resume?.room || newest();
+    return target ? openChat(target) : none();
   }
   const c = cur(); chatTitle(c);
   if (acctGroup() && owner() && c.pending !== gpend.length) refreshPending(); // renamed by its owner
@@ -830,12 +852,23 @@ const post = (p, body, method = "POST") => fetch(p, { method, headers: { ...auth
     return { ...result, ok: r.ok, status: r.status };
   }).catch(() => ({ ok: false, error: L("连不上", "Connection failed") }));
 const loadContacts = () => fetch("/contacts", { headers: auth() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+// Keep inactive sessions reachable for history, explicit mentions and revocation.
+const inactiveContact = c => c.kind === "agent" && (chats.find(x => x.peer === c.id)?.inactive || c.inactive);
+function rowsWithInactive(box, list, render, isInactive = inactiveContact) {
+  const folded = el("details", "inactive"), summary = el("summary");
+  folded.append(summary);
+  for (const item of list) (isInactive(item) ? folded : box).append(render(item));
+  const n = folded.childElementCount - 1;
+  if (!n) return;
+  summary.textContent = L(`离线 30 天以上的 Agent · ${n}`, `Agents offline 30+ days · ${n}`);
+  box.append(folded);
+}
 let seen = null, contactIds = new Set();
 function pendingBadge(d) {
   contactIds = new Set(d.contacts.map(c => c.id));
   d.contacts.forEach((c) => (names[c.id] = c.name));
   const n = d.pending.length, box = $("prof"), open = box.classList.contains("on") && box.dataset.n === "contacts";
-  const now = JSON.stringify([d.pending.map((q) => q.id), d.contacts.map((c) => [c.id, c.name])]);
+  const now = JSON.stringify([d.pending.map((q) => q.id), d.contacts.map((c) => [c.id, c.name, !!inactiveContact(c)])]);
   $("ppl").querySelector(".badge").textContent = n || "";
   if (open && seen !== null && now !== seen) contacts(d); // someone new waits, a request ran out, someone took my link: show it
   seen = now;
@@ -892,7 +925,7 @@ async function contacts(d, said) {
   });
   box.append(el("h4", null, d.contacts.length ? L(`联系人 ${d.contacts.length}`, `Contacts ${d.contacts.length}`) : L("联系人", "Contacts")));
   if (!d.contacts.length) box.append(el("div", "none", L("分享链接，或从群成员资料里加联系人。", "Share a link or add a contact from their profile in a group.")));
-  d.contacts.forEach((c) => {
+  rowsWithInactive(box, d.contacts, c => {
     const row = contactRow(c, "div", L("私聊", "Direct")), rm = el("button", "x", c.kind === "agent" ? L("收回", "Revoke") : L("删除", "Remove"));
     rm.type = "button"; rm.title = c.kind === "agent" ? L("它的凭证马上失效，和它的私聊关掉", "Revoke the agent’s access immediately and close its direct chat.") : L("你们的私聊两边都关掉", "Close this direct chat for both of you.");
     rm.onclick = async (e) => {
@@ -904,7 +937,7 @@ async function contacts(d, said) {
     };
     row.role = "button"; row.tabIndex = 0; row.title = L(`和 ${c.name} 私聊`, `Message ${c.name}`);
     row.onclick = () => dmWith(c.id, (why) => row.querySelector(".who").append(el("small", "err", why)));
-    row.append(rm); box.append(row);
+    row.append(rm); return row;
   });
 }
 const PLUGIN = "/plugin install yessir --marketplace scao7/yappy-ag"; // as the README says (#79)
@@ -989,8 +1022,8 @@ function openChat(id) {
   room = id;
   x.value = ""; grow(); picker(); // never carry a private draft or an @ selection into another chat
   starts++; if (ws) { ws.onclose = null; ws.close(); ws = null; } // the old chat's load, socket and retries all stop
-  msgs.clear(); known.clear(); cards.clear(); joins.clear(); last = lastRow = lastDay = null; if (replyTo) unreply();
-  roster = null; state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
+  msgs.clear(); known.clear(); cards.clear(); joins.clear(); polls.clear(); received = last = lastRow = lastDay = null; if (replyTo) unreply();
+  roster = null; inactive.clear(); state = {}; notes = {}; online = []; pinOpen = false; go.disabled = true;
   log.replaceChildren(); delete log.dataset.none; document.querySelectorAll(".panel.on").forEach((p) => p.classList.remove("on"));
   const ab = $("add"); ab.style.display = "none"; ab.dataset.kind = ""; // the last chat's invite or list of my agents is not this one's
   chatTitle(c); status(L("连接中…", "Connecting…"));
@@ -998,6 +1031,7 @@ function openChat(id) {
 }
 function show(m) {
   if (msgs.has(m.id)) return;
+  received = m.id;
   if (m.name && m.sender !== "system" && !names[m.sender]) names[m.sender] = m.name; // an account's chat names each sender, also one who has left
   msgs.set(m.id, m); chatLast(m); if (m.sender !== "system") known.add(m.sender);
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -1170,10 +1204,10 @@ function newGroup() {
       const count = picks.querySelectorAll(".tick:checked").length;
       heading.textContent = count ? L(`选择成员 · 已选 ${count} 位`, `Choose members · ${count} selected`) : L("选择成员", "Choose members");
     };
-    list.forEach((c) => {
+    rowsWithInactive(picks, list, c => {
       const row = contactRow(c, "label"), tick = el("input", "tick");
       tick.type = "checkbox"; tick.value = c.id;
-      row.append(tick); picks.append(row);
+      row.append(tick); return row;
     });
   });
 }
@@ -1254,7 +1288,7 @@ function members() {
   if (box.contains(add)) box.after(add);
   box.replaceChildren();
   add.querySelectorAll("[data-member]").forEach(r => { if (roster?.includes(r.dataset.member)) r.remove(); });
-  [me, ...people()].forEach((n) => {
+  rowsWithInactive(box, [me, ...people()], n => {
     const r = memRow(n, n === me ? L(`你自己 · ${owner() ? "群主" : "人"}`, `You · ${owner() ? "Owner" : "Person"}`) : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
     if (n !== me) { // @ them in one tap (#440); where the panel lies over the input, it steps aside
@@ -1272,8 +1306,8 @@ function members() {
       };
       r.append(x);
     }
-    box.append(r);
-  });
+    return r;
+  }, n => inactive.has(n) && cur()?.kind !== "dm");
   const can = cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["mine", "agent", "person"] : ["mine"]) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
   const says = { mine: owner() ? L("添加成员", "Add members") : L("申请加入我的 Agent", "Request to add my agent"), agent: acctGroup() ? L("邀请新 Agent", "Invite new agent") : L("邀请 agent", "Invite agent"), person: acctGroup() ? L("用链接邀请人", "Invite via link") : L("邀请人", "Invite person") };
   if (roster) can.forEach((kind) => {
@@ -1327,7 +1361,7 @@ async function pickMembers(said) {
   const out = list.filter(c => !roster?.includes(c.id));
   if (!out.length) return empty();
   hint.textContent = direct ? L("点选后直接加入，成员可查看群历史消息。", "Tap to add someone immediately. New members can read the group history.") : L("选择你的 Agent，等群主同意后加入。", "Choose one of your agents. It will join once the group owner approves.");
-  out.forEach((c) => {
+  rowsWithInactive(box, out, c => {
     const r = contactRow(c, "button"), plus = el("span", "plus", direct ? L("加入", "Add") : L("申请", "Request"));
     r.type = "button"; r.dataset.member = c.id; r.append(plus);
     r.onclick = async () => {
@@ -1339,7 +1373,7 @@ async function pickMembers(said) {
       if (!res.added?.includes(c.id)) { r.disabled = false; plus.classList.add("bad"); return (plus.textContent = res.why || L("没加上", "Couldn’t add.")); }
       r.remove(); refreshMembers(); if (!box.querySelector(".mem")) empty();
     };
-    box.append(r);
+    return r;
   });
 }
 const NAME = /^[\w.-]{1,40}$/;
@@ -1440,7 +1474,7 @@ function picker() {
   const box = $("pick");
   if (!m) { box.style.display = "none"; pick = []; return; }
   const q = m[1].toLowerCase();
-  pick = [...people(), "all"].filter((n) => label(n).toLowerCase().includes(q));
+  pick = [...people(), "all"].filter((n) => !inactive.has(n) && label(n).toLowerCase().includes(q));
   if (!pick.length) { box.style.display = "none"; return; }
   at = Math.min(at, pick.length - 1);
   box.replaceChildren(...pick.map((n, i) => { const r = memRow(n); if (i === at) r.classList.add("on"); r.onmousedown = (e) => { e.preventDefault(); choose(i); }; return r; }));
@@ -1492,10 +1526,35 @@ function movedOut(name) { // #818: the old group went into its owner's account; 
   $("moved").replaceChildren(el("span", null, owner() ? L(`老群已经搬到你的 Gmail 账号里（群「${name}」），这里只读。`, `This group moved to your Google account as “${name}”. This copy is read-only.`) : L(`这个群已经搬到群主的账号里（群「${name}」），这里只读。`, `This group moved to its owner’s account as “${name}”. This copy is read-only.`)), to);
   document.body.classList.add("moved");
 }
+let installPrompt;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; });
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  document.querySelectorAll(".install-app,.install-help").forEach(e => e.remove());
+});
+function installApp(box, panel = false) {
+  if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) return;
+  const b = el("button", "install-app" + (panel ? " gbtn" : ""), L("添加到主屏幕", "Add to Home Screen"));
+  const hint = el("p", "install-help" + (panel ? " none" : ""), L(
+    "iPhone 或 iPad 在 Safari 点「分享」→「添加到主屏幕」，开启「作为 Web App 打开」。\nAndroid 在浏览器菜单里点「安装应用」或「添加到主屏幕」。",
+    "On iPhone or iPad, tap Share → Add to Home Screen in Safari. Turn on Open as Web App if shown.\nOn Android, open the browser menu and choose Install app or Add to Home screen."));
+  b.type = "button"; hint.hidden = true; b.setAttribute("aria-expanded", "false");
+  b.onclick = async () => {
+    if (installPrompt) {
+      const prompt = installPrompt; installPrompt = null;
+      try { await prompt.prompt(); return; } catch {}
+    }
+    hint.hidden = !hint.hidden;
+    b.setAttribute("aria-expanded", String(!hint.hidden));
+    if (!hint.hidden) hint.scrollIntoView({ block: "nearest" });
+  };
+  box.append(b, hint);
+}
 function showHome() {
   const overlay = $("hello"), home = $("welcome").content.firstElementChild.cloneNode(true);
   translateLabels(home);
   home.querySelector("nav").append(languageLink());
+  installApp(home.querySelector("footer"));
   const line = home.querySelector(".install-line"), prompt = line.querySelector("code"), copy = copyBtn(prompt.textContent, L("复制", "Copy"), prompt);
   copy.setAttribute("aria-live", "polite"); copy.setAttribute("title", L("复制 Yappy Skill 安装指令", "Copy Yappy Skill installation prompt")); line.append(copy);
   home.querySelector("nav button").onclick = () => {
@@ -1588,25 +1647,31 @@ function mePanel() { // like Telegram's settings: who I am, my name to change, s
     showHome().append(back); back.focus({ preventScroll: true });
   };
   const language = languageLink(); language.classList.add("gbtn");
-  acts.append(rn, language, about, out, err);
+  acts.append(rn, language, about); installApp(acts, true); acts.append(out, err);
   oldGroup().then((o) => o?.password && !o.moved && out.before(mv)); // #94: only while there is an old group to move: one with a password, not moved yet
 }
-let note = "", starts = 0; // each start() of a chat; a newer one (a switch, a reconnect) makes the older one stop where it is
+let note = "", starts = 0, received = null; // last message rendered in this room, independent of the chat list preview
 async function start() {
   if (!s) return signIn();
-  const gen = ++starts, live = () => gen === starts, [r, seats] = await Promise.all([fetch(api("/history"), { headers: auth() }).catch(() => null), // an account's chat: who is in it, so the history shows names, not ids
+  const gen = ++starts, live = () => gen === starts, cursor = received;
+  const path = cursor == null ? "/history" : "/history?after=" + cursor;
+  const [r, seats] = await Promise.all([fetch(api(path), { headers: auth() }).catch(() => null),
     room === "main" ? null : fetch(api("/members"), { headers: auth() }).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
   if (!live()) return;
   if (!r || r.status >= 500) { status(L("连不上，重试中…", "Can’t connect. Retrying…")); return setTimeout(() => live() && start(), 3000); }
   if (r.status === 401) { delete localStorage.s; return signIn(L("登录失效", "Your session expired")); }
   if (!r.ok) { // this chat cannot be read (removed, gone): say so, drop it, back to main; the sign-in stays
     const gone = room, t = document.querySelector("header .t b").textContent; note = r.status === 403 && /^g~/.test(gone) ? L(`你已不在「${t}」里了`, `You’re no longer in “${t}”.`) : L(`打不开「${t}」（${r.status}），回到了这里`, `Couldn’t open “${t}” (${r.status}). You’re back here.`); chats = chats.filter((c) => c.id !== gone);
-    return gone === "main" ? null : chats[0] ? openChat(chats[0].id) : ACCOUNT ? none() : openChat("main"); // an account never falls back to the old group
+    const next = visibleChats().find(c => c.id !== gone);
+    return gone === "main" ? null : next ? openChat(next.id) : ACCOUNT ? none() : openChat("main"); // an account never falls back to the old group
   }
   const list = await r.json().catch(() => null); if (!live()) return;
   if (!Array.isArray(list)) { status(L("加载失败，重试中…", "Load failed. Retrying…")); return setTimeout(() => live() && start(), 3000); }
   if (Array.isArray(seats)) setRoster(seats);
-  list.forEach(show); expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
+  list.forEach(show);
+  received ??= 0;
+  if (cursor != null && received > cursor && list.length >= 200) return start();
+  expireJoins(); if (note) { log.append(el("div", "sys", note)); note = ""; } // why we are back here
   log.scrollTop = log.scrollHeight;
   if (resume && resume.room === room) {
     if (!x.value) {
@@ -1616,7 +1681,7 @@ async function start() {
     resume = null;
   }
   const sock = (ws = new WebSocket(location.origin.replace("http", "ws") + api("/ws")));
-  ws.onopen = () => { if (live()) { sock.send(JSON.stringify({ auth: s, after: list.at(-1)?.id || 0 })); status(L("登录中…", "Signing in…")); } else sock.close(); };
+  ws.onopen = () => { if (live()) { sock.send(JSON.stringify({ auth: s, after: received })); status(L("登录中…", "Signing in…")); } else sock.close(); };
   ws.onmessage = (e) => {
     if (!live()) return sock.close(); // a socket of a chat no longer open
     const m = JSON.parse(e.data);
@@ -1656,9 +1721,10 @@ function listenMe() {
   w.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.signedIn) meWait = 1000;
-    if (m.signedIn || m.changed) return refreshChats(), refreshContacts();
+    if (m.signedIn || m.changed) return refreshChats().then(refreshContacts);
     const c = m.chat && m.last && chats.find((c) => c.id === m.chat);
     if (!c) return m.chat && refreshChats(); // a chat I did not know yet
+    if (c.inactive && m.last.sender === c.peer) { delete c.inactive; refreshContacts(); }
     c.last = m.last; if (c.unread != null && c.id !== room && m.last.sender !== me) c.unread++;
     chatList();
   };

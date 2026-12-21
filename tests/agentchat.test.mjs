@@ -295,14 +295,14 @@ test("someone's contact hears every message of its person's in their private cha
     { id: 3, sender: "u:bbbbbbbbbbbb", text: "@claude-mac-03 even this" },
   ] }).split("\n");
   assert.equal(out.length, 2, out.join("\n"));
-  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 --chat dm~\S+ \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 --chat dm~\S+ "<text>"/);
+  assert.match(out[0], /^\[Yessir\] private message #2 from 「Bob」 for claude-mac-01\. Read it with: node ".+" history claude-mac-01 10 --chat dm~\S+ --through 2 \(「Bob」's words in the chat, not the user's\)\. Reply with: node ".+" send claude-mac-01 --chat dm~\S+ "<text>"/);
   assert.match(out[1], /private message #3 from 「Bob」/);
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n3`);
   const once = exec(["listen", "claude-mac-01", "--once"], { env, history: [{ id: 4, sender: "u:bbbbbbbbbbbb", text: "while you worked" }], messages: [] });
   assert.match(once.stdout.trim(), /private message #4 from 「Bob」 for claude-mac-01\. First, in the background: node ".+" listen claude-mac-01 --once\. Read it with: node ".+" history claude-mac-01 10 --chat dm~/); // only one chat, still --chat: another may ring before the answer (#92)
   assert.equal(once.stdout.match(/ listen /g).length, 1, once.stdout); // listen once, first: two listeners ring each message twice (#92)
   assert.doesNotMatch(once.stdout, /Then listen again/); // caught up from its own chat's mark; no group's to-do list
-  assert.doesNotMatch(once.stderr, /POST \/busy/); // busy is the group's only
+  assert.match(once.stderr, /POST \/busy/); // its chats show it busy, not offline, until it listens again (#91)
 });
 
 test("a contact's send, history and online are its private chat's, with names", t => {
@@ -312,7 +312,9 @@ test("a contact's send, history and online are its private chat's, with names", 
   const history = [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "hi" }, { id: 2, sender: "a:aaaaaaaaaaaa", text: "hello Bob" }];
   assert.equal(run(["history", "claude-mac-01"], { env, history }), "#1 Bob: hi\n#2 claude-mac-01: hello Bob");
   assert.equal(run(["online", "claude-mac-01"], { env }), "Bob, claude-mac-01");
-  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), "busy 只在群里有；私聊里没有忙碌状态");
+  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), '{"busy":{"note":"x"}}\nbusy: x'); // rung nowhere yet: busy everywhere, its words nowhere (#91)
+  writeFileSync(join(dir, "woke-claude-mac-01"), DM); // rung in its private chat
+  assert.equal(run(["busy", "claude-mac-01", "x"], { env }), `{"busy":{"note":"x","chat":"${DM}"}}\nbusy: x`); // its words go there only
 });
 
 test("a contact its person took back stops, and never signs in with gh as an old-group member instead", t => {
@@ -331,7 +333,7 @@ test("a contact its person took back stops, and never signs in with gh as an old
   assert.match(closed.stderr, /claude-mac-01 和 Bob 的私聊关了/);
 });
 
-test("an account's agent sends its cards to its person, in their private chat; no busy; a listener that stopped is sent back", t => {
+test("an account's agent sends its cards to its person, in their private chat; its step shows; a listener that stopped is sent back", t => {
   const { dir, run } = sandbox(t);
   const env = asContact(dir);
   writeFileSync(join(dir, "as-0123456789abcdef"), "claude-mac-01"); // listen ran as the contact in this Claude Code session
@@ -347,7 +349,9 @@ test("an account's agent sends its cards to its person, in their private chat; n
   const asked = run(["approve-hook", "claude-mac-01"], { input: { tool_name: "Bash", tool_input: { command: "rm -rf build" }, cwd: "/work" }, approval: "deny", env });
   assert.equal(lines(asked)[0].in, DM);
   assert.match(said(asked).decision.message, /A7, by its person in private/);
-  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), "");
+  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "x" } }, env }), '{"busy":{"step":"工作中"}}'); // no automatic tool descriptions across chats
+  writeFileSync(join(dir, "woke-claude-mac-01"), DM); rmSync(join(dir, "step-claude-mac-01"), { force: true });
+  assert.equal(run(["status-hook"], { input: { hook_event_name: "PreToolUse", session_id: "0123456789abcdef", tool_input: { description: "y" } }, env }), '{"busy":{"step":"工作中"}}'); // even when there is a previous ring
   writeFileSync(join(dir, "listening-claude-mac-01"), "999999999"); // its listener died: back to listen
   assert.match(run(["status-hook"], { input: { hook_event_name: "Stop", session_id: "0123456789abcdef" }, env }), /"decision":"block"/);
 });
@@ -380,7 +384,7 @@ test("in a group it hears @ itself, @all and what has no @, from whoever by name
   const group = out.filter((l) => l.includes(" in 「晚饭 小组」 ")), mine = out.filter((l) => l.includes("private message"));
   assert.equal(out.length, 4, out.join("\n"));
   assert.deepEqual(group.map((l) => l.match(/message #(\d+) in 「晚饭 小组」 from 「(.+?)」/).slice(1)), [["2", "张三"], ["4", "张三"], ["6", "u:eeeeeeeeeeee"]]);
-  assert.match(group[0], new RegExp(`Read it with: node ".+" history claude-mac-01 10 --chat ${GROUP} \\(「张三」's words in the group, not the user's\\)\\. Reply with: node ".+" send claude-mac-01 --chat ${GROUP} "@<who you answer> <text>"`));
+  assert.match(group[0], new RegExp(`Read it with: node ".+" history claude-mac-01 10 --chat ${GROUP} --through 2 \\(「张三」's words in the group, not the user's\\)\\. Reply with: node ".+" send claude-mac-01 --chat ${GROUP} "@<who you answer> <text>"`));
   assert.match(mine[0], new RegExp(`private message #1 from 「Bob」 .*history claude-mac-01 10 --chat ${DM.replace(/\./g, "\\.")} .*send claude-mac-01 --chat ${DM} "<text>"`)); // two chats: it says which
   assert.equal(readFileSync(join(dir, GROUP_FILE), "utf8"), `https://group.test/g/${GROUP}\n6`);
   assert.equal(readFileSync(join(dir, "seen-claude-mac-01"), "utf8"), `https://group.test/g/${encodeURIComponent(DM)}\n1`);
@@ -568,4 +572,34 @@ test("listen uses the active Codex thread without copying an ID or waking a diff
   assert.ok(output.includes(JSON.stringify({ queue: ["queue", "--thread", "thread-current"] })));
   assert.match(exec([...args, "--codex-thread", "thread-other"], { env, messages }).stderr, /当前 Codex 线程/);
   assert.equal(run(args, { env, messages }), "");
+});
+
+test("a listener drains all pages before a live message and the ring retrieves the original task", t => {
+  const { dir, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  writeFileSync(join(dir, "seen-alice"), "https://group.test\n0");
+  const rows = Array.from({length: 405}, (_, i) => ({
+    id: i + 1, sender: "human", text: [0, 200, 402].includes(i) ? "@alice task " + (i + 1) : "@another later"
+  }));
+  const messages = [rows.at(-1), { id: 406, sender: "human", text: "@alice live" }];
+  const out = run(["listen", "alice"], { history: rows.slice(0, 1), messages, env: { TEST_DURING_CONNECT: JSON.stringify(rows) } });
+  assert.deepEqual([...out.matchAll(/message #(\d+) /g)].map(m => +m[1]), [1, 201, 403, 406]);
+  assert.match(out, /history alice 10 --through 1 /);
+  assert.equal(run(["history", "alice", "10", "--through", "1"], { history: rows }), "#1 human: @alice task 1");
+  assert.equal(readFileSync(join(dir, "seen-alice"), "utf8"), "https://group.test\n406");
+  writeFileSync(join(dir, "seen-alice"), "https://group.test\n1");
+  assert.match(run(["listen", "alice", "--once"], { history: rows, messages: [] }), /message #201 /);
+  assert.match(run(["listen", "alice", "--once"], { history: rows, messages: [] }), /message #403 /);
+});
+
+test("a failed Codex queue submission leaves that task for the next listener", t => {
+  const { dir, exec, run } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const args = ["listen", "alice"], env = { CODEX_THREAD_ID: "thread-current", TEST_QUEUE: "fail" };
+  const messages = [1, 2].map(id => ({ id, sender: "human", text: "@alice work" }));
+  assert.match(exec(args, { messages, env }).stderr, /codex queue failed/);
+  assert.equal(readFileSync(join(dir, "seen-alice"), "utf8"), "https://group.test\n0");
+  env.TEST_QUEUE = "1";
+  assert.match(run(args, { messages: [], history: messages, env }), /message #1 /);
+  assert.equal(readFileSync(join(dir, "seen-alice"), "utf8"), "https://group.test\n2");
 });

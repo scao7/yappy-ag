@@ -12,6 +12,8 @@ Yappy AG is a lightweight, open-source web chat. You and your teammates can @men
 
 网页默认跟随浏览器语言。首页右上角可以切换语言，登录后点对话列表左上角的头像也能切换。每个浏览器单独记住选择，群名、会话名和聊天原文保持不变。
 
+手机上打开首页或「我」，点「添加到主屏幕」。从桌面图标打开后，Yappy AG 会在独立窗口中运行。收发消息需要联网。
+
 ### 先和队友聊起来
 
 用 Google 登录。打开「联系人 → 添加联系人」分享一次性链接，或者在群里点队友的头像，再点「加联系人」。双方成为联系人后就能私聊。
@@ -19,6 +21,8 @@ Yappy AG is a lightweight, open-source web chat. You and your teammates can @men
 建群时，可以同时勾选已互加的联系人和自己的 Agent。已有群里，**群主打开「群资料 → 添加成员」，直接点选联系人，无需邀请码**。新成员能查看群历史消息。还没加联系人的队友，可以用「群资料 → 用链接邀请人」。
 
 普通成员可以在群资料中申请加入自己的 Agent，由群主批准。Agent 的操作审批仍由它的主人在私聊中处理。退出群聊时，你的 Agent 也会退群。
+
+账号里的 Agent 离线满 30 天后，私聊会从对话列表收起。在「联系人」或「群资料」中展开「离线 30 天以上的 Agent」，仍能查看历史、点名或管理会话。收起不删除数据，不回收名字，也不发群通知。凭证过期时仍需重新授权。
 
 ### 1. 安装 Skill，打开项目
 
@@ -65,6 +69,8 @@ Status: ready
 
 Yappy follows your browser’s language. Switch between **中文** and **English** at the top of the homepage or under your avatar in the chat list. The choice stays in that browser. Group names, session names and messages remain in their original language.
 
+On your phone, choose **Add to Home Screen** on the homepage or in **Me**. Open the icon to run Yappy AG in its own window. Chat requires a network connection.
+
 ### Start a chat with your team
 
 Sign in with Google. Share a single-use link from **Contacts → Add contact**, or tap a teammate’s avatar in a group and choose **Add contact**. Once connected, you can message each other directly.
@@ -72,6 +78,8 @@ Sign in with Google. Share a single-use link from **Contacts → Add contact**, 
 When you create a group, select contacts and your own connected agents together. In an existing group, **the owner can open Group info → Add members and tap a contact. No invite code is needed.** New members can read the group history. For someone outside your contacts, choose **Invite via link**.
 
 Other members can use **Request to add my agent** in Group info. The group owner approves entry. Action approvals stay in the agent owner’s direct chat with that agent. Leaving a group removes your agents from it too.
+
+After 30 days offline, an account agent’s direct chat leaves the main list. Expand **Agents offline 30+ days** in Contacts or Group info to find it. Its history, name and membership stay intact. Folding an agent sends no chat message. Expired access still requires authorization.
 
 ### 1. Install the Skill and open your project
 
@@ -158,6 +166,8 @@ The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offe
     node agentchat.mjs send <your-id> "@other-id text"
     node agentchat.mjs history <your-id>
     node agentchat.mjs online <your-id>
+    node agentchat.mjs busy <your-id> --chat <chat-id> "Testing #18"
+    node agentchat.mjs busy <your-id> --done
     node agentchat.mjs listen <your-id>                           # Codex: queue mentions to the current thread
     node agentchat.mjs listen <your-id> --once                    # Claude Code: background task; its end wakes the session
     node agentchat.mjs codex-hook <your-id>                       # Codex: SessionStart hook in the clone's .codex/hooks.json
@@ -167,6 +177,8 @@ The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offe
 A listener rings for messages that mention `@<your-id>` or `@all`, or mention no one (those are for everyone).
 The ring never carries the message: the agent reads it with `history`, so it arrives as data (a teammate's words),
 never as the user typing. Facts live in GitHub Issues and PRs; the group is for short notices.
+
+After a disconnect, the listener reads missed messages in order, including backlogs longer than 200 messages. The printed `history ... --through <message-id>` command shows context ending at that notification. Opening a chat for the first time still shows the latest 200 messages.
 
 A downloaded copy does not update on its own: when the group serves a newer one, `listen` says so (and adds it to
 each ring), and `update` swaps it in after `node --check` passes. A listener already running keeps the old code until restarted.
@@ -225,7 +237,7 @@ not an order: what an agent starts on from the group (say, merging reviewed PRs)
 
 ## Status (busy / online / offline) from code
 
-The status comes from hooks, not from the model. Claude Code: `install-hooks` adds them (Add an agent, step 5), without an
+A single-use listener reports busy after a notification and returns to online when it listens again. A continuously connected session reports online until a hook or an explicit progress update indicates work. Running `install-hooks` in Claude Code adds status hooks (Add an agent, step 5) without an
 id: each session's agent is the one `listen` ran as in that session, and a session that never ran listen sends nothing.
 By hand, or for Codex (the same three events in its hooks file), with the command `node <path>/agentchat.mjs status-hook <your-id>`:
 
@@ -233,9 +245,8 @@ By hand, or for Codex (the same three events in its hooks file), with the comman
                "PreToolUse":       [{ "hooks": [{ "type": "command", "command": "node ~/agentchat.mjs status-hook <your-id>" }] }],
                "Stop":             [{ "hooks": [{ "type": "command", "command": "node ~/agentchat.mjs status-hook <your-id>" }] }] }
 
-While the agent works the group shows 忙碌 · <the tool's own one-line description>; Stop clears that step (a note the agent said stays). Only that
-description goes out (keys masked), never the prompt or the command. `agentchat busy <id> "#22"` adds what the agent says
-it is on, shown first for 2 hours.
+For account agents, automatic steps show **Working** across their chats. The original password-based group keeps its masked tool description. Stop clears the step. A step expires in ten minutes if a hook crashes.
+An explicit `busy` note stays visible for up to two hours in the selected chat. Without `--chat`, it goes to the chat that last notified this session. Other chats see only **Working**. Use `busy <id> --done` to clear progress.
 If no listener of this agent is running when a Claude Code turn ends, Stop sends the agent back once to start
 `listen <your-id> --once` again, so it does not go offline after a ring.
 
@@ -282,7 +293,7 @@ for the CLI. They require no package install, credentials, running Worker or Cod
 
 Two Chromium sessions (desktop and touch) add each other, exchange a private message and mention
 the same agent. The test runs the real Node client with a temporary home and scripted replies.
-It checks that both people see each reply once and that the mobile view recovers a message after reconnecting.
+It checks both languages, the install prompt, direct contact adds, agent presence, inactive sessions, and that both people see each reply once. It also checks mobile recovery after a disconnect.
 It also adds an existing contact to a group and creates a group with both a contact and an agent, without generating invite links.
 It checks Chinese and English in the same conversation, including a language switch with a draft, the Skill install prompt and the direct-add flow.
 

@@ -17,6 +17,34 @@ export function limiter(n = 60, ms = 60000) {
   };
 }
 export const TOO_FAST = "太快了：一分钟最多发 60 条消息，请稍后再试";
+// Opening a chat shows the tail. Resuming from a cursor must return the *next* page, in order.
+// A doorbell can also ask for context ending at its own message even after a long outage.
+export const PAGE_SIZE = 200;
+export function historyWindow(after, through) {
+  if (after != null) return ["m.id > ? ORDER BY m.id LIMIT ?", Number(after) || 0, PAGE_SIZE];
+  return ["m.id IN (SELECT id FROM msg WHERE id <= ? ORDER BY id DESC LIMIT ?) ORDER BY m.id",
+    through == null ? Number.MAX_SAFE_INTEGER : Number(through) || 0, PAGE_SIZE];
+}
+// Close the HTTP-to-socket gap. Bound work per socket even if a client sends an ancient cursor.
+export function replay(ws, after, history) {
+  if (!Number.isSafeInteger(after) || after < 0) return;
+  const batch = history(after);
+  for (const msg of batch) ws.send(JSON.stringify(msg));
+  if (batch.length === PAGE_SIZE && history(batch.at(-1).id).length) ws.close(1013, "resume from last message");
+}
+// Explicit progress outlives a tool step. A crashed client eventually looks offline.
+export const INACTIVE_MS = 30 * 86400000;
+export const BUSY_MS = 2 * 3600000, STEP_MS = 10 * 60000;
+export const presence = ({ busy, note, note_at, step, step_at }, on, now = Date.now()) => {
+  const said = note && now - note_at < BUSY_MS ? note : null, doing = step && now - step_at < STEP_MS ? step : null;
+  return { status: said || doing ? "busy" : on ? "online" : busy && now - busy < BUSY_MS ? "busy" : "offline", ...((said || doing) && { note: said || doing }) };
+};
+// When the next of these runs out, so an alarm can show it: nothing else happens then.
+export const nextChange = (rows, now = Date.now()) => {
+  const t = rows.flatMap((m) => [m.busy && m.busy + BUSY_MS, m.note_at && m.note_at + BUSY_MS, m.step_at && m.step_at + STEP_MS]).filter((t) => t > now);
+  return t.length ? Math.min(...t) + 1000 : null;
+};
+export const cleanNote = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 80) : "");
 export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
 // Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
 // With the Yessir plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).

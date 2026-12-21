@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines, slashJoin, acknowledgeClose, body, sessionInfo } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, slashJoin, acknowledgeClose, body, sessionInfo, cleanNote, INACTIVE_MS } from "./common.js";
 
 const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -178,7 +178,10 @@ export class Directory extends DurableObject {
     if (who.kind === "agent") { const o = this.account(this.agent(who.id).owner); return { contacts: [{ id: o.id, kind: "user", name: o.name }] }; } // only its person
     const people = this.sql.exec("SELECT a.id, a.name, c.at AS added FROM contact c JOIN account a ON a.id = CASE WHEN c.a = ?1 THEN c.b ELSE c.a END WHERE c.a = ?1 OR c.b = ?1 ORDER BY c.at", who.id)
       .toArray().map((p) => ({ ...p, kind: "user" }));
-    const agents = this.sql.exec("SELECT id, name, device, added FROM agent WHERE owner = ? ORDER BY added", who.id).toArray().map((a) => ({ ...a, kind: "agent", owner: who.id }));
+    // The chat list knows when a listener was last active. An agent that never opened a chat only has its join date.
+    const agents = this.sql.exec(`SELECT id, name, device, added, added <= ? AND NOT EXISTS
+      (SELECT 1 FROM seat WHERE member = agent.id AND chat LIKE 'dm~%') AS idle FROM agent WHERE owner = ? ORDER BY added`, Date.now() - INACTIVE_MS, who.id)
+      .toArray().map(({ idle, ...a }) => ({ ...a, kind: "agent", owner: who.id, ...(idle && { inactive: true }) }));
     const pending = this.sql.exec("SELECT n AS id, name, device, short, at FROM joinreq WHERE owner = ? AND chat IS NULL AND status = 'pending' AND at > ? ORDER BY n", who.id, Date.now() - JOIN_MS).toArray();
     pending.push(...this.sql.exec(`SELECT i.code AS id, 'user' AS kind, a.name, g.name AS via, i.at
       FROM invite i JOIN account a ON a.id = i.owner JOIN grp g ON g.id = i.chat
@@ -243,7 +246,7 @@ export class Directory extends DurableObject {
     }
     if (url.pathname === "/internal/said" && req.method === "POST") { // a chat's new message, to whoever sits there
       const { ids, chat, last } = await req.json();
-      this.tell(ids, { chat, last });
+      if (last) this.tell(ids, { chat, last }); else this.touch(...ids);
       return json({ ok: true });
     }
     const r = await this.serve(req, url), who = JSON.parse(req.headers.get("x-who") || "null");
@@ -274,6 +277,14 @@ export class Directory extends DurableObject {
     const jr = url.pathname.match(/^\/join\/c(\d+)$/);
     if (jr && req.method === "GET") return this.pickUp(req, Number(jr[1]));
     if (!this.live(who)) return json({ error: "sign in first" }, 401);
+    if (url.pathname === "/busy" && req.method === "POST" && who.kind === "agent") {
+      const { note, done, step, chat } = await body(req);
+      const say = step !== undefined ? { step: step === null ? null : cleanNote(step) || "工作中" } : done ? { done: true } : { note: cleanNote(note) };
+      const quiet = say.step ? { step: "工作中" } : say.note ? { note: "工作中" } : say; // Only the intended chat gets the text.
+      const chats = this.sql.exec("SELECT chat FROM seat WHERE member = ?", who.id).toArray().map((r) => r.chat);
+      await Promise.all(chats.map((c) => this.chat(c)("busy", { id: who.id, ...(c === chat ? say : quiet) }).catch(() => {})));
+      return json({ busy: !done, ...(say.note && { note: say.note }) });
+    }
     if (url.pathname === "/me" && req.method === "GET") {
       if (who.kind === "user") return json(this.me(who.id));
       const a = this.agent(who.id), o = this.account(a.owner);
@@ -285,6 +296,7 @@ export class Directory extends DurableObject {
       return this.one(id, async () => {
         if (!this.contactOf(who.id, other)) return json({ error: "只能和自己的联系人私聊" }, 403); // asked in turn: a removal before this one has run
         const peer = this.who(other);
+        if (peer.kind === "agent") peer.initialSeen = this.sql.exec("SELECT added FROM agent WHERE id = ?", other).one().added;
         for (const m of [who.id, other]) this.sql.exec("INSERT OR IGNORE INTO seat(chat, member) VALUES (?, ?)", id, m);
         if (!(await this.chat(id)("open", { members: [this.who(who.id), peer] }).catch(() => null))?.ok) return json({ error: "chat unreachable" }, 502); // the rows stay: a removal still closes it
         return json({ id, kind: "dm", name: peer.name, peer: peer.id, peer_kind: peer.kind });
@@ -293,14 +305,16 @@ export class Directory extends DurableObject {
     if (url.pathname === "/chats" && req.method === "GET") { // my chats, each with its last message (the chat's own, asked in parallel)
       const rows = this.sql.exec("SELECT chat, since FROM seat WHERE member = ? ORDER BY chat", who.id).toArray();
       return json(await Promise.all(rows.map(async ({ chat: id, since }) => {
-        const last = await this.chat(id)("last").then((r) => r.json()).catch(() => null);
+        const summary = await this.chat(id)("last").catch(() => null);
+        const last = await summary?.json().catch(() => null);
         const tail = last && { last_id: last.id, last_at: last.at, last_sender: last.sender, last_text: last.text.slice(0, 80) };
         if (id.startsWith("g~")) { // a group: my role in it; its owner also how many wait to be let in
           const g = this.group(id), mine = g?.owner === who.id;
           return { id, kind: "group", name: g?.name ?? "?", role: mine ? "owner" : "member", since, ...(mine && { pending: this.pending(id).length }), ...tail };
         }
         const peer = this.who(id.split("~").slice(1).find((m) => m !== who.id));
-        return { id, kind: "dm", name: peer?.name ?? "?", peer: peer?.id, peer_kind: peer?.kind, ...tail };
+        const inactive = peer?.kind === "agent" && summary?.headers.has("x-inactive-agent");
+        return { id, kind: "dm", name: peer?.name ?? "?", peer: peer?.id, peer_kind: peer?.kind, ...tail, ...(inactive && { inactive }) };
       })));
     }
     if (who.kind !== "user" && req.method !== "GET") return json({ error: "only a person does this" }, 403); // an agent here only reads; its person decides

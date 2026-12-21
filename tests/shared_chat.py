@@ -210,6 +210,39 @@ def check_direct_add(alice, bob, agent):
     print("PASS direct contact add, mixed group creation, live updates and no invites", flush=True)
 
 
+def check_inactive(page, agent):
+    # The server's time boundary is tested with SQLite in busy.test.mjs.
+    def older(route):
+        reply = route.fetch()
+        chats = reply.json()
+        for chat in chats:
+            if chat.get("peer_kind") == "agent":
+                chat["inactive"] = True
+        route.fulfill(response=reply, json=chats)
+
+    page.route("**/chats", older)
+    page.evaluate("refreshChats()")
+    assert not page.locator(f'#chats .chat:has-text("{agent}")').count()
+    assert page.locator('header .t b').inner_text() == "一起开工"
+    open_contacts(page)
+    folded = page.locator("#prof details.inactive")
+    folded.locator("summary").wait_for()
+    assert "30" in folded.inner_text() and not folded.locator(".mem").is_visible()
+    assert page.locator('#prof > .mem:has-text("Bob")').is_visible()
+    folded.locator("summary").click()
+    assert folded.locator(".mem .x").count() == 1
+    folded.locator(f'.mem:has-text("{agent}")').click()
+    page.locator(f'header .t b:has-text("{agent}")').wait_for()
+    page.locator("#go:enabled").wait_for()
+    page.unroute("**/chats", older)
+    page.evaluate("refreshChats()")
+    open_contacts(page)
+    page.locator(f'#prof > .mem:has-text("{agent}")').wait_for()
+    assert not page.locator("#prof details.inactive").count()
+    close_panel(page)
+    print("PASS inactive agent stays accessible in Contacts and returns to the regular list", flush=True)
+
+
 def check_home(browser, errors):
     context = browser.new_context(locale="zh-CN", viewport={"width": 320, "height": 568},
                                   is_mobile=True, has_touch=True, color_scheme="dark")
@@ -223,6 +256,12 @@ def check_home(browser, errors):
     page.goto(BASE + "/group/example")
     assert page.locator(".home .entry .big").get_attribute("href") == "/auth/google"
     assert "自动加入" in page.locator(".home .why").inner_text()
+    manifest = page.request.get(BASE + "/manifest.webmanifest")
+    assert manifest.ok and manifest.json()["display"] == "standalone"
+    for icon in manifest.json()["icons"]:
+        assert page.request.get(BASE + icon["src"]).headers["content-type"] == "image/png"
+    page.locator(".home .install-app").tap()
+    assert "主屏幕" in page.locator(".home .install-help:visible").inner_text()
     assert page.locator(".home .brand").inner_text().strip() == "Yappy AG"
     page.locator(".home nav button").tap()
     assert page.locator(".home .skill-title").bounding_box()["y"] >= 0
@@ -244,6 +283,8 @@ def check_home(browser, errors):
     assert "join the group" in page.locator(".home .why").inner_text()
     assert page.evaluate("localStorage.group") == "example"
     assert "Connect agent" in page.locator(".home .skill ol").inner_text()
+    page.locator(".home .install-app").tap()
+    assert "Home Screen" in page.locator(".home .install-help:visible").inner_text()
     assert page.locator(".home .skill p a").get_attribute("href").endswith("#chat-and-github-collaboration")
     page.locator(".home .copy").tap()
     assert page.evaluate("window.copied") == "Please install https://github.com/scao7/yappy-skill"
@@ -374,9 +415,17 @@ def run(browser, home):
             out, err = child.communicate(timeout=8)
             assert child.returncode == 0 and out.count("message #") == 1, (out, err)
             assert f"from 「{who}」" in out and f"--chat {group}" in out, out
+        for recipient in (alice, bob):
+            recipient.locator(f'#doing.on:has-text("{name}")').wait_for()
+        agent("busy", f"Review {task}")
+        for recipient in (alice, bob):
+            recipient.locator(f'#doing.on:has-text("Review {task}")').wait_for()
         history = agent("history")
         assert f"请确认 {task}" in history and "私聊测试" not in history
         agent("send", f"@{who} {reply}")
+        agent("busy", "--done")
+        for recipient in (alice, bob):
+            recipient.locator("#doing.on").wait_for(state="hidden")
         for recipient in (alice, bob):
             received = recipient.locator(f'#log .txt:has-text("{reply}")')
             received.wait_for()
@@ -400,6 +449,7 @@ def run(browser, home):
     switch_language(bob, "zh")
     check_chat_types(alice, bob)
     check_direct_add(alice, bob, name)
+    check_inactive(alice, name)
     assert not errors, errors
 
 

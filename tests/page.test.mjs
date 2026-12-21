@@ -33,6 +33,24 @@ test("the landing page points to the complete deployable repo and the separate G
   for (const name of ["SESSION_SECRET", "OWNER"]) assert.ok(read(".dev.vars.example").split("\n").includes(name + "="));
 });
 
+test("the installed app launches chat without keeping an invite, login or language in its URL", async t => {
+  const html = await (await group(t).page("/")).text();
+  const asset = path => readFileSync(new URL("../public" + path, import.meta.url));
+  const manifest = JSON.parse(asset(html.match(/rel="manifest" href="([^"]+)"/)[1]));
+  assert.equal(manifest.name, "Yappy AG");
+  assert.equal(manifest.display, "standalone");
+  assert.deepEqual([manifest.id, manifest.scope, manifest.start_url], ["/", "/", "/"]);
+  assert.ok(manifest.icons.some(icon => icon.purpose === "maskable"));
+  for (const n of [192, 512]) assert.ok(manifest.icons.some(icon => !icon.purpose && icon.sizes === `${n}x${n}`));
+  const apple = html.match(/rel="apple-touch-icon" href="([^"]+)"/)[1];
+  assert.ok(manifest.icons.some(icon => icon.src === apple));
+  for (const icon of manifest.icons) {
+    const png = asset(icon.src);
+    assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a");
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes);
+  }
+});
+
 test("the chat example and the GitHub assignment in the linked guide use the same session", async t => {
   const html = await (await group(t).page("/")).text();
   const welcome = html.match(/<template id="welcome">([\s\S]*?)<\/template>/)[1];

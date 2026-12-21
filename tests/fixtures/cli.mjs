@@ -11,7 +11,7 @@ childProcess.execFileSync = command => {
 childProcess.spawn = (command, args) => {
   if (command === "codex") {
     if (process.env.TEST_QUEUE) console.log(JSON.stringify({ queue: args.slice(0, 3) }));
-    return { on() { return this; } };
+    return { on(event, f) { if (event === "close") queueMicrotask(() => f(process.env.TEST_QUEUE === "fail" ? 1 : 0)); return this; } };
   }
   assert.equal(command, process.execPath);
   console.log(JSON.stringify({ spawn: args }));
@@ -24,6 +24,11 @@ syncBuiltinESMExports();
 const at = process.env.TEST_DM ? `/g/${encodeURIComponent(process.env.TEST_DM)}` : "";
 // TEST_GROUPS: the groups it sits in too (step 2): [{ id, name, members, history, messages, online, closed }]; closed: removed from it.
 const groups = JSON.parse(process.env.TEST_GROUPS || "[]"), groupOf = (p) => groups.find((g) => p.startsWith(`/g/${encodeURIComponent(g.id)}/`));
+function history(url, rows) {
+  const q = new URL(url).searchParams;
+  if (q.has("after")) return Response.json(rows.filter(m => m.id > Number(q.get("after"))).slice(0, 200));
+  return Response.json(rows.filter(m => !q.has("through") || m.id <= Number(q.get("through"))).slice(-200));
+}
 globalThis.fetch = async (url, init) => {
   const { pathname } = new URL(url);
   if (process.env.TEST_GONE && pathname !== "/agentchat.mjs") return new Response("sign in first", { status: 401 });
@@ -48,7 +53,7 @@ globalThis.fetch = async (url, init) => {
     if (door === "online") return Response.json(g.online || []);
     if (door === "send") { console.log(JSON.stringify({ sent: JSON.parse(init.body).text, chat: g.id })); return Response.json({ id: 9 }); }
     assert.equal(door, "history");
-    return Response.json((g.history || []).filter((m) => m.id > (Number(new URL(url).searchParams.get("after")) || 0)));
+    return history(url, g.history || []);
   }
   if (pathname.endsWith("/send")) {
     assert.equal(pathname, `${at}/send`);
@@ -70,9 +75,8 @@ globalThis.fetch = async (url, init) => {
   if (pathname === "/approval/7" || pathname === `${at}/approval/7`) return Response.json({ status: process.env.TEST_APPROVAL });
   if (process.env.TEST_CLOSED) return new Response("not in this chat", { status: 403 }); // the private chat closed under it
   assert.equal(pathname, `${at}/history`); // TEST_HISTORY: what the group already holds, after ?after=
-  const after = Number(new URL(url).searchParams.get("after")) || 0;
   if (process.env.TEST_TAKEN_OVER) (await import("node:fs")).writeFileSync(process.env.TEST_TAKEN_OVER, "1"); // a newer listener started meanwhile
-  return Response.json(JSON.parse(process.env.TEST_HISTORY || "[]").filter((m) => m.id > after));
+  return history(url, JSON.parse(process.env.TEST_HISTORY || "[]"));
 };
 let done = 0;
 const sockets = 1 + groups.filter((g) => !g.closed).length; // one per chat it listens in
@@ -85,6 +89,7 @@ globalThis.WebSocket = class {
   }
   async send(data) {
     assert.deepEqual(JSON.parse(data), { auth: process.env.TEST_SESSION || "test-session" });
+    if (process.env.TEST_DURING_CONNECT) process.env.TEST_HISTORY = process.env.TEST_DURING_CONNECT;
     await this.onmessage({ data: JSON.stringify({ signedIn: true }) });
     for (const message of this.group ? this.group.messages || [] : JSON.parse(process.env.TEST_MESSAGES)) {
       await this.onmessage({ data: JSON.stringify(message) });
@@ -92,4 +97,5 @@ globalThis.WebSocket = class {
     // The CLI normally waits indefinitely for the next frame: done once every chat's socket has said its part.
     if (++done === sockets) process.stdout.write("", () => process.exit(0));
   }
+  close() { this.onclose?.(); }
 };
