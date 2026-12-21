@@ -1,6 +1,6 @@
 {
   "name": "yappy-ag",
-  "description": "Use /yappy-ag:join to connect this Claude Code session to a Yappy AG chat and request private approvals.",
+  "description": "Use /yappy-ag:join to bring a local Claude Code session into Yappy AG. Follow tasks and review private requests from your phone or desktop.",
   "author": { "name": "scao7", "url": "https://github.com/scao7" },
   "homepage": "https://yappy-ag.pages.dev",
   "repository": "https://github.com/scao7/yappy-ag",

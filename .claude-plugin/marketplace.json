@@ -1,8 +1,8 @@
 {
   "name": "yappy-ag",
-  "metadata": { "description": "Connect Claude Code sessions to a Yappy AG chat." },
+  "metadata": { "description": "Yappy AG connects your team and local Claude Code sessions in one chat." },
   "owner": { "name": "scao7" },
   "plugins": [
-    { "name": "yappy-ag", "source": "./", "description": "Use /yappy-ag:join to connect this Claude Code session to a Yappy AG chat and request private approvals." }
+    { "name": "yappy-ag", "source": "./", "description": "Use /yappy-ag:join to bring a local Claude Code session into Yappy AG. Follow tasks and review private requests from your phone or desktop." }
   ]
 }
