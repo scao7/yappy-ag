@@ -1892,7 +1892,7 @@ async function signIn(why) {
   if (gg) {
     const a = el("a", "big", L("用 Google 登录", "Sign in with Google")); a.href = "/auth/google"; a.append(el("span", null, "→")); entry.append(a);
   } else entry.append(el("p", null, L("这个服务器还没开启 Google 登录。", "Google sign-in is disabled on this server.")));
-  if (!gone) {
+  if (!gone && (pw || gh || old?.setup !== "locked")) {
     const o = el("a", gg ? "small" : "big", pw ? L("群主用密码登录", "Owner password sign-in") : gh ? L("群主用 GitHub 登录", "Owner sign-in with GitHub") : L("设置群主密码", "Set owner password"));
     o.href = pw || !gh ? "/signin" : "/auth/github"; entry.append(o);
   }

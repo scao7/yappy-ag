@@ -82,10 +82,11 @@ test("home, sign-in and person invitations use the same inline language controls
   const language = readFileSync(new URL("../worker/src/language.html", import.meta.url), "utf8");
   for (const path of ["/", "/contact/example", "/group/example", "/signin", new URL(link).pathname]) {
     const html = await (await g.page(path)).text();
-    assert.ok(html.includes(language));
+    assert.ok(html.replaceAll(/<script nonce="[a-f0-9]{32}">/g, "<script>").includes(language));
     assert.ok(!html.includes("<!-- language -->"));
     assert.ok(!html.includes("<script src="));
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    const scripts = [...html.matchAll(/<script nonce="[a-f0-9]+">([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.ok(scripts.length >= 2);
     assert.doesNotThrow(() => new Function(scripts.join("\n")), path);
   }
 });

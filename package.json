@@ -9,6 +9,9 @@
       },
       "OWNER": {
         "description": "Enter your GitHub username for the original group. Never enter a password or token."
+      },
+      "OWNER_SETUP_CODE": {
+        "description": "Generate a separate private code with `openssl rand -hex 16`. Enter it once on /signin to set the first owner password."
       }
     }
   }

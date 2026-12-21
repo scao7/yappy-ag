@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines, slashJoin, acknowledgeClose, body, sessionInfo, cleanNote, INACTIVE_MS, ARCHIVED, READ_ONLY } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, slashJoin, acceptSocket, acknowledgeClose, socketFrame, body, sessionInfo, cleanNote, INACTIVE_MS, ARCHIVED, READ_ONLY } from "./common.js";
 
 const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -53,8 +53,9 @@ export class Directory extends DurableObject {
   }
   touch(...ids) { this.tell(ids, { changed: true }); }
   async webSocketMessage(ws, data) {
-    if (ws.deserializeAttachment()) return; // signed in already: it only listens
-    let m; try { m = JSON.parse(data); } catch { return ws.close(1008, "sign in first"); }
+    if (ws.deserializeAttachment()) return ws.close(1008, "listen only");
+    const m = socketFrame(ws, data);
+    if (!m) return;
     const who = await sessionInfo(this.env, m.auth);
     if (who?.kind !== "user" || !this.live(who)) return ws.close(1008, "sign in first");
     ws.serializeAttachment({ id: who.id });
@@ -320,7 +321,7 @@ export class Directory extends DurableObject {
     if (url.pathname === "/me/ws") { // signs in with its first message, like a chat's
       if (req.headers.get("upgrade") !== "websocket") return json({ error: "websocket only" }, 426);
       const [client, server] = Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server);
+      acceptSocket(this.ctx, server);
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/internal/approval-source" && req.method === "POST") {

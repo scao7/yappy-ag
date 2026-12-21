@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from time import monotonic
 from uuid import uuid4
 
 from playwright.sync_api import sync_playwright
@@ -12,6 +13,15 @@ from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8864"
 CLI = str(Path(__file__).resolve().parents[1] / "agentchat.mjs")
+
+
+def wait_for(page, expression, arg=None, timeout=8000):
+    # Playwright's wait_for_function uses eval in the page. Keep the real CSP in force.
+    deadline = monotonic() + timeout / 1000
+    while not page.evaluate(expression, arg):
+        if monotonic() >= deadline:
+            raise AssertionError(f"Timed out waiting for {expression}")
+        page.wait_for_timeout(50)
 
 
 def login(browser, name, width, errors):
@@ -221,10 +231,10 @@ def check_roles(alice, bob):
     default = alice.locator("#defaultRole")
     assert default.input_value() == "member" and default.locator("option").count() == 2
     default.select_option("viewer")
-    alice.wait_for_function("cur().defaultRole === 'viewer'")
+    wait_for(alice, "cur().defaultRole === 'viewer'")
     assert bob.locator("#go").is_enabled()
     default.select_option("member")
-    alice.wait_for_function("cur().defaultRole !== 'viewer' && !document.getElementById('defaultRole').disabled")
+    wait_for(alice, "cur().defaultRole !== 'viewer' && !document.getElementById('defaultRole').disabled")
     alice.locator('#members .mem:has-text("Bob")').click()
     role = alice.locator("#memberRole")
     role.select_option("viewer")
@@ -294,7 +304,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
             return subprocess.check_output(["node", CLI, "listen", agent, flag], env=settings, text=True, timeout=24)
 
         def state(status, agent=aid):
-            bob.wait_for_function("([id, st]) => roster.includes(id) && stateOf(id) === st", arg=[agent, status])
+            wait_for(bob, "([id, st]) => roster.includes(id) && stateOf(id) === st", arg=[agent, status])
 
         def mention(status, task):
             field = bob.locator("#x")
@@ -397,7 +407,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
             page.set_default_timeout(8000)
             try:
                 page.goto(BASE + "/?lang=en")
-                page.wait_for_function("id => chats.some(c => c.id === id)", arg=dm)
+                wait_for(page, "id => chats.some(c => c.id === id)", arg=dm)
                 page.evaluate("id => openChat(id)", dm)
                 page.locator("#go:enabled").wait_for()
                 page.locator("#x").fill("private draft")
@@ -414,9 +424,9 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                         dialog = alice.locator("dialog.private[open] a.source-link")
                         assert dialog.get_attribute("href") == href
                         dialog.click()
-                        alice.wait_for_function("g => room === g && ws?.signedIn", arg=second)
+                        wait_for(alice, "g => room === g && ws?.signedIn", arg=second)
                         link.tap()
-                        page.wait_for_function("g => room === g && ws?.signedIn", arg=second)
+                        wait_for(page, "g => room === g && ws?.signedIn", arg=second)
                         page.locator(f"#m{task}.flash").wait_for()
                         assert page.locator("#x").input_value() == "" and not page.locator("dialog[open]").count()
                         assert "example/release" not in page.locator("#log").inner_text()
@@ -430,7 +440,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                         assert page.locator("#x").input_value() == "private draft"
                         reopened = phone.new_page()
                         reopened.goto(BASE + "/" + href)
-                        reopened.wait_for_function("g => room === g && ws?.signedIn", arg=second, timeout=8000)
+                        wait_for(reopened, "g => room === g && ws?.signedIn", arg=second, timeout=8000)
                         assert reopened.evaluate("location.hash") == ""
                         print("PASS mobile DM and desktop approvals link to the original group and task, preserving consent and drafts", flush=True)
                     finally:
@@ -440,7 +450,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                 phone.close()
                 alice.evaluate("id => openChat(id)", group)
                 alice.evaluate('g => post("/g/"+g, {archived:true}, "PATCH")', second)
-                alice.wait_for_function("g => chats.find(c => c.id === g)?.archived", arg=second)
+                wait_for(alice, "g => chats.find(c => c.id === g)?.archived", arg=second)
 
         try:
             assert "Listening as" in listen("--background")
@@ -484,7 +494,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
             for agent, uid, settings in ((name, aid, env), (other, other_id, other_env)):
                 listen("--stop", agent, settings)
                 alice.evaluate('a => post("/contacts/" + a, null, "DELETE")', uid)
-                bob.wait_for_function("id => !roster.includes(id)", arg=uid)
+                wait_for(bob, "id => !roster.includes(id)", arg=uid)
 
 
 def check_archive(alice, bob, agent, cli):
@@ -580,7 +590,7 @@ def check_inactive(page, agent, cli):
     capture(page, "contact-cleanup")
     modal.locator(".confirm").click()
     modal.wait_for(state="hidden")
-    page.wait_for_function("!chats.some(c => c.peer_kind === 'agent')")
+    wait_for(page, "!chats.some(c => c.peer_kind === 'agent')")
     open_contacts(page)
     page.locator('#prof > .mem:has-text("Bob")').wait_for()
     assert not page.locator(f'#prof .mem:has-text("{agent}")').count()

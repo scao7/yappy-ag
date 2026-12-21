@@ -369,6 +369,8 @@ const cardPlace = (id) => (contact(stored(id)) ? "私聊里" : "群里");
 // Send a card where it is answered; the old group moved (#720) signs it in again on the way as its person's agent, whose cards
 // go to their private chat: then once more, there. Both hooks send through here.
 async function sendCard(id, what, chat, list) {
+  if (what.length > 1500 || /[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(what))
+    throw Error("This action cannot be displayed in full. Review it locally.");
   const all = list || await where(id), at = all[0].at;
   // A second group may have rung in the meantime. Prefer the explicit chat. A hook
   // without one can link only a single task actually opened in this session.
@@ -443,7 +445,7 @@ async function approveHook(id) {
   const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
   const ti = input.tool_input || {};
   const codex = args.includes("--codex") || platform === "codex";
-  const what = codex ? codexPermission(id, input) : `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti).slice(0, 600)}` +
+  const what = codex ? codexPermission(id, input) : `${input.tool_name || "tool"}：${ti.command ?? ti.file_path ?? JSON.stringify(ti)}` +
     (ti.description ? `\n（${ti.description}）` : "") + (input.cwd ? `\n在 ${input.cwd}` : "");
   if (!what || what.length > 1500) return;
   const target = codex && what.startsWith("node agentchat.mjs ") && what.match(/ --chat (\S+) /)?.[1];

@@ -245,6 +245,10 @@ test("gate-hook: a merge, a deploy or a push to main waits for the owner's card;
   spawnSync("git", ["-C", repo, "checkout", "-q", "-b", "fix"]);
   assert.equal(run(["gate-hook"], { input: bash("git push", { cwd: repo }), approval: "deny" }), "");
   assert.equal(decision(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "expired" })).permissionDecision, "ask");
+  for (const suffix of ["x".repeat(1600), "x\u202e"]) {
+    const result = run(["gate-hook"], { input: bash("gh pr merge 1 " + suffix), approval: "allow" });
+    assert.equal(decision(result).permissionDecision, "ask"); // no remote decision on an incomplete card
+  }
   assert.equal(decision(run(["gate-hook"], { input: bash("gh pr merge 1"), approval: "down" })).permissionDecision, "ask"); // the group unreachable
   // Another window or project: its session never ran listen. Even with one sign-in here it is not this agent: no card, no gate.
   assert.equal(run(["gate-hook"], { input: bash("gh pr merge 1", { session_id: "another-window-1" }), approval: "allow" }), "");
