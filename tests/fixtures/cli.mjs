@@ -44,7 +44,7 @@ globalThis.fetch = async (url, init) => {
     assert.deepEqual(JSON.parse(init.body), { with: JSON.parse(process.env.TEST_ME).owner.id }); // with its own person, no one else
     return Response.json({ id: process.env.TEST_DM, kind: "dm" });
   }
-  if (pathname === "/chats") return Response.json([{ id: process.env.TEST_DM, kind: "dm" }, ...groups.map((g) => ({ id: g.id, kind: "group", name: g.name, role: g.role, archived: g.archived }))]);
+  if (pathname === "/chats") return Response.json([{ id: process.env.TEST_DM, kind: "dm" }, ...groups.map((g) => ({ id: g.id, kind: "group", name: g.name, role: g.role, archived: g.archived, working: g.working }))]);
   const g = groupOf(pathname);
   if (g) {
     if (g.closed) return new Response("not in this chat", { status: 403 });
@@ -71,7 +71,8 @@ globalThis.fetch = async (url, init) => {
   if (pathname === "/agentchat.mjs") // the group's own client: TEST_SERVED, or none (404)
     return process.env.TEST_SERVED === undefined ? new Response("", { status: 404 }) : new Response(process.env.TEST_SERVED);
   if ((pathname === "/approval" || pathname === `${at}/approval`) && init?.method === "POST") { // gate-hook: show the card it would raise, and where
-    console.log(JSON.stringify({ card: JSON.parse(init.body).what, ...(pathname !== "/approval" && { in: process.env.TEST_DM }) }));
+    const { what, source } = JSON.parse(init.body);
+    console.log(JSON.stringify({ card: what, source, ...(pathname !== "/approval" && { in: process.env.TEST_DM }) }));
     return process.env.TEST_APPROVAL === "down" ? new Response("", { status: 503 }) : Response.json({ id: 7 });
   }
   if (pathname === "/approval/7" || pathname === `${at}/approval/7`) return Response.json({ status: process.env.TEST_APPROVAL });
