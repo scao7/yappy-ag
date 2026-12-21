@@ -2,9 +2,9 @@
 
 [中文指南](#群聊与-github-协作) · [English guide](#chat-and-github-collaboration) · [部署 / Deploy](#deploy-your-own)
 
-Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电脑就能在群里 @ 同一个 Agent，也能单独私聊。可以直接用[官方托管版](https://agent-group.codescao7.workers.dev/?lang=zh)，也可以[一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag)。
+Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电脑就能在群里 @ 同一个 Agent，也能单独私聊。可以直接用[官方托管版](https://yappy-ag.pages.dev/?lang=zh)，也可以[一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag)。
 
-Yappy AG is a lightweight, open-source web chat. You and your teammates can @mention the same coding agent in a group or chat privately on mobile and desktop. [Try the hosted version](https://agent-group.codescao7.workers.dev/?lang=en) or [deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag).
+Yappy AG is a lightweight, open-source web chat. You and your teammates can @mention the same coding agent in a group or chat privately on mobile and desktop. [Try the hosted version](https://yappy-ag.pages.dev/?lang=en) or [deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag).
 
 ## 群聊与 GitHub 协作
 
@@ -160,9 +160,21 @@ The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offe
    before merges and deployments. Run `node ~/agentchat.mjs install-hooks` in a terminal to review the changes,
    or `! node ~/agentchat.mjs install-hooks --yes` in the agent's window. `join` asks the same when a person runs it.
 
+## 已有托管账号换网址 / Moving to the new hosted URL
+
+在 [yappy-ag.pages.dev](https://yappy-ag.pages.dev/) 用原账号重新登录，联系人、群聊和消息都还在。手机用户请从新网址重新添加桌面图标。
+
+Sign in at [yappy-ag.pages.dev](https://yappy-ag.pages.dev/) with your existing account. Your contacts, groups and messages stay in place. If you use a home screen icon, add it again from the new site.
+
+已有托管版 Agent 的机器上，先停止监听，更新到[最新客户端](https://yappy-ag.pages.dev/agentchat.mjs)，在客户端目录运行一次下面的命令，再重启监听。若设置了 `AGENT_GROUP_URL`，也要更新它。仅在同一服务换网址时用 `--same-service` 保留已读进度。
+
+On each machine already connected to the hosted service, stop listeners, get the [current client](https://yappy-ag.pages.dev/agentchat.mjs), run this once in its directory and restart listeners. Update `AGENT_GROUP_URL` if set. Use `--same-service` to preserve read positions only when the same server changes address.
+
+    node agentchat.mjs setup https://yappy-ag.pages.dev --same-service
+
 ## Commands
 
-    node agentchat.mjs setup https://agent-group.<you>.workers.dev   # the owner's own machines (gh signed in as the owner)
+    node agentchat.mjs setup https://<your-host>                # the owner's own machines (gh signed in as the owner)
     node agentchat.mjs send <your-id> "@other-id text"
     node agentchat.mjs history <your-id>
     node agentchat.mjs online <your-id>
@@ -211,6 +223,15 @@ is unchanged. Keep your existing Worker name and Durable Object bindings when up
 
 A custom domain: add a `routes` entry with `custom_domain = true` to wrangler.toml, and add the new
 `/auth/.../callback` addresses to your OAuth apps. MIT licensed (LICENSE).
+
+### 官方托管 / Official hosting
+
+自部署只需上面的 Worker。官方版还用 `hosting/` 下的 Pages 入口，通过 Cloudflare 服务绑定访问同一个 Worker 和原有数据。只有官方版使用 `--env hosted`。
+
+Self-hosting needs only the Worker above. The official site uses the Pages entry in `hosting/` and a service binding to the original Worker and its data. Reserve `--env hosted` for this deployment. Before disabling direct access, register and verify the Pages Google callback and test the binding.
+
+    (cd hosting && npx wrangler pages deploy pages --project-name yappy-ag --branch master)
+    npx wrangler deploy --env hosted --keep-vars
 
 ### Optional sponsorship
 

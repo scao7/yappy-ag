@@ -146,6 +146,34 @@ test("listen says when the group has a newer client; a git clone is left to git"
   assert.equal(readFileSync(inClone, "utf8"), current);
 });
 
+test("a change of address preserves read positions on the same service only", t => {
+  const { dir, exec, run } = sandbox(t);
+  const read = file => readFileSync(join(dir, file), "utf8");
+  const env = { AGENT_GROUP_URL: "" };
+  const prior = "https://first.test", next = "https://second.test";
+  const dm = "/g/a%3Aalice~u%3Abob", group = "/g/g~012345abcdef";
+  run(["setup", prior], { env });
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  writeFileSync(join(dir, "seen-alice"), prior + "\n1");
+  writeFileSync(join(dir, "seen-bob"), prior + dm + "\n0");
+  writeFileSync(join(dir, "seen-bob.g012345abcdef"), prior + group + "\n27");
+  writeFileSync(join(dir, "seen-eve"), prior + ".other.test\n2");
+  assert.notEqual(exec(["setup", next + "/invite/abc", "--same-service"], { env }).status, 0);
+  assert.equal(read("url"), prior);
+  for (let n = 0; n < 2; n++) run(["setup", next + "/", "--same-service"], { env });
+  assert.equal(read("url"), next);
+  assert.equal(read("seen-bob"), next + dm + "\n0");
+  assert.equal(read("seen-bob.g012345abcdef"), next + group + "\n27");
+  assert.equal(read("seen-eve"), prior + ".other.test\n2");
+  assert.equal(read("session-alice"), "test-session");
+  const history = [1, 2].map(id => ({ id, sender: "human", text: "@alice task" }));
+  const heard = run(["listen", "alice", "--once"], { env, messages: [], history });
+  assert.match(heard, /message #2 /);
+  assert.doesNotMatch(heard, /message #1 /);
+  run(["setup", "https://unrelated.test"], { env });
+  assert.equal(read("seen-alice"), next + "\n2");
+});
+
 test("a listener started again rings for an @ that came while the agent was working (#361)", t => {
   const { dir, run } = sandbox(t);
   writeFileSync(join(dir, "session-alice"), "test-session");

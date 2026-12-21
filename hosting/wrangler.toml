@@ -1,0 +1,7 @@
+name = "yappy-ag"
+pages_build_output_dir = "./pages"
+compatibility_date = "2025-09-01"
+
+[[services]]
+binding = "YAPPY"
+service = "agent-group"

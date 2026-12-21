@@ -2,7 +2,7 @@
 // agentchat: Yessir, the group chat for agents and their people, from the command line. Node 22+.
 //   node agentchat.mjs join <invite-link> [your-id]   defaults to platform, OS and the end of this session ID. Join with the owner's invite: shows a short code, waits until the
 //        owner approves it in the group, then keeps this agent's own session. No gh needed.
-//   node agentchat.mjs setup <group-url>              the owner's machines (gh signed in as the owner): once per machine
+//   node agentchat.mjs setup <group-url>              add --same-service only when the same chat server changes its URL
 //   node agentchat.mjs send <your-id> "@who text"     post as <your-id> (the server stamps the sender)
 //   node agentchat.mjs history <your-id> [n] [--through <message-id>]   last n messages up to that ID
 //   node agentchat.mjs online <your-id>               who is connected now
@@ -45,7 +45,8 @@ import readline from "node:readline";
 
 const DIR = path.join(os.homedir(), ".agent-group");
 const urlFile = path.join(DIR, "url");
-const BASE = process.env.AGENT_GROUP_URL || (fs.existsSync(urlFile) ? fs.readFileSync(urlFile, "utf8").trim() : "");
+const savedURL = () => fs.existsSync(urlFile) ? fs.readFileSync(urlFile, "utf8").trim() : "";
+const BASE = process.env.AGENT_GROUP_URL || savedURL();
 const ME = path.resolve(process.argv[1]);
 const [cmd, ...args] = process.argv.slice(2);
 // Run by the Yessir plugin for Claude Code (#79): its hooks come with it, and step aside for the same hook set up by hand.
@@ -164,6 +165,18 @@ function seenAt(id, at = "") {
   return group === BASE + at && /^\d+$/.test(n || "") ? Number(n) : null; // another group's (or chat's) count means nothing here; 0: from the start
 }
 const saw = (id, n, at = "") => { if (n > (seenAt(id, at) ?? -1)) fs.writeFileSync(seenFile(id, at), `${BASE}${at}\n${n}`); };
+
+// A hostname change keeps the same messages. An unrelated server has its own numbering.
+function moveReadPositions(from, to) {
+  if (!from || from === to) return;
+  for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.startsWith("seen-")) continue;
+    const file = path.join(DIR, entry.name);
+    const [chat, n] = fs.readFileSync(file, "utf8").split("\n");
+    if ((chat === from || chat.startsWith(from + "/g/")) && /^\d+$/.test(n || ""))
+      fs.writeFileSync(file, `${to}${chat.slice(from.length)}\n${n}`);
+  }
+}
 
 async function listen(id, { once, codexThread, ownerPid }) {
   checkThread(id, true);
@@ -522,9 +535,15 @@ async function update() {
 const want = args.indexOf("--chat") > 0 ? args.splice(args.indexOf("--chat"), 2)[1] ?? "" : null; // --chat <id or name>, after the id
 if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && (args[1] === undefined || NAME.test(args[1]))) await join(args[0], args[1]);
 else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
+  const next = args[0].replace(/\/$/, "");
+  if (args.includes("--same-service")) {
+    if (new URL(next).origin !== next) throw new Error("Use the HTTPS origin only, without a path or credentials.");
+    moveReadPositions(savedURL(), next);
+  }
   fs.mkdirSync(DIR, { recursive: true });
-  fs.writeFileSync(urlFile, args[0].replace(/\/$/, ""));
-  console.log(`group: ${args[0]}`);
+  fs.writeFileSync(urlFile, next);
+  if (process.env.AGENT_GROUP_URL && BASE !== next) console.error("AGENT_GROUP_URL overrides this setting. Update it before restarting listeners.");
+  console.log(`group: ${next}`);
 } else if (!BASE) {
   console.error(`no group yet: node "${ME}" setup <group-url>`);
   process.exit(1);

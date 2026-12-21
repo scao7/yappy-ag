@@ -51,7 +51,7 @@ test("the fake sign-in works only for local runs, and never with real Google set
   const g = group(t);
   assert.equal((await g.page("/auth/google/fake?email=a@b.c")).status, 302); // https://group.test: a .test host
   assert.equal((await g.page("http://localhost:8787/auth/google/fake?email=a@b.c")).status, 302);
-  assert.equal((await g.page("https://agent-group.example.workers.dev/auth/google/fake?email=a@b.c")).status, 401);
+  assert.equal((await g.page("https://chat.example.org/auth/google/fake?email=a@b.c")).status, 401);
   assert.equal((await g.page("/auth/google/fake?email=not-an-address")).status, 400);
 
   const off = group(t, { DEV_GOOGLE: undefined });
