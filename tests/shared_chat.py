@@ -300,6 +300,37 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
         name, aid, env, queue = pair()
         other, other_id, other_env, other_queue = pair()
 
+        # Pairing did not open a conversation in this tab. Its first message is a private card.
+        assert not alice.evaluate("id => chats.some(c => c.peer === id)", aid)
+        dm = f"dm~{aid}~{alice.evaluate('me')}"  # The CLI opens the DM as the agent.
+        alice.locator("#x").fill("keep this group draft")
+        with subprocess.Popen(["node", CLI, "request-approval", name, "--chat", dm,
+                               "Review the first private request without executing anything."],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+            try:
+                row = alice.locator(f'#chats .chat:has-text("{name}")')
+                row.locator(".pend").wait_for()
+                assert row.locator(".pend").inner_text() == "1 待同意"
+                assert row.locator(".badge").inner_text() == "1"
+                assert row.locator(".r2 span").inner_text() == f"审批 A1 · {name} 想执行"
+                assert alice.locator("#x").input_value() == "keep this group draft"
+                assert bob.locator("#privateApproval").is_hidden()
+                capture(alice, "first-approval")
+                row.click()
+                alice.locator("#pin .yes").wait_for()
+                assert row.locator(".badge").text_content() == ""
+                assert row.locator(".pend").inner_text() == "1 待同意"
+                alice.locator("#pin .yes").click()
+                out, err = child.communicate(timeout=8)
+                assert child.returncode == 0 and "Nothing was executed" in out, err
+                wait_for(alice, "id => rows.get(id).querySelector('.pend').textContent === ''", arg=dm)
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+        alice.evaluate("id => openChat(id)", group)
+        alice.locator("#go:enabled").wait_for()
+        print("PASS first private card, unread and pending counts, preview and approval", flush=True)
+
         def listen(flag, agent=name, settings=env):
             return subprocess.check_output(["node", CLI, "listen", agent, flag], env=settings, text=True, timeout=24)
 

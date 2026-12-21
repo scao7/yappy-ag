@@ -424,7 +424,8 @@ export class Directory extends DurableObject {
         const inactive = peer?.kind === "agent" && summary?.headers.has("x-inactive-agent");
         const approval = Number(summary?.headers.get("x-approval"));
         return { id, kind: "dm", name: peer?.name ?? "?", peer: peer?.id, peer_kind: peer?.kind, ...tail, ...(working && { working }),
-          ...(peer?.kind === "agent" && approval && { approval, approvalAt: Number(summary.headers.get("x-approval-at")) }), ...(inactive && { inactive }) };
+          ...(peer?.kind === "agent" && approval && { approval, approvalAt: Number(summary.headers.get("x-approval-at")), pending: Number(summary.headers.get("x-approval-count")) || 1 }),
+          ...(inactive && { inactive }) };
       })));
     }
     if (who.kind !== "user" && req.method !== "GET") return json({ error: "only a person does this" }, 403); // an agent here only reads; its person decides

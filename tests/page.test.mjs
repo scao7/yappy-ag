@@ -144,3 +144,13 @@ test("sponsorship is opt-in and only adds a fixed-origin link with a public hand
     assert.ok(!(await (await g.page("/")).text()).includes("buymeacoffee.com"));
   }
 });
+
+test("the chat list recognizes a private card in an 80-character preview (#93, #97)", () => {
+  const head = take("../worker/src/page.html", "CARD_HEAD", [])();
+  const full = take("../worker/src/page.html", "CARD", [])();
+  const card = "@u:111111111111 [审批 A12] a:222222222222 想执行：\nBash：wrangler deploy --env production\n回复「同意 A12」或「拒绝 A12」";
+  assert.deepEqual(card.slice(0, 80).match(head).slice(1, 4), ["u:111111111111", "12", "a:222222222222"]);
+  assert.equal(full.test(card.slice(0, 80)), false); // never enable approval controls from a preview
+  assert.ok(full.test(card));
+  assert.equal("看一下 @u:1 [审批 A1] a:2 想执行".match(head), null); // only a message that starts as a card
+});
