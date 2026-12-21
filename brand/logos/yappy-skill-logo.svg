@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="522" height="144" viewBox="0 0 174 48" role="img" aria-labelledby="title">
+  <title id="title">Yappy Skill</title>
+  <g transform="translate(4 11) scale(1.083333)" fill="none" stroke="#1168dc" stroke-width="2" stroke-linecap="round">
+    <path d="M6 4v13m0-2c0-6 12-1 12-9"/>
+    <circle cx="6" cy="20" r="2.5"/>
+    <circle cx="18" cy="4" r="2.5"/>
+  </g>
+  <text x="40" y="32.5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="25" font-weight="700" letter-spacing="-.6" fill="#112235">Yappy Skill</text>
+</svg>

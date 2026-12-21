@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24" role="img" aria-labelledby="title">
+  <title id="title">Yappy Skill mark</title>
+  <g fill="none" stroke="#78baff" stroke-width="2" stroke-linecap="round">
+    <path d="M6 4v13m0-2c0-6 12-1 12-9"/>
+    <circle cx="6" cy="20" r="2.5"/>
+    <circle cx="18" cy="4" r="2.5"/>
+  </g>
+</svg>
