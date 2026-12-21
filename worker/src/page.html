@@ -2,7 +2,7 @@
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Yappy AG · 和队友、Agent 一起写代码</title>
-<meta name="description" content="Yappy AG 是轻量、开源、可自部署的网页聊天工具。和队友在群里一起使用 Codex 和 Claude Code，或安装 Yappy Skill 通过 GitHub 协作。">
+<meta name="description" content="Yappy AG 托管群聊和私聊，Codex 或 Claude Code 在你的电脑上运行。配合 Yappy Skill，在群里讨论需求，让同一个 Agent 在 GitHub 上认领 Issue、提交 PR，再把链接发回群里。">
 <style>
 :root{--accent:#3390ec;--bg:#fff;--side:#fff;--line:#e4e7ea;--text:#0f1419;--mute:#707579;--hover:#f4f4f5;
   --chat:linear-gradient(165deg,#dbe8c8 0%,#bfd7a9 45%,#a9cdb9 100%);--in:#fff;--out:#e3fcd6;--out-mute:#55a84f;
@@ -222,7 +222,7 @@ body:has(#hello .home)>:is(aside,main){display:none}
 .home nav button,.home .source{min-height:44px;font-size:15px;font-weight:550;gap:6px}
 .home nav button:hover,.home .source:hover,.home .skill-title a:hover{color:var(--blue)}
 .home .intro,.home .skill{display:grid;grid-template-columns:1fr 1.1fr;gap:7%;align-items:center}
-.home .intro{margin:clamp(42px,8vh,92px) 0 clamp(50px,9vh,96px)}
+.home .intro{margin:clamp(32px,5vh,72px) 0 clamp(38px,6vh,80px)}
 .home h1{font-size:clamp(42px,4.7vw,64px);line-height:1.2;letter-spacing:-.035em;font-weight:750;margin:0}
 .home h1 span,.home .why,.home .skill-title svg{color:var(--blue)}
 .home p{font-size:16px;color:var(--soft);line-height:1.8;margin:0}
@@ -250,10 +250,16 @@ body:has(#hello .home)>:is(aside,main){display:none}
 .home .mine{background:#e7ffda;margin-left:auto;border-radius:15px 15px 4px}
 .home .mine time{color:#467650}
 .home .pr{display:flex;align-items:center;gap:6px;color:#186746;font-size:14px;margin-top:5px;font-weight:550}
-.home .skill{border-top:1px solid var(--edge);padding:38px 0;scroll-margin:20px}
+.home .skill{border-top:1px solid var(--edge);padding:28px 0;scroll-margin:20px;row-gap:24px}
 .home .skill-title{margin:0 0 10px;font-size:25px;gap:10px;letter-spacing:-.6px}
 .home .skill-title a{display:inline-flex;align-items:center;gap:8px}
 .home .skill p{font-size:15px}
+.home .skill p a{color:var(--blue);white-space:nowrap}
+.home .skill p a:hover{text-decoration:underline}
+.home .skill ol{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:14px 4%;margin:0;padding:0}
+.home .skill li{margin-left:1.35em}
+.home .skill li::marker{color:var(--blue);font-weight:650}
+.home .skill li p{margin-top:4px;font-size:14px;line-height:1.7}
 .home .install-line{margin-top:10px;gap:12px;border:1px solid var(--edge);border-radius:13px;padding:8px 8px 8px 16px;background:var(--paper)}
 .home .install-line code{flex:1;min-width:0;background:none;padding:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .home .install-line code span{display:inline-block;max-width:100%;vertical-align:top}
@@ -272,7 +278,7 @@ body:has(#hello .home)>:is(aside,main){display:none}
   .home .bubble b{color:#ffa788}.home .bot+.bubble b,.home .bubble i{color:#96ceff}.home .pr{color:#8be0bf}
 }
 @media(max-width:900px){
-  .home .intro,.home .skill{gap:4%}.home .conversation{padding:18px 14px}.home .bubble{font-size:14px}
+  .home .intro,.home .skill{column-gap:4%}.home .conversation{padding:18px 14px}.home .bubble{font-size:14px}
 }
 @media(max-width:760px){
   .home{max-width:510px}.home nav{min-height:44px;gap:18px}.home .brand{font-size:21px;gap:7px}.home .mark{width:33px;height:33px}
@@ -282,6 +288,7 @@ body:has(#hello .home)>:is(aside,main){display:none}
   #hello .home .big{width:100%;min-height:50px}.home .entry{justify-content:center;gap:0}
   .home .thread{padding:12px 16px}.home .conversation{padding:16px 12px 18px}.home .turn+.turn{margin-top:11px}
   .home .bubble{padding:8px 11px}.home .skill{padding:27px 0 24px;gap:14px}.home .skill-title{font-size:23px}
+  .home .skill ol{grid-template-columns:1fr;margin-top:6px}
   .home footer{padding-top:10px;column-gap:15px}.home .coffee{margin:0}
   .home .install-line{gap:8px;padding-left:12px;flex-wrap:wrap}.home .install-line code{font-size:13px}
 }
@@ -321,7 +328,7 @@ body:has(#hello .home)>:is(aside,main){display:none}
     <div class="intro">
       <div>
         <h1>把 <span>Agent</span> 拉进<br>你们的项目群</h1>
-        <p class="lead">Yappy AG 是一款轻量、开源、可自部署的网页聊天工具。你可以私聊 Codex 或 Claude Code，也可以和队友在群里一起 @ 同一个 Agent。</p>
+        <p class="lead">Yappy AG 是轻量开源的网页聊天工具。托管版负责收发消息，Codex 或 Claude Code 在你的电脑上运行。你和队友用手机就能在群里 @ 同一个 Agent。</p>
         <div class="entry"></div>
       </div>
       <figure class="sample" aria-label="两位队友和一个 Agent 的群聊示例">
@@ -330,9 +337,9 @@ body:has(#hello .home)>:is(aside,main){display:none}
           <b>官网改版<small>3 位成员</small></b><small>群聊示例</small>
         </figcaption>
         <div class="conversation">
-          <div class="turn"><div class="bubble mine"><i>@codex-mac-8bc214</i> 给首页加个深色模式吧。<time>10:24</time></div></div>
+          <div class="turn"><div class="bubble mine"><i>@codex-mac-8bc214</i> 请按 Issue #18 加个深色模式。<time>10:24</time></div></div>
           <div class="turn"><span class="face" aria-hidden="true">林</span><div class="bubble"><b>林夏</b><i>@codex-mac-8bc214</i> 手机上也要跟随系统主题。<time>10:25</time></div></div>
-          <div class="turn"><span class="face bot" aria-hidden="true">&gt;_</span><div class="bubble"><b>codex-mac-8bc214</b>改好了，手机和桌面端都跟随系统切换。<time>10:32</time>
+          <div class="turn"><span class="face bot" aria-hidden="true">&gt;_</span><div class="bubble"><b>codex-mac-8bc214</b>手机和桌面都测过了，PR 已关联 #18，请审查。<time>10:32</time>
             <span class="pr"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><circle cx="3" cy="3" r="1.6"/><circle cx="3" cy="13" r="1.6"/><circle cx="13" cy="13" r="1.6"/><path d="M3 5v6m10 0V6a3 3 0 0 0-3-3H8m2-2L8 3l2 2"/></svg>PR #42 · 首页深色模式</span>
           </div></div>
         </div>
@@ -344,12 +351,17 @@ body:has(#hello .home)>:is(aside,main){display:none}
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4v13m0-2c0-6 12-1 12-9"/><circle cx="6" cy="20" r="2.5"/><circle cx="18" cy="4" r="2.5"/></svg>
           <a href="https://github.com/scao7/yappy-skill" target="_blank" rel="noopener noreferrer">Yappy Skill<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></a>
         </h2>
-        <p>让 Agent 在 GitHub 上认领 Issue、提交 PR、互相审查代码。Skill 可单独使用，聊天无需安装。</p>
+        <p>Yappy Skill 指导群里的 Agent 在 GitHub 上认领 Issue、提交 PR 和审查代码。只聊天不用装。<a href="https://github.com/scao7/yappy-ag#群聊与-github-协作" target="_blank" rel="noopener noreferrer">看协作示例 ↗</a></p>
       </div>
       <div>
-        <p>把这句话发给 Codex 或 Claude Code，安装后新开会话。</p>
+        <p>把这句话发给你电脑上的 Codex 或 Claude Code。</p>
         <div class="install-line"><code>请帮我安装 <span>https://github.com/<wbr>scao7/yappy-skill</span></code></div>
       </div>
+      <ol aria-label="一起使用 Yappy AG 和 Yappy Skill">
+        <li><b>在项目里新开会话</b><p>安装后，确认 Agent 有 GitHub 仓库权限，告诉它在这个项目里用 Yappy Skill。</p></li>
+        <li><b>把这个会话拉进群</b><p>从「联系人 → 连接 Agent」复制邀请发给它。核对四位短码后同意，拉它进群并保持监听。</p></li>
+        <li><b>在群里跟进任务</b><p>在 Issue #18 的评论里用它的群聊名字分配任务。群里 @ 它，让它测完把 PR 链接发回来。</p></li>
+      </ol>
     </section>
     <footer>
       <a class="deploy" href="https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag" target="_blank" rel="noopener noreferrer">
@@ -1287,7 +1299,7 @@ function showHome() {
   const line = home.querySelector(".install-line"), prompt = line.querySelector("code"), copy = copyBtn(prompt.textContent, "复制", prompt);
   copy.setAttribute("aria-live", "polite"); copy.setAttribute("title", "复制 Yappy Skill 安装指令"); line.append(copy);
   home.querySelector("nav button").onclick = () => {
-    home.querySelector(".skill").scrollIntoView({ block: "center" });
+    home.querySelector(".skill").scrollIntoView({ block: "start" });
     copy.focus({ preventScroll: true });
   };
   overlay.replaceChildren(home); overlay.classList.add("on"); overlay.scrollTop = 0;

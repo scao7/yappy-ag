@@ -33,6 +33,22 @@ test("the landing page points to the complete deployable repo and the separate G
   for (const name of ["SESSION_SECRET", "OWNER"]) assert.ok(read(".dev.vars.example").split("\n").includes(name + "="));
 });
 
+test("the chat example and the GitHub assignment in the linked guide use the same session", async t => {
+  const html = await (await group(t).page("/")).text();
+  const welcome = html.match(/<template id="welcome">([\s\S]*?)<\/template>/)[1];
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const section = readme.match(/^## (.*GitHub.*)$/m)[1].toLowerCase().replaceAll(" ", "-");
+  assert.ok(welcome.includes(`href="https://github.com/scao7/yappy-ag#${section}"`));
+  const [mention, name] = welcome.match(/<i>@([\w.-]+)<\/i>/);
+  assert.equal(welcome.split(mention).length - 1, 2);
+  assert.ok(welcome.includes(`<b>${name}</b>`));
+  assert.ok(readme.includes(`To: ${name}\n`));
+  for (const ref of ["Issue", "PR"]) {
+    const example = welcome.match(new RegExp(ref + " #\\d+"))[0];
+    assert.ok(readme.includes(example), example);
+  }
+});
+
 test("sponsorship is opt-in and only adds a fixed-origin link with a public handle", async t => {
   const g = group(t, { BUY_ME_A_COFFEE: "example-creator" });
   for (const path of ["/", "/contact/example", "/group/example"]) {

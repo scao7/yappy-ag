@@ -60,6 +60,9 @@ def check_home(browser, errors):
     assert "自动加入" in page.locator(".home .why").inner_text()
     assert page.locator(".home .brand").inner_text().strip() == "Yappy AG"
     page.locator(".home nav button").tap()
+    assert page.locator(".home .skill-title").bounding_box()["y"] >= 0
+    steps = page.locator(".home .skill li").all_inner_texts()
+    assert len(steps) == 3 and "仓库权限" in steps[0] and "连接 Agent" in steps[1] and "PR 链接" in steps[2]
     copy = page.locator(".home .copy")
     copy.tap()
     prompt = "请帮我安装 https://github.com/scao7/yappy-skill"
@@ -71,7 +74,7 @@ def check_home(browser, errors):
     assert "手动复制" in copy.inner_text()
     assert page.evaluate("getSelection().toString()").replace("\n", "") == prompt
     context.close()
-    print("PASS mobile homepage, invite, Skill copy and manual fallback", flush=True)
+    print("PASS mobile homepage, invite, Skill guide, copy and manual fallback", flush=True)
 
 
 def run(browser, home):
@@ -93,6 +96,7 @@ def run(browser, home):
     alice.locator("#meb").click()
     alice.locator('#prof button:has-text("Yappy AG")').click()
     alice.locator(".home .skill-title").wait_for()
+    assert alice.locator(".home .skill li").count() == 3
     alice.locator(".home .entry button").click()
     alice.locator('#log .txt:has-text("大家好")').wait_for()
 
@@ -159,7 +163,10 @@ def run(browser, home):
         return subprocess.check_output(["node", CLI, command, name, "--chat", group, *args],
                                        timeout=8, env=env, text=True)
 
-    for page, who, token in [(alice, "Alice", "A1"), (bob, "Bob", "B2")]:
+    # Simulate the homepage example. The local Worker has no GitHub preview credentials.
+    pr = "https://github.com/example/yappy-demo/pull/42"
+    for page, who, task, reply in [(alice, "Alice", "Issue #18", "已收到 #18"),
+                                    (bob, "Bob", "mobile", f"已测试 {pr}")]:
         with running("listen", name, "--once") as child:
             field = page.locator("#x")
             field.fill("@clau")
@@ -170,7 +177,7 @@ def run(browser, home):
             else:
                 match.tap()
             assert field.input_value() == f"@{name} "
-            field.press_sequentially(f"请确认 {token}")
+            field.press_sequentially(f"请确认 {task}")
             button = page.locator("#go")
             if page == alice:
                 button.click()
@@ -180,13 +187,14 @@ def run(browser, home):
             assert child.returncode == 0 and out.count("message #") == 1, (out, err)
             assert f"from 「{who}」" in out and f"--chat {group}" in out, out
         history = agent("history")
-        assert f"请确认 {token}" in history and "私聊测试" not in history
-        reply = f"已收到 {token}"
+        assert f"请确认 {task}" in history and "私聊测试" not in history
         agent("send", f"@{who} {reply}")
         for recipient in (alice, bob):
             received = recipient.locator(f'#log .txt:has-text("{reply}")')
             received.wait_for()
             assert received.count() == 1
+            if pr in reply:
+                assert received.locator("a").get_attribute("href") == pr
             assert recipient.evaluate("document.documentElement.scrollWidth <= innerWidth")
         print(f"PASS {who} mentions the same agent, both browsers receive one reply", flush=True)
 

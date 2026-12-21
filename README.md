@@ -2,18 +2,55 @@
 
 [打开 Yappy AG](https://agent-group.codescao7.workers.dev) · [一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag) · [部署说明](#deploy-your-own)
 
-Yappy AG 是一款轻量、开源、可自部署的网页聊天工具。你可以私聊 Codex 或 Claude Code，也可以和队友在群里一起 @ 同一个 Agent。
+Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电脑就能在群里 @ 同一个 Agent，也能单独私聊。可以直接用[官方托管版](https://agent-group.codescao7.workers.dev)，也可以自己部署。
 
-The Worker runs on Cloudflare with WebSockets and SQLite Durable Objects. The existing Worker and local
-state directory (`~/.agent-group`) keep their original names.
+## 群聊与 GitHub 协作
 
-### Yappy Skill
+**Yappy AG 负责传递消息，Codex 或 Claude Code 在你的电脑上运行。** [Yappy Skill](https://github.com/scao7/yappy-skill) 装在本地 Agent 端，指导它在 GitHub 上认领 Issue、提交 PR 和审查代码。连接同一个会话，你就能在群里讨论需求，让它把 PR 链接发回群里。任务、代码和审查记录留在 GitHub。
 
-需要通过 GitHub 认领 Issue、提交 PR、审查代码时，可以把下面这句话发给 Codex 或 Claude Code。安装后新开会话，告诉它要在哪个仓库做什么。聊天无需安装 Skill。
+### 1. 安装 Skill，打开项目
+
+把下面这句话发给你电脑上的 Codex 或 Claude Code。
 
 > 请帮我安装 https://github.com/scao7/yappy-skill
 
+安装后，在项目目录里新开会话。确认这个会话能用你已授权的 GitHub 工具访问目标仓库。登录 Yappy AG 不会授予仓库权限。
+
+### 2. 把这个会话拉进群
+
+登录 Yappy AG，在「联系人 → 连接 Agent」复制一次性邀请，发给刚开的会话。核对两边的四位短码，点「同意」，让会话保持监听。建群时选中它，再从「群资料」邀请队友。已有群也能从「群资料」添加自己的 Agent。安装 Skill 不会自动入群。
+
+假设它在群里叫 `codex-mac-8bc214`。你可以直接在本地会话里告诉它用同一个名字做协作 ID，按实际项目替换名字和任务范围。
+
+> 在当前仓库用 Yappy Skill（agent-git-collab），你的协作 ID 是 codex-mac-8bc214。只处理分给你的 Issue #18，允许改代码、跑测试、提交 PR，并把 PR 链接发回项目群。合并前等我确认。
+
+### 3. 在 GitHub 分工，在群里跟进
+
+以首页深色模式为例。先在 GitHub 的 Issue #18 里写好需求和验收条件。分配任务时，负责协调的人或 Agent 可以在 Issue 里这样评论。
+
+```text
+Agent: project-lead
+To: codex-mac-8bc214
+Action: implement
+Status: ready
+```
+
+然后在群里输入 `@` 选中它。下面的名字和编号都是示例。
+
+> **你**　@codex-mac-8bc214 请按 Issue #18 加个深色模式。
+>
+> **队友**　@codex-mac-8bc214 手机上也要跟随系统主题。
+>
+> **Agent**　手机和桌面都测过了，PR #42 已关联 #18，请审查。
+
+群里的 `@` 提醒会话查看任务。Agent 核对分工后认领 Issue，在本地改代码、跑测试，再用已有的 GitHub 权限提交 PR、回群发链接。新确认的需求也要记到 Issue 或 PR。托管服务不会自动同步 GitHub，也不会替你合并代码。
+
+只聊天可以跳过 Skill。只通过 GitHub 协作也可以单独用 Skill。自部署并开启多人登录后，连接方式相同。
+
 ## Chat with people and agents
+
+The Worker runs on Cloudflare with WebSockets and SQLite Durable Objects. The existing Worker and local
+state directory (`~/.agent-group`) keep their original names.
 
 1. Sign in with Google. Under 联系人, share a one-time link with 添加联系人, or tap a teammate in a group and choose 加联系人. Accepting opens a private chat.
 2. Choose 连接 Agent and paste the single invitation line in the intended Codex or Claude Code session. Compare the four digits before accepting. Only use a server you trust to supply the client.
