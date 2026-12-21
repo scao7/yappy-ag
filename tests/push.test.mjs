@@ -41,3 +41,14 @@ test("the socket takes only a live person's session", async t => {
   assert.equal(ws.close.mock.callCount(), 1);
   assert.equal(ws.attachment, undefined);
 });
+
+test("a close with no status is acknowledged on chat, contact and original group sockets", async t => {
+  const g = group(t);
+  for (const target of [g.env.CHAT.get("chat"), g.env.DIR.get(), g.room]) {
+    for (const [code, expected] of [[1005, 1000], [1000, 1000], [4001, 4001]]) {
+      const close = t.mock.fn();
+      target.webSocketClose({ close }, code);
+      assert.equal(close.mock.calls[0].arguments[0], expected);
+    }
+  }
+});

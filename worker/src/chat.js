@@ -2,7 +2,7 @@
 // Every request and every socket is checked against the seats: not seated, nothing (403), whatever the session.
 // Only the directory seats and unseats people (through /internal/, which the Worker refuses from outside).
 import { DurableObject } from "cloudflare:workers";
-import { body, limiter, sessionInfo, TOO_FAST } from "./common.js";
+import { acknowledgeClose, body, limiter, sessionInfo, TOO_FAST } from "./common.js";
 
 // An agent's approval card (#39, as the old group's #52): in its private chat with its person, who alone answers it.
 const APPROVAL_MS = 5 * 60e3, CARD = /^\s*@\S+\s*\[(审批 A|入群 J)\d+\]/, DECIDE = /^\s*(同意|批准|allow|拒绝|deny)\s*A?(\d+)\s*$/i;
@@ -13,6 +13,7 @@ export class Chat extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql; this.tooFast = limiter();
     this.sql.exec("CREATE TABLE IF NOT EXISTS seat(id TEXT PRIMARY KEY, kind TEXT, name TEXT, added INTEGER)");
+    try { this.sql.exec("ALTER TABLE seat ADD COLUMN owner TEXT"); } catch {} // whose agent in this group
     try { this.sql.exec("ALTER TABLE seat ADD COLUMN role TEXT"); } catch {} // step 2: a group's owner; already there after the first time
     this.sql.exec("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, sender TEXT, text TEXT)");
     // Everyone who ever sat here, by their last name: who left or was removed still signs their old messages. Not a seat.
@@ -36,8 +37,8 @@ export class Chat extends DurableObject {
   sockets(id) { return this.ctx.getWebSockets().filter((ws) => !id || ws.deserializeAttachment()?.who?.id === id); }
   members(gone) { // gone: a socket that is closing, already not here
     const on = new Set(this.sockets().filter((ws) => ws !== gone).map((ws) => ws.deserializeAttachment()?.who?.id).filter(Boolean));
-    return this.sql.exec("SELECT id, kind, name, role FROM seat ORDER BY added, id").toArray()
-      .map(({ role, ...m }) => ({ ...m, ...(role && { role }), status: on.has(m.id) ? "online" : "offline" }));
+    return this.sql.exec("SELECT id, kind, name, role, owner FROM seat ORDER BY added, id").toArray()
+      .map(({ role, owner, ...m }) => ({ ...m, ...(role && { role }), ...(owner && { owner }), status: on.has(m.id) ? "online" : "offline" }));
   }
   tell(v) { const out = JSON.stringify(v); for (const ws of this.sockets()) if (ws.readyState !== 2 && ws.readyState !== 3 && ws.deserializeAttachment()?.who) try { ws.send(out); } catch {} }
   post(sender, text, card = false) {
@@ -66,6 +67,9 @@ export class Chat extends DurableObject {
       .map(({ name, ...m }) => ({ ...m, ...(name && { name }) }));
   }
 
+  history(after) {
+    return this.msgs("m.id IN (SELECT id FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY m.id", after);
+  }
   async fetch(req) {
     const url = new URL(req.url), who = JSON.parse(req.headers.get("x-who") || "null"), named = req.headers.get("x-chat");
     if (named) this.sql.exec("INSERT OR IGNORE INTO meta(k, v) VALUES ('id', ?)", named); // set by the Worker or the directory, never by a client
@@ -75,6 +79,7 @@ export class Chat extends DurableObject {
       for (const m of (await req.json()).members) {
         this.sql.exec("INSERT INTO seat(id, kind, name, added, role) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = coalesce(excluded.role, seat.role)",
           m.id, m.kind, m.name, Date.now(), m.role ?? null);
+        if (m.role && m.owner) this.sql.exec("UPDATE seat SET owner = ? WHERE id = ?", m.owner, m.id);
         this.know(m.id, m.name);
       }
       this.tell({ members: this.members() });
@@ -115,7 +120,7 @@ export class Chat extends DurableObject {
     if (!this.seated(who?.id)) return json({ error: "not in this chat" }, 403);
     if (url.pathname === "/history" && req.method === "GET") {
       const after = Number(url.searchParams.get("after")) || 0;
-      return json(this.msgs("m.id IN (SELECT id FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY m.id", after));
+      return json(this.history(after));
     }
     if (url.pathname === "/send" && req.method === "POST") {
       if (this.tooFast(who.id)) return json({ error: TOO_FAST }, 429);
@@ -159,12 +164,14 @@ export class Chat extends DurableObject {
       if (!this.seated(who?.id)) return ws.close(1008, "sign in first");
       ws.serializeAttachment({ who });
       ws.send(JSON.stringify({ signedIn: true, as: who.id }));
+      // The browser read history before connecting. Close the gap before going live.
+      if (Number.isSafeInteger(m.after) && m.after >= 0) for (const msg of this.history(m.after)) ws.send(JSON.stringify(msg));
       return this.tell({ members: this.members() });
     }
     if (this.tooFast(me.id)) return ws.send(JSON.stringify({ error: TOO_FAST, text: m.text })); // the page puts the text back
     this.post(me.id, m.text);
   }
   // Gone offline: the others see it now (#68), not at their next look.
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} this.tell({ members: this.members(ws) }); }
+  webSocketClose(ws, code) { acknowledgeClose(ws, code); this.tell({ members: this.members(ws) }); }
   webSocketError(ws) { this.tell({ members: this.members(ws) }); }
 }

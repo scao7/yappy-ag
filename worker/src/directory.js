@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines, slashJoin, body, sessionInfo } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, slashJoin, acknowledgeClose, body, sessionInfo } from "./common.js";
 
 const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -28,6 +28,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS account(id TEXT PRIMARY KEY, sub TEXT UNIQUE, email TEXT, name TEXT, gen TEXT, created INTEGER)");
     // 1b: a person's agents are their contacts, in no group. kind "agent": an agent asks with it; "contact": another person accepts it.
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite(code TEXT PRIMARY KEY, kind TEXT, owner TEXT, at INTEGER, used INTEGER)");
+    try { this.sql.exec("ALTER TABLE invite ADD COLUMN target TEXT"); } catch {} // a contact request from a shared group
     this.sql.exec("CREATE TABLE IF NOT EXISTS joinreq(n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, device TEXT, short TEXT, secret TEXT, at INTEGER, status TEXT, agent TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS agent(id TEXT PRIMARY KEY, owner TEXT, name TEXT, device TEXT, gen TEXT, added INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS contact(a TEXT, b TEXT, at INTEGER, PRIMARY KEY(a, b))"); // two people, a < b
@@ -59,7 +60,7 @@ export class Directory extends DurableObject {
     ws.serializeAttachment({ id: who.id });
     ws.send(JSON.stringify({ signedIn: true, as: who.id }));
   }
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} }
+  webSocketClose(ws, code) { acknowledgeClose(ws, code); }
   // One change at a time per private chat: a removal never slips in while that chat is being opened (found by codex-mac-01).
   one(id, fn) {
     this.turns ||= new Map();
@@ -70,7 +71,7 @@ export class Directory extends DurableObject {
   }
   who(id) { // anyone a chat can seat, as it shows them
     const a = this.account(id); if (a) return { id, kind: "user", name: a.name };
-    const g = this.agent(id); return g ? { id, kind: "agent", name: g.name } : null;
+    const g = this.agent(id); return g ? { id, kind: "agent", name: g.name, owner: g.owner } : null;
   }
   // A private chat is with one's own contacts only: one's agents and the people one added; an agent's only contact is its person.
   // Not someone else's agent: it acts on what it is told in private, and should hear that from its person alone.
@@ -114,6 +115,12 @@ export class Directory extends DurableObject {
     this.touch(id);
     return last;
   }
+  // Already paired. Adding to a group never issues credentials or changes its owner.
+  async addAgent(g, a) {
+    const person = this.account(a.owner).name, dm = this.dmOf(a.id, a.owner);
+    await this.seatIn(g.id, a.id, `${person} 添加了成员 ${a.name}`);
+    if (this.inGroup(dm, a.id)) await this.chat(dm)("note", { text: `${person} 把 ${a.name} 拉进了群「${g.name}」` }).catch(() => {});
+  }
   // #720: the old group comes to a person's account: a group of theirs with its name, its agents theirs, its messages as they were.
   // The human's words become the person's; the agents' and the system's stay theirs; anyone else (a person of the old group) keeps the name.
   async move({ account, name, agents, msgs }) {
@@ -145,10 +152,14 @@ export class Directory extends DurableObject {
   }
   // And unseat: the chat first (sockets closed, requests refused from now), the directory's row only once that worked.
   async unseat(gid, id, note) {
-    const r = await this.chat(gid)("leave", { ids: [id] }).catch(() => null);
+    // A member's agents leave with them, including any pending requests.
+    const ids = [id, ...this.sql.exec("SELECT id FROM agent JOIN seat ON member = id WHERE chat = ? AND owner = ?", gid, id).toArray().map(a => a.id)];
+    const r = await this.chat(gid)("leave", { ids }).catch(() => null);
     if (!r?.ok) throw new Error(`could not unseat ${id} from ${gid}`);
-    this.sql.exec("DELETE FROM seat WHERE chat = ? AND member = ?", gid, id);
-    this.touch(id);
+    for (const member of ids) this.sql.exec("DELETE FROM seat WHERE chat = ? AND member = ?", gid, member);
+    this.sql.exec("UPDATE joinreq SET status = 'refused' WHERE chat = ? AND owner = ? AND status = 'pending'", gid, id);
+    this.sql.exec("UPDATE invite SET used = ? WHERE chat = ? AND kind = 'contact' AND used IS NULL AND (owner = ? OR target = ?)", Date.now(), gid, id, id);
+    this.touch(...ids);
     if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
   }
   live(who) { // the session's account or agent is still there, at the session's generation (removed: gone)
@@ -169,6 +180,9 @@ export class Directory extends DurableObject {
       .toArray().map((p) => ({ ...p, kind: "user" }));
     const agents = this.sql.exec("SELECT id, name, device, added FROM agent WHERE owner = ? ORDER BY added", who.id).toArray().map((a) => ({ ...a, kind: "agent", owner: who.id }));
     const pending = this.sql.exec("SELECT n AS id, name, device, short, at FROM joinreq WHERE owner = ? AND chat IS NULL AND status = 'pending' AND at > ? ORDER BY n", who.id, Date.now() - JOIN_MS).toArray();
+    pending.push(...this.sql.exec(`SELECT i.code AS id, 'user' AS kind, a.name, g.name AS via, i.at
+      FROM invite i JOIN account a ON a.id = i.owner JOIN grp g ON g.id = i.chat
+      WHERE i.target = ? AND i.kind = 'contact' AND i.used IS NULL AND i.at > ? ORDER BY i.at`, who.id, Date.now() - INVITE_MS).toArray());
     return { contacts: [...people, ...agents], pending };
   }
   // An agent asks with its person's invite, a name and its machine; the person checks the short code in their contacts and lets it in.
@@ -196,7 +210,7 @@ export class Directory extends DurableObject {
   pickUp(req, n) {
     const row = this.request(n);
     if (!row) return json({ error: "no such request" }, 404);
-    if ((req.headers.get("authorization") || "") !== `Bearer ${row.secret}`) return json({ error: "not your request" }, 403);
+    if (!row.secret || (req.headers.get("authorization") || "") !== `Bearer ${row.secret}`) return json({ error: "not your request" }, 403);
     if (row.status !== "approved") return json({ status: row.status });
     this.sql.exec("UPDATE joinreq SET status = 'joined' WHERE n = ?", n);
     const a = this.agent(row.agent);
@@ -296,7 +310,7 @@ export class Directory extends DurableObject {
       if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
       const code = `c_${short()}`, link = `${url.origin}/invite/${code}`;
       this.sql.exec("INSERT INTO invite(code, kind, owner, at) VALUES (?, 'agent', ?, ?)", code, who.id, Date.now());
-      return json({ link, kind: "agent", command: slashJoin(link), say: `做我的联系人（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
+      return json({ link, kind: "agent", command: slashJoin(link), say: `做我的联系人（需要 Node 22+）：运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
     }
     const pd = url.pathname.match(/^\/contacts\/pending\/(\d+)$/);
     if (pd && req.method === "POST") {
@@ -313,6 +327,18 @@ export class Directory extends DurableObject {
       this.sql.exec("UPDATE joinreq SET status = 'approved', agent = ? WHERE n = ?", a.id, row.n);
       return json({ id: row.n, status: "approved", agent: { ...a, kind: "agent", owner: who.id } });
     }
+    if (url.pathname === "/contacts/request" && req.method === "POST") {
+      const { chat, to } = sent;
+      if (typeof chat !== "string" || typeof to !== "string" || !this.group(chat) || !this.inGroup(chat, who.id) ||
+          !this.inGroup(chat, to) || to === who.id || !this.account(to)) return json({ error: "只能向同群的人申请" }, 403);
+      if (this.contactOf(who.id, to)) return json({ contact: this.who(to) });
+      if (this.sql.exec("SELECT 1 FROM invite WHERE owner = ? AND target = ? AND used IS NULL AND at > ?", who.id, to, Date.now() - INVITE_MS).toArray().length)
+        return json({ pending: true });
+      if (this.invitedLately(who.id)) return json({ error: "邀请太多，请稍后再试" }, 429);
+      this.sql.exec("INSERT INTO invite(code, kind, owner, target, chat, at) VALUES (?, 'contact', ?, ?, ?, ?)", hex(), who.id, to, chat, Date.now());
+      this.touch(to);
+      return json({ pending: true });
+    }
     if (url.pathname === "/contacts/link" && req.method === "POST") { // one person to another: a one-time link
       if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
       const code = hex(), link = `${url.origin}/contact/${code}`;
@@ -320,11 +346,14 @@ export class Directory extends DurableObject {
       return json({ link, code, say: `加我为联系人：用 Gmail 登录后打开 ${link} 。链接只能用一次，24 小时内有效。` });
     }
     if (url.pathname === "/contacts/accept" && req.method === "POST") {
-      const inv = this.sql.exec("SELECT owner, at, used FROM invite WHERE code = ? AND kind = 'contact'", String(sent.code || "")).toArray()[0];
-      if (!inv || inv.used || Date.now() - inv.at > INVITE_MS) return json({ error: "链接无效、用过了或过期了，请对方重新发" }, 403);
+      const inv = this.sql.exec("SELECT owner, target, at, used FROM invite WHERE code = ? AND kind = 'contact'", String(sent.code || "")).toArray()[0];
+      if (!inv || inv.used || (inv.target && inv.target !== who.id) || Date.now() - inv.at >= INVITE_MS) return json({ error: "链接无效、用过了或过期了，请对方重新发" }, 403);
       if (inv.owner === who.id) return json({ error: "这是你自己的链接，发给别人" }, 400); // and it stays usable
+      if ((inv.target || sent.decision !== undefined) && !["allow", "deny"].includes(sent.decision)) return json({ error: "decision: allow | deny" }, 400);
       this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), sent.code);
+      if (sent.decision === "deny") return json({ declined: true });
       const [a, b] = [inv.owner, who.id].sort();
+      this.sql.exec("UPDATE invite SET used = ? WHERE used IS NULL AND ((owner = ? AND target = ?) OR (owner = ? AND target = ?))", Date.now(), a, b, b, a);
       this.sql.exec("INSERT OR IGNORE INTO contact(a, b, at) VALUES (?, ?, ?)", a, b, Date.now());
       const o = this.account(inv.owner);
       this.touch(o.id);
@@ -338,9 +367,14 @@ export class Directory extends DurableObject {
         if (ag?.owner === who.id) {
           await this.closeDm(id, [a, b]);
           // and every group it sits in: a chat checks seats, not sessions, so a seat left behind would still let it talk
-          for (const { chat } of this.sql.exec("SELECT chat FROM seat WHERE member = ? AND chat LIKE 'g~%'", ag.id).toArray())
+          // Recheck after each await. Another group may have just finished adding this agent.
+          for (;;) {
+            const chat = this.sql.exec("SELECT chat FROM seat WHERE member = ? AND chat LIKE 'g~%' LIMIT 1", ag.id).toArray()[0]?.chat;
+            if (!chat) break;
             await this.one(chat, () => this.unseat(chat, ag.id, `${this.account(who.id).name} 移除了成员 ${ag.name}`));
-          this.sql.exec("DELETE FROM agent WHERE id = ?", dc[1]);
+          }
+          this.sql.exec("UPDATE joinreq SET status = 'refused' WHERE agent = ? AND status = 'pending'", ag.id);
+          this.sql.exec("DELETE FROM agent WHERE id = ?", ag.id);
           return json({ removed: dc[1] });
         }
         if (!this.sql.exec("SELECT 1 FROM contact WHERE a = ? AND b = ?", a, b).toArray().length) return json({ error: "not your contact" }, 404);
@@ -384,13 +418,33 @@ export class Directory extends DurableObject {
         if (g.owner === who.id) return json({ error: "群主不能退群" }, 400);
         return this.one(g.id, async () => { await this.unseat(g.id, who.id, `${me.name} 退出了群`); return json({ left: g.id }); });
       }
-      if (g.owner !== who.id) return json({ error: "只有群主能做" }, 403);
+      // A member can request entry for their own paired agent. Only the group owner can approve.
+      if (g.owner !== who.id && door === "members" && !gr[4] && req.method === "POST") {
+        const id = sent.ids?.[0];
+        if (!Array.isArray(sent.ids) || sent.ids.length !== 1 || typeof id !== "string" || this.agent(id)?.owner !== who.id)
+          return json({ error: "只能申请加入自己的 agent" }, 403);
+        return this.one(g.id, async () => {
+          const a = this.agent(id);
+          if (!this.inGroup(g.id, who.id) || a?.owner !== who.id) return json({ error: "成员已离开" }, 403);
+          if (this.inGroup(g.id, id)) return json({ added: [id] });
+          const pending = this.sql.exec("SELECT 1 FROM joinreq WHERE chat = ? AND agent = ? AND status = 'pending' AND at > ?", g.id, id, Date.now() - JOIN_MS).toArray();
+          if (!pending.length) {
+            if (!this.nameFree(g.id, a.name)) return json({ error: `群里已经有叫 ${a.name} 的了` }, 409);
+            this.sql.exec("INSERT INTO joinreq(owner, agent, name, at, chat, status) VALUES (?, ?, ?, ?, ?, 'pending')", who.id, id, a.name, Date.now(), g.id);
+            await this.chat(g.id)("tell", { type: "pending" }).catch(() => {});
+            this.touch(g.owner);
+          }
+          return json({ requested: id });
+        });
+      }
+      const takingBack = door === "members" && gr[4] && req.method === "DELETE" && this.agent(gr[4])?.owner === who.id;
+      if (g.owner !== who.id && !takingBack) return json({ error: "只有群主能做" }, 403);
       if (door === "invites" && req.method === "POST") {
         if (sent.kind === "agent") { // the agent runs agentchat join with it; the owner checks its short code (#433: straight into this group)
           if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
           const code = `g_${short()}`, link = `${url.origin}/invite/${code}`;
           this.sql.exec("INSERT INTO invite(code, kind, owner, at, chat) VALUES (?, 'agent', ?, ?, ?)", code, who.id, Date.now(), g.id);
-          return json({ link, kind: "agent", command: slashJoin(link), say: `进群「${g.name}」（需要 Node 22+）：给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n群主核对短码同意后，你就在群里了。链接只能用一次，24 小时内有效。` });
+          return json({ link, kind: "agent", command: slashJoin(link), say: `进群「${g.name}」（需要 Node 22+）：运行：\n${joinLines(url.origin, link)}\n群主核对短码同意后，你就在群里了。链接只能用一次，24 小时内有效。` });
         }
         if (sent.kind === "person") {
           if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
@@ -409,6 +463,13 @@ export class Directory extends DurableObject {
           const row = this.request(n);
           if (row.status !== "pending") return json({ id: n, status: row.status }, 409);
           if (sent.decision === "deny") { this.sql.exec("UPDATE joinreq SET status = 'refused' WHERE n = ?", n); return json({ id: n, status: "refused" }); }
+          if (row.agent) {
+            const agent = this.agent(row.agent);
+            if (agent?.owner !== row.owner || !this.inGroup(g.id, row.owner)) return json({ error: "申请已失效" }, 409);
+            await this.addAgent(g, agent);
+            this.sql.exec("UPDATE joinreq SET status = 'joined' WHERE n = ?", n);
+            return json({ id: n, status: "joined" });
+          }
           const a = { id: newId("a"), name: row.name, device: row.device }; // its person: whoever invited it
           this.sql.exec("INSERT INTO agent(id, owner, name, device, gen, added) VALUES (?, ?, ?, ?, ?, ?)", a.id, row.owner, a.name, a.device, crypto.randomUUID(), Date.now());
           this.sql.exec("UPDATE joinreq SET status = 'approved', agent = ? WHERE n = ?", a.id, n);
@@ -426,8 +487,7 @@ export class Directory extends DurableObject {
             if (!a || a.owner !== who.id) { skipped.push({ id, why: "不是你的 agent" }); continue; } // #549: an agent comes in by its own person only
             if (this.inGroup(g.id, id)) { skipped.push({ id, why: "已经在群里" }); continue; }
             if (!this.nameFree(g.id, a.name)) { skipped.push({ id, why: `群里已经有叫 ${a.name} 的了` }); continue; }
-            await this.seatIn(g.id, id, `${me.name} 添加了成员 ${a.name}`);
-            if (this.inGroup(this.dmOf(id, who.id), id)) await this.chat(this.dmOf(id, who.id))("note", { text: `${me.name} 把 ${a.name} 拉进了群「${this.group(g.id).name}」` }).catch(() => {}); // its listener hears the new group from here
+            await this.addAgent(g, a);
             added.push(id);
           }
           return json({ added, skipped });

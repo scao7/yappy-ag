@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>登录 · Yessir</title>
+<title>登录 · Yappy</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   background:#9bbf8f linear-gradient(160deg,#b9d3a6 0%,#8fb88a 45%,#7fae95 100%)}
@@ -22,7 +22,7 @@ let setup = false;
 fetch("/human/state").then((r) => r.json()).then(({ password }) => {
   if (password) return;
   setup = true; $("n").hidden = true;
-  $("t").textContent = "注册"; $("b").textContent = "注册并登录"; document.title = "注册 · Yessir";
+  $("t").textContent = "注册"; $("b").textContent = "注册并登录"; document.title = "注册 · Yappy";
   $("p1").autocomplete = "new-password";
   $("d").textContent = "第一次使用：注册群主账号，设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
 });

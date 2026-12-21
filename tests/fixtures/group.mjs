@@ -10,9 +10,8 @@ const hooks = registerHooks({
       format: "module", shortCircuit: true,
       source: "export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
     };
-    if (url.endsWith(".html")) return { format: "module", shortCircuit: true, source: 'export default "";' };
-    // The Worker serves the client as text (a wrangler Text rule); load it the same way here.
-    if (url.endsWith("/agentchat.mjs")) return { format: "module", shortCircuit: true, source: `export default ${JSON.stringify(readFileSync(new URL(url), "utf8"))};` };
+    // Serve the actual page and CLI as text, like the Wrangler Text rule.
+    if (url.endsWith(".html") || url.endsWith("/agentchat.mjs")) return { format: "module", shortCircuit: true, source: `export default ${JSON.stringify(readFileSync(new URL(url), "utf8"))};` };
     return nextLoad(url, context);
   },
 });
@@ -88,15 +87,15 @@ export function group(t, vars = {}, roomId = "main") {
     return ws;
   }
   const page = (path, headers = {}) => worker.fetch(new Request(/^https?:/.test(path) ? path : "https://group.test" + path, { headers }), env); // raw response, no JSON
-  async function tryConnect(session) { // a socket that may be refused: closed, or signed in
+  async function tryConnect(session, after) { // a socket that may be refused: closed, or signed in
     const ws = { serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send: t.mock.fn(), close: t.mock.fn(() => sockets.delete(ws)) };
-    sockets.add(ws); await room.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
+    sockets.add(ws); await room.webSocketMessage(ws, JSON.stringify({ auth: session, after })); return ws;
   }
   const patch = (path, token, body = {}, status) => request("PATCH", path, token, body, status);
-  async function chatSocket(chat, session) { // a socket on one conversation: closed, or signed in
+  async function chatSocket(chat, session, after) { // a socket on one conversation: closed, or signed in
     const c = env.CHAT.get(chat);
     const ws = { serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send: t.mock.fn(), close: t.mock.fn(() => c.sockets$.delete(ws)) };
-    c.sockets$.add(ws); await c.webSocketMessage(ws, JSON.stringify({ auth: session })); return ws;
+    c.sockets$.add(ws); await c.webSocketMessage(ws, JSON.stringify({ auth: session, after })); return ws;
   }
   async function meSocket(session) { // a person's own socket for pushes (#68): what it was sent, parsed
     const ws = { got: [], serializeAttachment(v) { this.attachment = v; }, deserializeAttachment() { return this.attachment; }, send(m) { this.got.push(JSON.parse(m)); }, close: t.mock.fn(() => dirSockets.delete(ws)) };

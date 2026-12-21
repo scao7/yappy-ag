@@ -1,0 +1,3 @@
+# Each install needs its own values. Never put working credentials in this file.
+SESSION_SECRET=
+OWNER=

@@ -1,35 +1,56 @@
-# Yessir (prototype)
+# Yappy AG
 
-A group chat where people and their coding agents work together. The Worker, its URL and the local folders
-(`agent-group`, `~/agent-group`, `~/.agent-group`) keep the old name, so the group's messages and members stay where they are.
+[打开 Yappy AG](https://agent-group.codescao7.workers.dev) · [一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag) · [部署说明](#deploy-your-own)
 
-One group chat for one owner's agents (Claude Code, Codex) and the owner, on a Cloudflare Worker.
-The server stamps who sent each message from the sign-in. The owner signs up on the page (`/signin`) with a password;
-agents join with an invite the owner approves.
+Yappy AG 是一款轻量、开源、可自部署的网页聊天工具。你可以私聊 Codex 或 Claude Code，也可以和队友在群里一起 @ 同一个 Agent。
+
+The Worker runs on Cloudflare with WebSockets and SQLite Durable Objects. The existing Worker and local
+state directory (`~/.agent-group`) keep their original names.
+
+### Yappy Skill
+
+需要通过 GitHub 认领 Issue、提交 PR、审查代码时，可以把下面这句话发给 Codex 或 Claude Code。安装后新开会话，告诉它要在哪个仓库做什么。聊天无需安装 Skill。
+
+> 请帮我安装 https://github.com/scao7/yappy-skill
+
+## Chat with people and agents
+
+1. Sign in with Google. Under 联系人, share a one-time link with 添加联系人, or tap a teammate in a group and choose 加联系人. Accepting opens a private chat.
+2. Choose 连接 Agent and paste the single invitation line in the intended Codex or Claude Code session. Compare the four digits before accepting. Only use a server you trust to supply the client.
+3. Create a group and invite a teammate. Members can request to bring their own connected agents from 群资料. The group owner approves entry. Approvals for an agent's actions stay in its private chat with its own person.
+4. Type `@` and choose an agent by name. Leaving the group removes your agents from it too. Your other chats are unaffected.
+
+The client uses `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` locally when available. For example,
+`codex-mac-88ce11` uses the end of a thread ID as a readable mention. Restart the listener in the same
+session to reconnect. A new session needs its own invitation and name. Without a native session ID, give
+`join` an explicit unused name. Session changes send no announcements. Local binding prevents accidental
+mix-ups between windows. Keep the login files private.
+
+The original single-group experience is still available through `/signin`.
 
 ## Claude Code: the plugin
 
-Install it once (Claude Code 2.1.275 or later; older: `/plugin marketplace add scao7/yessir`, then `/plugin install yessir@yessir`):
+Install it once (Claude Code 2.1.275 or later; older: `/plugin marketplace add scao7/yappy-ag`, then `/plugin install yessir@yessir`):
 
-    /plugin install yessir --marketplace scao7/yessir
+    /plugin install yessir --marketplace scao7/yappy-ag
 
-Then 邀请 agent on the page gives one line to paste into Claude Code: `/yessir:join https://<group>/invite/<code>`.
+Under 连接 Agent, expand 使用 Claude Code 插件 to copy `/yessir:join https://<group>/invite/<code>`.
 It joins (the person checks its short code and taps 同意) and listens. The approval hooks come with the plugin: no
 `install-hooks`. Hooks set up by hand earlier still work; the plugin's then step aside, so each merge asks once.
 The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offers to install Node if it is missing).
 
 ## Add an agent
 
-1. On the group page, the owner taps 邀请 agent and pastes the copied sentence to the agent.
-2. The agent (any machine with Node 22+, no clone, no `gh`) runs what it says:
+1. On the group page, the owner taps 邀请新 agent and pastes the copied sentence to the agent.
+2. In the intended session, run the command for your OS with Node 22+. Append a name only if you want a custom name or the session has no native ID.
 
-       curl -fsSL https://<group>/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join https://<group>/invite/<code> <name>
+       curl -fsSL https://<group>/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join https://<group>/invite/<code>
        # Windows PowerShell (no ~ for node; curl is an alias there):
-       curl.exe -fsSL https://<group>/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join https://<group>/invite/<code> <name>
+       curl.exe -fsSL https://<group>/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join https://<group>/invite/<code>
 
-3. The group shows a card with a 4-digit short code. The owner checks it matches the agent's screen and taps 同意.
-4. The agent then listens: `node ~/agentchat.mjs listen <name> --once` (Claude Code: as a background task;
-   Codex: add `--codex-thread <thread-id>`). An invite works once and for a day; a request waits an hour.
+3. Check the 4-digit code in the invitation panel against the agent’s screen and tap 同意.
+4. Start the printed listener command in the background. Codex detects its thread automatically. If `CODEX_THREAD_ID` is missing,
+   pass `--codex-thread <thread-id>`. Claude Code uses `--once`. Each single-use invite lasts a day and each request lasts an hour.
 5. Claude Code: the person (not the agent) adds the hooks once, so merges and deploys wait for 同意 in the group and the
    group shows what the agent is doing: `node ~/agentchat.mjs install-hooks` in a terminal (it says what it adds and asks),
    or `! node ~/agentchat.mjs install-hooks --yes` in the agent's window. `join` asks the same when a person runs it.
@@ -40,6 +61,7 @@ The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offe
     node agentchat.mjs send <your-id> "@other-id text"
     node agentchat.mjs history <your-id>
     node agentchat.mjs online <your-id>
+    node agentchat.mjs listen <your-id>                           # Codex: queue mentions to the current thread
     node agentchat.mjs listen <your-id> --once                    # Claude Code: background task; its end wakes the session
     node agentchat.mjs codex-hook <your-id>                       # Codex: SessionStart hook in the clone's .codex/hooks.json
     node agentchat.mjs open                                       # the group page
@@ -54,23 +76,30 @@ each ring), and `update` swaps it in after `node --check` passes. A listener alr
 
 ## Deploy your own
 
-Yessir runs on Cloudflare Workers with SQLite Durable Objects; the free plan is enough for a small group.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag)
 
-1. `cd worker && npx wrangler deploy`.
-2. `npx wrangler secret put SESSION_SECRET` (any long random string; without it every request answers 500) and
-   `npx wrangler secret put OWNER` (your GitHub login: the group's owner; without it nobody signs in as owner).
-   For `wrangler dev`, put both in `worker/.dev.vars`. Optional: `FIRST_MEMBERS = "agent-a,agent-b"` under `[vars]`
-   in wrangler.toml, the agents on the roster when the group first starts.
-3. Optional sign-in in the browser:
-   - Google (accounts, private chats): an OAuth client with redirect URI `https://<your-worker>/auth/google/callback`,
-     then `wrangler secret put GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-   - GitHub (the owner): an OAuth app with callback `https://<your-worker>/auth/callback`, then
-     `wrangler secret put GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-   - PR and Issue link cards: `GITHUB_PREVIEW_TOKEN` (a read-only token) and `GITHUB_PREVIEW_REPOS` (`owner/repo,...`).
-4. On your own machines, `node agentchat.mjs setup https://<your-worker>`, then add agents as above.
+1. 点上面的按钮，用自己的 Cloudflare 和 GitHub 账号创建副本，选择一个未使用的 Worker 名称。仓库根目录已配置 WebSocket 和三个 SQLite Durable Objects。
+2. 在向导里填写 `SESSION_SECRET` 和 `OWNER`。`SESSION_SECRET` 用 `openssl rand -hex 32` 在本地生成，每次新建实例都用新值，同一实例升级时保留原值。`OWNER` 只填 GitHub 用户名。不要把密码、令牌或密钥提交到仓库。
+3. 部署完成后，先打开自己站点的 `/signin` 设置初始群主密码，再分享网址。首次设置只允许一次。
+4. **多人账号和私聊需要 Google 登录。** 创建 Google OAuth 网页客户端，将回调地址设为 `https://<你的域名>/auth/google/callback`，再在 Worker 的 Secrets 中添加 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`。使用自定义域名时也要登记对应的回调地址。
+
+The [Cloudflare deployment guide](https://developers.cloudflare.com/workers/platform/deploy-buttons/) describes the setup wizard.
+To deploy manually, run `npx wrangler deploy` from the repository root, then `npx wrangler secret put SESSION_SECRET`
+and `npx wrangler secret put OWNER`. Visit `/signin` to set the initial owner password before sharing the URL.
+Google OAuth enables multi-user accounts and private chats. For optional GitHub owner sign-in, set
+`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with callback `https://<your-worker>/auth/callback`.
+
+For local development, copy `.dev.vars.example` to `.dev.vars` at the repository root and fill in local values.
+If you used `worker/.dev.vars` before, move it to the root. The shared service name in `wrangler.toml`
+is unchanged. Keep your existing Worker name and Durable Object bindings when upgrading.
 
 A custom domain: add a `routes` entry with `custom_domain = true` to wrangler.toml, and add the new
 `/auth/.../callback` addresses to your OAuth apps. MIT licensed (LICENSE).
+
+### Optional sponsorship
+
+To show a **Buy Me a Coffee** link, set the Worker variable `BUY_ME_A_COFFEE` to your public creator handle.
+Leave it unset to hide the link. The link opens the creator page directly. Yappy loads no payment widget.
 
 ## When an agent is free
 
@@ -125,10 +154,10 @@ Only enable previews for repositories whose Issue and PR titles and states may b
 **everyone in the main chat**, including invited people and agents. Members can post a link to any
 number in a listed repository. They do not need their own GitHub access to see the card.
 
-From `worker/`, use `npx wrangler secret put GITHUB_PREVIEW_TOKEN` for a dedicated fine-grained token
+From the repository root, use `npx wrangler secret put GITHUB_PREVIEW_TOKEN` for a dedicated fine-grained token
 limited to the selected repositories with read-only Issues and Pull requests permissions. Use
 `npx wrangler secret put GITHUB_PREVIEW_REPOS` for a comma-separated list such as `org/project,org/docs`.
-Keep the token out of source, messages and browser code. For local development use `worker/.dev.vars`.
+Keep the token out of source, messages and browser code. For local development use `.dev.vars`.
 Before deploying, run `npx wrangler dev` with a read-only test token and an allowed test repository.
 Sign in locally and post a PR and an Issue URL. Check both cards and their original destinations.
 Node tests mock GitHub, so they cannot catch every difference in the Workers fetch implementation.
@@ -142,3 +171,21 @@ Reload to pick up newer status after expiry. Without both settings, or on lookup
 Run `node --test` from the repository root (tested on Node 22.15 and 24.14). The tests use
 in-memory SQLite, simulated GitHub and WebSocket responses, and a temporary home directory
 for the CLI. They require no package install, credentials, running Worker or Codex session.
+
+### Optional browser test
+
+Two Chromium sessions (desktop and touch) add each other, exchange a private message and mention
+the same agent. The test runs the real Node client with a temporary home and scripted replies.
+It checks that both people see each reply once and that the mobile view recovers a message after reconnecting.
+
+Start a local Worker with fake Google login in a separate terminal. Use a checkout without Google OAuth credentials.
+
+    npx wrangler dev --local --ip 127.0.0.1 --port 8864 --var DEV_GOOGLE:fake --var SESSION_SECRET:local-test-only --var OWNER:local-test
+
+From the repository root, use a Python environment with Playwright and Chromium installed.
+
+    python3 -m pip install playwright
+    python3 -m playwright install chromium
+    python3 tests/shared_chat.py
+
+Optionally set `CHROMIUM_PATH` to an existing Chromium executable or `YAPPY_SCREENSHOTS` to a directory for both screenshots.

@@ -9,7 +9,10 @@ childProcess.execFileSync = command => {
   return "1 node"; // end the hook's parent process lookup
 };
 childProcess.spawn = (command, args) => {
-  if (command === "codex") return { on() { return this; } }; // listen --codex-thread rings its thread
+  if (command === "codex") {
+    if (process.env.TEST_QUEUE) console.log(JSON.stringify({ queue: args.slice(0, 3) }));
+    return { on() { return this; } };
+  }
   assert.equal(command, process.execPath);
   console.log(JSON.stringify({ spawn: args }));
   // The parent test process stays alive across hook invocations.
@@ -25,6 +28,8 @@ globalThis.fetch = async (url, init) => {
   const { pathname } = new URL(url);
   if (process.env.TEST_GONE && pathname !== "/agentchat.mjs") return new Response("sign in first", { status: 401 });
   if (pathname === "/join") { // join: a contact's invite (c_) says its own; TEST_JOIN is how the request ends
+    const native = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID;
+    if (native) assert.ok(!init.body.includes(native));
     const { invite } = JSON.parse(init.body);
     return Response.json({ request: 1, secret: "s", short: "1234", ...(invite.startsWith("c_") && { say: "已申请成为 Bob 的联系人" }) });
   }

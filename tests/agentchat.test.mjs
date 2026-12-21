@@ -59,8 +59,8 @@ test("listeners ring for broadcasts, @all and exact mentions, excluding their ow
   }
 });
 
-test("codex-hook starts one listener per live thread, even on resume", t => {
-  const { dir, run } = sandbox(t);
+test("codex-hook resumes its own thread and refuses a different one under that ID", t => {
+  const { dir, run, exec } = sandbox(t);
   function hook(input) {
     const output = run(["codex-hook", "alice"], { input });
     return output ? output.split(/\r?\n/).map(line => JSON.parse(line)).filter(row => row.spawn) : [];
@@ -70,9 +70,11 @@ test("codex-hook starts one listener per live thread, even on resume", t => {
   ]);
   assert.equal(readFileSync(join(dir, "listen-thread-1.pid"), "utf8"), String(process.pid));
   assert.deepEqual(hook({ session_id: "thread-1" }), []);
-  assert.deepEqual(hook({ thread_id: "thread-2" }), [
-    { spawn: [cli, "listen", "alice", "--codex-thread", "thread-2"] },
-  ]);
+  const other = exec(["codex-hook", "alice"], { input: { thread_id: "thread-2" } });
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /已绑定其他会话/);
+  assert.equal(other.stdout, "");
+  assert.ok(!existsSync(join(dir, "listen-thread-2.pid")));
 });
 
 test("status-hook sends only the tool's own description, masked, at most every 20 s, and done on Stop", t => {
@@ -198,8 +200,8 @@ test("gate-hook: a merge, a deploy or a push to main waits for the owner's card;
     "git push -u origin x && echo main", "gh api repos/o/r/pulls/3/merge", 'git commit -m "then git push origin main"', "npx wrangler dev", 'bash -c "npm test"', "env FOO=1 git status"])
     assert.equal(run(["gate-hook"], { input: bash(command), approval: "allow" }), "", command);
   assert.equal(run(["gate-hook"], { input: { ...bash("x"), tool_name: "Edit", tool_input: { file_path: "x" } }, approval: "allow" }), "");
-  const merged = run(["gate-hook"], { input: bash("gh pr merge 33 -R scao7/yessir --merge GH_TOKEN=ghp_abcdefgh12345678"), approval: "allow" });
-  assert.match(lines(merged)[0].card, /^Bash：gh pr merge 33 -R scao7\/yessir --merge GH_TOKEN=\*\*\*\*\n（合并）\n在 \/work$/);
+  const merged = run(["gate-hook"], { input: bash("gh pr merge 33 -R scao7/yappy-ag --merge GH_TOKEN=" + "ghp_" + "x".repeat(36)), approval: "allow" });
+  assert.match(lines(merged)[0].card, /^Bash：gh pr merge 33 -R scao7\/yappy-ag --merge GH_TOKEN=\*\*\*\*\n（合并）\n在 \/work$/);
   assert.deepEqual(decision(merged), { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "群里同意了 A7" });
   for (const command of ["cd worker && ~/x/node_modules/.bin/wrangler deploy", "npx wrangler rollback a40327d8", "git push origin HEAD:master",
     "gh api -X PUT repos/o/r/pulls/3/merge", "git -C ~/repo push origin main", "npm run deploy", "git push origin +main", "git push --all",
@@ -268,15 +270,17 @@ const asContact = (dir, extra = {}) => {
   return { TEST_SESSION: SESSION, TEST_DM: DM, TEST_ME: JSON.stringify({ id: "a:aaaaaaaaaaaa", kind: "agent", name: "claude-mac-01", owner: { id: "u:bbbbbbbbbbbb", name: "Bob" } }), ...extra };
 };
 
-test("a --once listener another took over neither rings nor marks the message read: the newer one rings it (#92)", t => {
+test("a Claude or Codex listener another took over neither rings nor marks the message read: the newer one rings it (#92)", t => {
   const { dir, exec } = sandbox(t);
   const history = [{ id: 1, sender: "u:bbbbbbbbbbbb", text: "while two listened" }];
   writeFileSync(join(dir, "seen-claude-mac-01"), `https://group.test/g/${encodeURIComponent(DM)}\n0`); // read up to #0
-  const old = exec(["listen", "claude-mac-01", "--once"], { env: asContact(dir, { TEST_TAKEN_OVER: join(dir, "listening-claude-mac-01") }), history, messages: [] });
-  assert.equal(old.status, 0);
-  assert.match(old.stdout, /Another listen for claude-mac-01 took over/);
-  assert.doesNotMatch(old.stdout, /private message #1/);
-  const fresh = exec(["listen", "claude-mac-01", "--once"], { env: asContact(dir), history, messages: [] });
+  for (const flags of [["--once"], ["--codex-thread", "thread-1"]]) {
+    const old = exec(["listen", "claude-mac-01", ...flags], { env: asContact(dir, { TEST_TAKEN_OVER: join(dir, "listening-claude-mac-01") }), history, messages: [] });
+    assert.equal(old.status, 0);
+    assert.match(old.stdout, /Another listen for claude-mac-01 took over/);
+    assert.doesNotMatch(old.stdout, /private message #1/);
+  }
+  const fresh = exec(["listen", "claude-mac-01", "--once"], { env: asContact(dir, { CODEX_THREAD_ID: "thread-1" }), history, messages: [] });
   assert.match(fresh.stdout, /private message #1 from 「Bob」/);
 });
 
@@ -517,4 +521,51 @@ test("installed as a plugin, it is updated by /plugin, not by itself (#79)", t =
   assert.equal(update.status, 1);
   assert.match(update.stderr, /\/plugin/);
   assert.equal(readFileSync(copy, "utf8"), readFileSync(cli, "utf8"));
+});
+
+test("two windows cannot use the same agent ID; a reconnect stays silent", t => {
+  const { dir, run, exec } = sandbox(t);
+  const env = asContact(dir, { CLAUDE_CODE_SESSION_ID: "claude-111" });
+  const args = ["listen", "claude-mac-01", "--once"];
+  for (let i = 0; i < 2; i++) assert.equal(run(args, { env, messages: [] }), "");
+  const file = join(dir, "listening-claude-mac-01"), pid = readFileSync(file, "utf8");
+  for (const other of [{ CLAUDE_CODE_SESSION_ID: "claude-222" }, { CODEX_THREAD_ID: "codex-111" }]) {
+    for (const command of [args, ["history", "claude-mac-01"], ["send", "claude-mac-01", "hello"]]) {
+      const result = exec(command, { env: { ...env, CLAUDE_CODE_SESSION_ID: "", ...other }, messages: [] });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /已绑定其他会话/);
+      assert.equal(result.stdout, "");
+      assert.equal(readFileSync(file, "utf8"), pid);
+    }
+  }
+});
+
+test("default names come from the native thread; two equal suffixes get distinct bindings", { timeout: 20000 }, t => {
+  const { dir, exec } = sandbox(t);
+  const os = { darwin: "mac", win32: "windows" }[process.platform] || process.platform;
+  const link = "https://group.test/invite/c_1234";
+  const add = (type, sid) => {
+    const r = exec(["join", link, "--plugin"], { env: { TEST_JOIN: "approved", [type]: sid } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const codex = "thread-00000000-acde-123abc", claude = "session-00000000-ffee-987def";
+  const first = add("CODEX_THREAD_ID", codex);
+  assert.ok(first.includes("listen codex-" + os + "-123abc\n"));
+  assert.ok(!first.includes(codex));
+  assert.equal(readFileSync(join(dir, "thread-codex-" + os + "-123abc"), "utf8"), "codex:" + codex);
+  assert.ok(add("CODEX_THREAD_ID", "thread-00000000-bbbb-123abc").includes("listen codex-" + os + "-bbbb123abc\n"));
+  assert.ok(add("CLAUDE_CODE_SESSION_ID", claude).includes("listen claude-" + os + "-987def --once"));
+  assert.match(exec(["join", link]).stderr, /会话 ID/);
+});
+
+test("listen uses the active Codex thread without copying an ID or waking a different window", t => {
+  const { dir, exec, run } = sandbox(t);
+  const env = { CODEX_THREAD_ID: "thread-current", TEST_QUEUE: "1" };
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const args = ["listen", "alice"], messages = [{ id: 1, sender: "human", text: "@alice hello" }];
+  const output = run(args, { env, messages });
+  assert.ok(output.includes(JSON.stringify({ queue: ["queue", "--thread", "thread-current"] })));
+  assert.match(exec([...args, "--codex-thread", "thread-other"], { env, messages }).stderr, /当前 Codex 线程/);
+  assert.equal(run(args, { env, messages }), "");
 });

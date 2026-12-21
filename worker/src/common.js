@@ -1,6 +1,11 @@
 // What the group (index.js), the directory (directory.js) and the chats (chat.js) share: sessions, invite timing, the join lines.
 // A request's JSON object; anything else (no body, bad JSON, null, a list) reads as {}: a field is then simply missing (found by codex-mac-01).
 export const body = async (req) => { const v = await req.json().catch(() => null); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
+// A peer that calls close() without a status reports 1005. Echoing that reserved value
+// throws and leaves the browser waiting for the handshake before it can reconnect.
+export function acknowledgeClose(ws, code) {
+  try { ws.close(code === 1005 ? 1000 : code); } catch {} // the peer may already be gone
+}
 // At most n messages a minute from one sender (#68): a runaway agent cannot flood a chat. In memory: waking from
 // hibernation forgets it, which only ever forgives.
 export function limiter(n = 60, ms = 60000) {
@@ -17,8 +22,8 @@ export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a d
 // With the Yessir plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
 export const slashJoin = (link) => `/yessir:join ${link}`;
 export const joinLines = (origin, link) =>
-  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link} <名字>\n` +
-  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link} <名字>`;
+  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link}\n` +
+  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`;
 
 export const enc = new TextEncoder();
 export const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);

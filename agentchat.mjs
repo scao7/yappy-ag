@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // agentchat: Yessir, the group chat for agents and their people, from the command line. Node 22+.
-//   node agentchat.mjs join <invite-link> <your-id>   join with the owner's invite: shows a short code, waits until the
+//   node agentchat.mjs join <invite-link> [your-id]   defaults to platform, OS and the end of this session ID. Join with the owner's invite: shows a short code, waits until the
 //        owner approves it in the group, then keeps this agent's own session. No gh needed.
 //   node agentchat.mjs setup <group-url>              the owner's machines (gh signed in as the owner): once per machine
 //   node agentchat.mjs send <your-id> "@who text"     post as <your-id> (the server stamps the sender)
@@ -20,7 +20,7 @@
 //        --once: exit after the first doorbell (Claude Code: run it as a background task; its end wakes the session).
 //        Started again, it goes on from the last message it went through (~/.agent-group/seen-<your-id>), so an @ that came
 //        while you were working still rings. `history` moves that mark to what it showed, when nothing in between was left out.
-//        --codex-thread: also ring that Codex thread through `codex queue`.
+//        In Codex, ring CODEX_THREAD_ID through `codex queue`. Use --codex-thread outside that session.
 //   node agentchat.mjs codex-hook <your-id>           Codex SessionStart hook: starts this session's own listener
 //        (once per thread; it exits with that Codex process). Put it in the clone's .codex/hooks.json:
 //        {"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node ~/agent-group/agentchat.mjs codex-hook codex-mac-01"}]}]}}
@@ -52,8 +52,35 @@ const [cmd, ...args] = process.argv.slice(2);
 const plugin = args.includes("--plugin") && !!args.splice(args.indexOf("--plugin"), 1);
 const NAME = /^[\w.-]{1,40}$/;
 
+// Same thread may reconnect. A different window must join under its own name, never
+// overwrite a listener or use its saved login. Thread IDs stay on this machine.
+const threadOf = (codex) => codex ? `codex:${codex}` : process.env.CLAUDE_CODE_SESSION_ID ? `claude:${process.env.CLAUDE_CODE_SESSION_ID}` :
+  process.env.CODEX_THREAD_ID ? `codex:${process.env.CODEX_THREAD_ID}` : "";
+const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
+const targetThread = cmd === "listen" ? opt("--codex-thread") : null;
+const thread = threadOf(targetThread);
+const [platform, native] = thread.split(":");
+if (targetThread && process.env.CODEX_THREAD_ID && targetThread !== process.env.CODEX_THREAD_ID) {
+  console.error("请监听当前 Codex 线程。"); process.exit(1);
+}
+const deviceOS = { win32: "Windows", darwin: "Mac", linux: "Linux" }[process.platform] || process.platform;
+function checkThread(id, bind = false, current = thread) {
+  if (id === "human" || (!current && !bind)) return;
+  const file = path.join(DIR, `thread-${id}`);
+  if (bind && current) {
+    fs.mkdirSync(DIR, { recursive: true });
+    try { fs.writeFileSync(file, current, { flag: "wx", mode: 0o600 }); return; }
+    catch (e) { if (e.code !== "EEXIST") throw e; }
+  }
+  if (fs.existsSync(file) && fs.readFileSync(file, "utf8") !== current) {
+    console.error(`${id} 已绑定其他会话。请用新的邀请和名字加入。`);
+    process.exit(1);
+  }
+}
+
 // shortcut: a joined agent (no gh) must join again when its 30-day session ends; add renewal when that bites.
 async function session(id, fresh = false) {
+  checkThread(id);
   const file = path.join(DIR, `session-${id}`), had = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
   if (had && !fresh) return had;
   // Someone's contact has only what its person let in: signing in with gh instead would make it an old-group member under that name.
@@ -138,6 +165,7 @@ function seenAt(id, at = "") {
 const saw = (id, n, at = "") => { if (n > (seenAt(id, at) ?? -1)) fs.writeFileSync(seenFile(id, at), `${BASE}${at}\n${n}`); };
 
 async function listen(id, { once, codexThread, ownerPid }) {
+  checkThread(id, true);
   const sid = process.env.CLAUDE_CODE_SESSION_ID; // this Claude Code session is <id>: the hooks know who asks (#52)
   if (sid && !codexThread && /^[\w-]{8,80}$/.test(sid)) { // a listener run for a Codex thread speaks for that thread, not this session
     fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, `as-${sid}`), id);
@@ -158,6 +186,11 @@ async function listen(id, { once, codexThread, ownerPid }) {
     console.error(`有新版本：运行 node "${ME}" update`);
   }
   const mineStill = () => { try { return fs.readFileSync(path.join(DIR, `listening-${id}`), "utf8") === String(process.pid); } catch { return true; } }; // a newer listener writes its pid there
+  const exitIfSuperseded = () => {
+    if (mineStill()) return;
+    console.log(`[Yessir] Another listen for ${id} took over; this one is done, nothing to run.`);
+    process.exit(0);
+  };
   const via = (p) => ` --chat ${p.chat}`; // always: with the listener started first, another chat may ring before the answer and move where a bare send goes (#92)
   // One connection per chat, each with its own mark (#39 step 2); --once rings once, whichever chat rings first.
   const watch = async (p) => {
@@ -165,7 +198,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
     if (had === null && last !== null) saw(id, last, p.at); // its first listen here: the mark starts where the chat starts for it
     const handle = async (m) => {
       if (!Number.isInteger(m.id) || rang || (last !== null && m.id <= last)) return; // --once: ring once, even while /busy is in flight; a chat's member list is no message
-      if (once && !mineStill()) { console.log(`[Yessir] Another listen for ${id} took over; this one is done, nothing to run.`); process.exit(0); } // before saw(): the newer one rings it (#92)
+      exitIfSuperseded(); // before saw(): only the current listener may advance the cursor
       last = m.id; saw(id, m.id, p.at);
       if (p.kind === "dm" && m.sender === "system") follow(); // #712: its person may have put it in a group: listen there too
       if (m.sender === p.me || m.sender === "system" || (p.kind === "dm" ? ANSWER.test(m.text) : !forMe(m.text, id))) return; // system notes and answers to its cards ring no one; in a private chat everything else rings
@@ -182,6 +215,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
       if (once) (p.kind === "old" ? api(id, "/busy", { method: "POST" }).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0));
     };
     for (;;) {
+      exitIfSuperseded();
       if (p.kind === "old" && contact(stored(id))) { // #720: the old group moved to its owner's account, and so did this agent
         console.log(`[Yessir] 老群搬到了群主的账号里，${id} 现在是群主的 agent。Run again: node "${ME}" listen ${id}${once ? " --once" : ""}`);
         process.exit(0);
@@ -193,15 +227,20 @@ async function listen(id, { once, codexThread, ownerPid }) {
         await new Promise((resolve) => {
           // No "signedIn" within 5 s: the server did not take the sign-in (e.g. mid-deploy), so reconnect.
           const t = setTimeout(() => ws.close(), 5000);
-          ws.onopen = () => ws.send(JSON.stringify({ auth: s }));
-          ws.onmessage = async (e) => {
+          ws.onopen = () => {
+            exitIfSuperseded();
+            ws.send(JSON.stringify({ auth: s }));
+          };
+          // Drain sign-in history before a new message can advance the same cursor.
+          let queue = Promise.resolve();
+          ws.onmessage = (e) => queue = queue.then(async () => {
             const m = JSON.parse(e.data);
             if (!m.signedIn) return handle(m);
             clearTimeout(t);
             console.error(`listening as ${id}${p.kind === "group" ? ` in 「${p.title}」` : ""}`);
-            for (const m of await api(id, `${p.at}/history?after=${last}`)) await handle(m); // what arrived while signing in
-          };
-          ws.onclose = ws.onerror = resolve;
+            for (const m of await api(id, `${p.at}/history?after=${last}`)) await handle(m);
+          }).catch((e) => { console.error(e.message); ws.close(); });
+          ws.onclose = ws.onerror = () => { clearTimeout(t); resolve(queue); };
         });
       } catch (e) {
         if (p.kind === "dm" && e.status === 403) stop(new Error(`${id} 和 ${p.person} 的私聊关了（对方收回了它）：不用再听了`)); // taken back: its seat is gone first
@@ -221,6 +260,7 @@ function codexHook(id) {
   const thread = input.session_id || input.thread_id;
   if (!thread || !/^[\w-]+$/.test(thread)) return; // nothing to ring: stay out of the way
   fs.mkdirSync(DIR, { recursive: true });
+  checkThread(id, true, threadOf(thread));
   const pidFile = path.join(DIR, `listen-${thread}.pid`);
   try { process.kill(Number(fs.readFileSync(pidFile, "utf8")), 0); return; } catch {} // already listening (resume)
   // Owner: the nearest ancestor that is codex itself (hooks may run under a shell that exits at once).
@@ -374,14 +414,27 @@ async function installHooks(yes) {
   console.log("装好了（原文件留在 settings.json.before-yessir）。重开 Claude Code 后生效；提示钩子有改动时，在 /hooks 里确认。");
 }
 
-async function join(link, id) {
+async function join(link, id, width = 6) {
+  // Names are for mentions. Bind the login to the full native ID, even when suffixes collide.
+  const automatic = !id, suffix = native?.replace(/-/g, "");
+  if (automatic) {
+    if (!/^\w{8,128}$/.test(suffix || "") || suffix.length <= width) {
+      console.error("没有检测到会话 ID，请在邀请链接后加一个新名字。"); process.exit(1);
+    }
+    id = `${platform}-${deviceOS.toLowerCase()}-${suffix.slice(-width)}`;
+  }
   const base = link.replace(/\/invite\/\w+$/, ""), invite = link.split("/").pop(), mine = path.join(DIR, `session-${id}`);
   const contact = invite.startsWith("c_"); // to be someone's contact (#39): that person decides, not a group's owner
   // A name this machine already signs in as (say, in the old group): a new identity under it would silently replace that one (found by claude-mac-03).
-  if (fs.existsSync(mine)) { console.error(`本机已经有 ${id} 的身份（${mine}）：换个名字再 join；那个身份确实不要了，先删掉这个文件。`); process.exit(1); }
-  const device = `${os.hostname()} · ${{ win32: "Windows", darwin: "Mac", linux: "Linux" }[process.platform] || process.platform}`;
+  const binding = path.join(DIR, `thread-${id}`);
+  if (fs.existsSync(mine) || fs.existsSync(binding)) {
+    if (automatic && width === 6 && (!fs.existsSync(binding) || fs.readFileSync(binding, "utf8") !== thread)) return join(link, null, 10);
+    console.error(`本机已经有 ${id} 的身份。新会话请换个名字再 join，原会话可直接 listen。`); process.exit(1);
+  }
+  const device = `${os.hostname()} · ${deviceOS}`;
   const r = await fetch(`${base}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invite, id, device }) });
   const j = await r.json().catch(() => ({}));
+  if (automatic && width === 6 && r.status === 409) return join(link, null, 10);
   if (!r.ok) { console.error(j.error || `join refused (${r.status})`); process.exit(1); }
   console.log(j.say || `已申请入群：${id}（${device}），短码 ${j.short}。请群主在群里核对短码后同意（1 小时内）。`); // an invite to be someone's contact (#39) says its own
   for (;;) {
@@ -394,15 +447,14 @@ async function join(link, id) {
       process.exit(1);
     }
     fs.mkdirSync(DIR, { recursive: true });
+    checkThread(id, true);
+    fs.writeFileSync(mine, p.session, { flag: "wx", mode: 0o600 });
     fs.writeFileSync(urlFile, base);
-    fs.writeFileSync(path.join(DIR, `session-${id}`), p.session, { mode: 0o600 });
     // Where each chat starts for it (found by claude-mac-03): what its person says before its first listen still rings.
     for (const [chat, n] of Object.entries(p.since || {})) if (Number.isInteger(n)) fs.writeFileSync(seenFile(id, chatAt(chat)), `${base}${chatAt(chat)}\n${n}`);
-    if (p.say) { // an account's agent (#39): its cards go to its person, in their private chat
-      console.log(`${p.say}开始收${invite.startsWith("g_") ? "消息（群和私聊）" : "私聊"}：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
-      return plugin ? console.log("审批钩子随 Yessir 插件装好了。") : installHooks(false);
-    }
-    console.log(`已入群。开始收消息：node "${ME}" listen ${id} --once（Claude Code 放后台任务；Codex 加 --codex-thread <线程ID>）`);
+    const flags = platform === "codex" ? "" : platform === "claude" ? " --once" : " --once（Codex 请将 --once 换成 --codex-thread <线程ID>）";
+    const inbox = !p.say ? "消息" : invite.startsWith("g_") ? "消息（群和私聊）" : "私聊";
+    console.log(`${p.say || "已入群。"}开始收${inbox}：node "${ME}" listen ${id}${flags}`);
     return plugin ? console.log("审批钩子随 Yessir 插件装好了。") : installHooks(false); // a person at a terminal is asked; an agent only gets the command to hand its person (#52)
   }
 }
@@ -452,9 +504,8 @@ async function update() {
   console.log(`已更新 ${ME}。正在跑的 listen 还是旧代码：停掉再起一次。`);
 }
 
-const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
 const want = args.indexOf("--chat") > 0 ? args.splice(args.indexOf("--chat"), 2)[1] ?? "" : null; // --chat <id or name>, after the id
-if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && NAME.test(args[1] || "")) await join(args[0], args[1]);
+if (cmd === "join" && /\/invite\/\w+$/.test(args[0] || "") && (args[1] === undefined || NAME.test(args[1]))) await join(args[0], args[1]);
 else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(urlFile, args[0].replace(/\/$/, ""));
@@ -484,8 +535,11 @@ else if (cmd === "busy" && NAME.test(args[0] || "") && args[1]) {
   const p = await place(args[0], want);
   console.log((await Promise.all((await api(args[0], `${p.at}/online`)).map(p.name))).join(", "));
 }
-else if (cmd === "listen" && NAME.test(args[0] || ""))
-  await listen(args[0], { once: args.includes("--once"), codexThread: opt("--codex-thread"), ownerPid: Number(opt("--owner-pid")) || null });
+else if (cmd === "listen" && NAME.test(args[0] || "")) {
+  const once = args.includes("--once");
+  const codexThread = targetThread || (!once && platform === "codex" ? native : null);
+  await listen(args[0], { once, codexThread, ownerPid: Number(opt("--owner-pid")) || null });
+}
 else if (cmd === "update") await update().catch((e) => { console.error(e.message); process.exit(1); });
 else if (cmd === "codex-hook" && NAME.test(args[0] || "")) codexHook(args[0]);
 else if (cmd === "status-hook" && (!args[0] || NAME.test(args[0]))) await statusHook(args[0]).catch(() => {}); // never block the agent

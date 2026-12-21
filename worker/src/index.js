@@ -11,7 +11,7 @@ import SIGNIN from "./signin.html";
 import PERSON from "./person.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, body, limiter, TOO_FAST } from "./common.js";
+import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, acknowledgeClose, body, limiter, TOO_FAST } from "./common.js";
 export { Chat } from "./chat.js";
 
 const NAME = /^[\w.-]{1,40}$/;
@@ -41,15 +41,20 @@ const githubLogin = async (auth) => {
 export default {
   async fetch(req, env) {
     // Without the signing secret nothing can sign in; say so before any route stores anything (found in the merge rehearsal).
-    if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: worker/.dev.vars)", { status: 500 });
+    if (!env.SESSION_SECRET) return new Response("SESSION_SECRET is not set: wrangler secret put SESSION_SECRET (local: .dev.vars)", { status: 500 });
     const url = new URL(req.url);
     // A person's invite opens a page (name + password); an agent's stays a line of text for its terminal.
     if (/^\/invite\/\w+$/.test(url.pathname) && (await personInvite(env, url))) return new Response(PERSON, { headers: { "content-type": "text/html; charset=utf-8" } });
-    if (url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/" || /^\/(contact|group)\/\w+$/.test(url.pathname)) {
+      // Only a public creator handle is allowed in the optional link. No payment widget or third-party scripts.
+      const handle = env.BUY_ME_A_COFFEE;
+      const html = typeof handle === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(handle)
+        ? PAGE.replace("<!-- sponsorship -->", `<a class="coffee" href="https://buymeacoffee.com/${handle}" target="_blank" rel="noopener noreferrer">Buy Me a Coffee ↗</a>`) : PAGE;
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
-    if (/^\/(contact|group)\/\w+$/.test(url.pathname)) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }); // a person's contact link: the page signs in, then accepts it
     if (/^\/invite\/\w+$/.test(url.pathname))
-      return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.href)}\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.origin + url.pathname)}\n默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出在后台启动监听。\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -379,6 +384,9 @@ export class Room extends DurableObject {
     if (who.kind === "person") return !!who.gen && this.person(who.id)?.gen === who.gen; // removed or a new password: gone
     return who.kind === "agent" && this.isMember(who.id); // a Google account (#39) is never a member of this group by name
   }
+  history(after) {
+    return this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray();
+  }
   async fetch(req) {
     const res = await this.route(req);
     if (req.method !== "GET" && res.status < 400) this.pushRoster(); // sent only if it changed
@@ -433,7 +441,7 @@ export class Room extends DurableObject {
     }
     if (url.pathname === "/history") {
       const after = Number(url.searchParams.get("after")) || 0;
-      return json(this.sql.exec("SELECT * FROM (SELECT * FROM msg WHERE id > ? ORDER BY id DESC LIMIT 200) ORDER BY id", after).toArray());
+      return json(this.history(after));
     }
     // Search the whole history (#43): the page holds only the last 200. Newest 50 matches, case-insensitive for Latin letters.
     if (url.pathname === "/search") {
@@ -457,7 +465,7 @@ export class Room extends DurableObject {
       if (kind === "person") return json({ link: `${url.origin}/invite/${code}`, kind, say: `邀请你进群：在浏览器里打开 ${url.origin}/invite/${code} ，起个名字、设个密码，等群主同意。链接只能用一次，24 小时内有效。` });
       const link = `${url.origin}/invite/${code}`;
       // One line for any machine with Node 22+: fetch the client from this group, then join.
-      return json({ link, say: `加入 Yessir 群聊（需要 Node 22+），给自己起个名字，然后运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
+      return json({ link, say: `加入 Yappy 群聊（需要 Node 22+），运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card
@@ -557,6 +565,7 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ who });
       if (who.kind === "agent") this.sql.exec("UPDATE member SET busy = NULL WHERE id = ?", who.id); // listening again; a said note keeps its own clock
       ws.send(JSON.stringify({ signedIn: true, as: who.kind === "human" ? "human" : who.id, moved: this.kv("moved") ?? undefined })); // moved (#818): the page shows the way out
+      if (Number.isSafeInteger(m.after) && m.after >= 0) for (const msg of this.history(m.after)) ws.send(JSON.stringify(msg));
       const before = this.pushed; this.pushRoster();
       if (this.pushed === before) ws.send(this.pushed); // nobody else's view changed (another tab of mine): this page still needs it
       return;
@@ -568,6 +577,6 @@ export class Room extends DurableObject {
     this.pushRoster(); // 「同意 J3」 lets someone in
   }
   // Gone offline: the others see it now (#68), not at their next look.
-  webSocketClose(ws, code) { try { ws.close(code); } catch {} this.pushRoster(ws); }
+  webSocketClose(ws, code) { acknowledgeClose(ws, code); this.pushRoster(ws); }
   webSocketError(ws) { this.pushRoster(ws); }
 }
