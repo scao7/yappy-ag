@@ -477,18 +477,26 @@ export class Directory extends DurableObject {
           return json({ id: n, status: "approved", agent: { ...a, kind: "agent", owner: row.owner } });
         });
       }
-      if (door === "members" && !gr[4] && req.method === "POST") { // #712: the owner's own agents, straight in (no link, no short code: they are already theirs)
-        const ids = Array.isArray(sent.ids) ? [...new Set(sent.ids.map(String))].slice(0, 50) : [];
-        if (!ids.length) return json({ error: "ids: 你名下的 agent" }, 400);
+      if (door === "members" && !gr[4] && req.method === "POST") { // the owner's existing contacts and paired agents
+        const ids = Array.isArray(sent.ids) ? [...new Set(sent.ids)] : [];
+        if (!ids.length || ids.length > 50 || ids.some(id => typeof id !== "string" || !/^[ua]:[0-9a-f]{12}$/.test(id)))
+          return json({ error: "每次请选择 1 到 50 位联系人或 Agent" }, 400);
         return this.one(g.id, async () => {
           const added = [], skipped = [];
           for (const id of ids) {
-            const a = this.agent(id);
-            if (!a || a.owner !== who.id) { skipped.push({ id, why: "不是你的 agent" }); continue; } // #549: an agent comes in by its own person only
-            if (this.inGroup(g.id, id)) { skipped.push({ id, why: "已经在群里" }); continue; }
-            if (!this.nameFree(g.id, a.name)) { skipped.push({ id, why: `群里已经有叫 ${a.name} 的了` }); continue; }
-            await this.addAgent(g, a);
-            added.push(id);
+            const person = id.startsWith("u:");
+            const add = async () => {
+              const member = this.who(id);
+              if (person && (!member || !this.contactOf(who.id, id))) return "不是你的联系人";
+              if (!person && member?.owner !== who.id) return "不是你的 agent";
+              if (this.inGroup(g.id, id)) return "已经在群里";
+              if (!this.nameFree(g.id, member.name)) return `群里已经有叫 ${member.name} 的了`;
+              if (person) await this.seatIn(g.id, id, `${me.name} 添加了成员 ${member.name}`);
+              else await this.addAgent(g, member);
+            };
+            // Wait for an in-flight contact removal. Agent revocation already takes the group lock.
+            const why = person ? await this.one(this.dmOf(who.id, id), add) : await add();
+            if (why) skipped.push({ id, why }); else added.push(id);
           }
           return json({ added, skipped });
         });

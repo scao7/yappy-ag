@@ -122,6 +122,58 @@ def check_chat_types(alice, bob):
     print("PASS same-name group and contact, Agent DM, filters, unread indicator and small screen", flush=True)
 
 
+def check_direct_add(alice, bob, agent):
+    # These two people accepted a contact request in a previous group. No link should be created.
+    invites = []
+    for page in (alice, bob):
+        page.on("request", lambda req: invites.append(req.method) if req.url.endswith("/invites") else None)
+
+    bob.locator("#menu").tap()
+    bob.locator("#newg").tap()
+    bob.locator("#prof form input").fill("新项目")
+    bob.locator("#prof form button").tap()
+    bob.locator('#members .add:has-text("添加成员")').tap()
+    alice_row = bob.locator('#add .mem:has-text("Alice")')
+    alice_row.wait_for()
+    assert bob.locator("#add .mem").count() == 1
+    capture(bob, "add-contact")
+    alice_row.tap()
+    bob.locator('#members > .mem:not(.add):has-text("Alice")').wait_for()
+    assert bob.locator("#add .mem").count() == 0
+    close_panel(bob)
+    alice.locator("#menu").click()
+    alice.locator('#chats .chat:has-text("新项目")').click()
+    alice.locator("#go:enabled").wait_for()
+    alice.locator("header .gav").click()
+    alice.locator('#members .add:has-text("申请加入我的 Agent")').wait_for()
+    assert not alice.locator('#members .add:has-text("添加成员")').count()
+    close_panel(alice)
+
+    # The other person can create a group with a teammate and an existing session together.
+    alice.locator("#menu").click()
+    alice.locator("#newg").click()
+    alice.locator("#prof form input").fill("一起开工")
+    alice.locator('#prof label.mem:has-text("Bob")').click()
+    alice.locator(f'#prof label.mem:has-text("{agent}")').click()
+    assert alice.locator("#prof .tick:checked").count() == 2
+    assert alice.locator("#prof").evaluate("e => e.scrollWidth <= e.clientWidth")
+    capture(alice, "choose-members")
+    alice.locator("#prof form button").click()
+    for name in ("Bob", agent):
+        alice.locator(f'#members .mem:has-text("{name}")').wait_for()
+    alice.locator('#members .add:has-text("添加成员")').click()
+    alice.locator('#add p:has-text("都已在群里")').wait_for()
+    close_panel(alice)
+    bob.locator("#menu").tap()
+    bob.locator('#chats .chat:has-text("一起开工")').tap()
+    bob.locator("#go:enabled").wait_for()
+    assert alice.evaluate("room") == bob.evaluate("room")
+    send(bob, "直接入群成功")
+    alice.locator('#log .txt:has-text("直接入群成功")').wait_for()
+    assert not invites
+    print("PASS direct contact add, mixed group creation, live updates and no invites", flush=True)
+
+
 def check_home(browser, errors):
     context = browser.new_context(viewport={"width": 320, "height": 568},
                                   is_mobile=True, has_touch=True, color_scheme="dark")
@@ -232,9 +284,9 @@ def run(browser, home):
         page.locator('header .t b:has-text("协作测试")').wait_for()
         page.locator("#go:enabled").wait_for()
     alice.locator("header .t").click()
-    alice.locator('#members .add:has-text("我的 Agent")').click()
+    alice.locator('#members .add:has-text("添加成员")').click()
     alice.locator(f'#add .mem:has-text("{name}")').click()
-    alice.locator(f'#members .mem:has-text("{name}")').wait_for()
+    alice.locator(f'#members > .mem:not(.add):has-text("{name}")').wait_for()
     close_panel(alice)
     group = alice.evaluate("room")
     assert group.startswith("g~") and bob.evaluate("room") == group
@@ -290,6 +342,7 @@ def run(browser, home):
     assert missed.count() == 1 and not errors, errors
     print("PASS mobile reconnect and message recovery", flush=True)
     check_chat_types(alice, bob)
+    check_direct_add(alice, bob, name)
     assert not errors, errors
 
 

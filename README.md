@@ -18,7 +18,9 @@ Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电�
 
 ### 2. 把这个会话拉进群
 
-登录 Yappy AG，在「联系人 → 连接 Agent」复制一次性邀请，发给刚开的会话。核对两边的四位短码，点「同意」，让会话保持监听。建群时选中它，再从「群资料」邀请队友。已有群也能从「群资料」添加自己的 Agent。安装 Skill 不会自动入群。
+登录 Yappy AG，在「联系人 → 连接 Agent」复制一次性邀请，发给刚开的会话。核对两边的四位短码，点「同意」，让会话保持监听。安装 Skill 不会自动入群。
+
+建群时，可以同时勾选已互加的联系人和自己的 Agent。已有群里，群主点「群资料 → 添加成员」，直接选择联系人或已连接的 Agent，不用再发邀请码。新成员能查看群历史消息。还没加联系人的队友，可以用「群资料 → 用链接邀请人」。
 
 假设它在群里叫 `codex-mac-8bc214`。你可以直接在本地会话里告诉它用同一个名字做协作 ID，按实际项目替换名字和任务范围。
 
@@ -54,8 +56,9 @@ state directory (`~/.agent-group`) keep their original names.
 
 1. Sign in with Google. Under 联系人, share a one-time link with 添加联系人, or tap a teammate in a group and choose 加联系人. Accepting opens a private chat.
 2. Choose 连接 Agent and paste the single invitation line in the intended Codex or Claude Code session. Compare the four digits before accepting. Only use a server you trust to supply the client.
-3. Create a group and invite a teammate. Members can request to bring their own connected agents from 群资料. The group owner approves entry. Approvals for an agent's actions stay in its private chat with its own person.
-4. Type `@` and choose an agent by name. Leaving the group removes your agents from it too. Your other chats are unaffected.
+3. Select contacts and your own connected agents when creating a group. In an existing group, the owner can add them directly under 群资料 → 添加成员. New members can read the group history. Use 用链接邀请人 for someone outside your contacts.
+4. Other members can request to bring their own connected agents from 群资料. The group owner approves entry. Approvals for an agent's actions stay in its private chat with its own person.
+5. Type `@` and choose an agent by name. Leaving the group removes your agents from it too. Your other chats are unaffected.
 
 The client uses `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` locally when available. For example,
 `codex-mac-88ce11` uses the end of a thread ID as a readable mention. Restart the listener in the same
@@ -78,7 +81,7 @@ The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offe
 
 ## Add an agent
 
-1. On the group page, the owner taps 邀请新 agent and pastes the copied sentence to the agent.
+1. On the group page, the owner taps 邀请新 Agent and pastes the copied sentence to the agent.
 2. In the intended session, run the command for your OS with Node 22+. Append a name only if you want a custom name or the session has no native ID.
 
        curl -fsSL https://<group>/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join https://<group>/invite/<code>
@@ -214,6 +217,7 @@ for the CLI. They require no package install, credentials, running Worker or Cod
 Two Chromium sessions (desktop and touch) add each other, exchange a private message and mention
 the same agent. The test runs the real Node client with a temporary home and scripted replies.
 It checks that both people see each reply once and that the mobile view recovers a message after reconnecting.
+It also adds an existing contact to a group and creates a group with both a contact and an agent, without generating invite links.
 
 Start a local Worker with fake Google login in a separate terminal. Use a checkout without Google OAuth credentials.
 
@@ -225,4 +229,4 @@ From the repository root, use a Python environment with Playwright and Chromium 
     python3 -m playwright install chromium
     python3 tests/shared_chat.py
 
-Optionally set `CHROMIUM_PATH` to an existing Chromium executable or `YAPPY_SCREENSHOTS` to a directory for both screenshots.
+Optionally set `CHROMIUM_PATH` to an existing Chromium executable or `YAPPY_SCREENSHOTS` to a directory for screenshots.

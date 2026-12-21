@@ -1,5 +1,5 @@
-// #39 step 2: groups. Anyone with an account makes one and owns it; its owner alone invites (people by a link, agents
-// with a short code), lets in, removes and renames; a member may leave. g~<id>, checked against its own seats like a private chat.
+// Groups. Owners can add contacts, invite newcomers, remove members and rename the group.
+// A member may leave. g~<id>, checked against its own seats like a private chat.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { group } from "./fixtures/group.mjs";
@@ -202,6 +202,72 @@ test("only a group's own doors reach the directory, each with its method, and on
   assert.equal((await g.raw("PATCH", "/g/g~000000000000", bob, { name: "x" })).status, 403); // no such group: as good as not in it
 });
 
+test("an owner adds a mutual contact once, directly, without sharing their DM or creating a group link", async t => {
+  const { g, bob, carol, dave, ids, made, at, texts } = await setup(t);
+  const link = await g.post("/contacts/link", carol);
+  await g.post("/contacts/accept", bob, { code: link.code });
+  const dm = await g.post("/chats/dm", bob, { with: ids.carol });
+  await g.post(`/g/${dm.id}/send`, bob, { text: "private" });
+  await g.post(at("/send"), bob, { text: "project history" });
+  await g.settle();
+  const page = await g.meSocket(carol);
+  const add = () => g.post(at("/members"), bob, { ids: [ids.carol, ids.carol] });
+  const results = await Promise.all([add(), add()]);
+  assert.deepEqual(results.flatMap(r => r.added), [ids.carol]);
+  assert.deepEqual(results.flatMap(r => r.skipped), [{ id: ids.carol, why: "已经在群里" }]);
+  assert.equal(g.env.DIR.get().sql.exec("SELECT count(*) AS n FROM invite WHERE chat = ?", made.id).one().n, 0);
+  assert.ok(page.got.some(m => m.changed));
+  assert.equal((await g.get("/chats", carol)).find(c => c.id === made.id).role, "member");
+  assert.deepEqual(await texts(carol), ["Bob 建了群「晚饭 小组」", "project history", "Bob 添加了成员 Carol"]);
+  assert.deepEqual((await g.get(`/g/${dm.id}/history`, carol)).map(m => m.text), ["private"]);
+  await g.get(at("/history"), dave, 403);
+  await g.post(at("/leave"), carol);
+  await g.get(at("/history"), carol, 403);
+  assert.deepEqual((await g.get("/contacts", carol)).contacts.map(c => c.id), [ids.bob]);
+});
+
+test("a previous group or pending contact request is insufficient, and only the owner can bring a contact", async t => {
+  const { g, bob, carol, dave, ids, made, bring, agentIn } = await setup(t);
+  await bring(carol);
+  const helper = await agentIn("helper");
+  const next = await g.post("/chats/group", bob, { name: "Next" });
+  const path = `/g/${next.id}/members`;
+  await g.post("/contacts/request", bob, { chat: made.id, to: ids.carol });
+  const [q] = (await g.get("/contacts", carol)).pending;
+  assert.deepEqual((await g.post(path, bob, { ids: [ids.carol] })).added, []);
+  await g.post("/contacts/accept", carol, { code: q.id, decision: "allow" });
+  assert.deepEqual(await g.post(path, bob, { ids: [ids.carol, helper.id, ids.dave] }),
+    { added: [ids.carol, helper.id], skipped: [{ id: ids.dave, why: "不是你的联系人" }] });
+  await g.post("/contacts/accept", dave, { code: (await g.post("/contacts/link", carol)).code });
+  await g.post(path, carol, { ids: [ids.dave] }, 403);
+  await g.post(path, helper.session, { ids: [ids.dave] }, 403);
+  await g.get(path, dave, 403);
+  await g.post(path, bob, { ids: [ids.dave, null] }, 400);
+  await g.post(path, bob, { ids: Array.from({ length: 51 }, (_, i) => "u:" + i.toString(16).padStart(12, "0")) }, 400);
+});
+
+test("a direct add checks name collisions and a contact deletion already in progress", async t => {
+  const { g, bob, carol, ids, at, agentIn } = await setup(t);
+  await g.post("/contacts/accept", carol, { code: (await g.post("/contacts/link", bob)).code });
+  const conflict = await agentIn("CAROL");
+  const add = () => g.post(at("/members"), bob, { ids: [ids.carol] });
+  assert.deepEqual((await add()).skipped, [{ id: ids.carol, why: "群里已经有叫 Carol 的了" }]);
+  await g.remove(at("/members/" + conflict.id), bob);
+  const dm = await g.post("/chats/dm", carol, { with: ids.bob });
+  const chat = g.env.CHAT.get(dm.id), fetch = chat.fetch.bind(chat);
+  let started, finish;
+  const closing = new Promise(r => (started = r)), release = new Promise(r => (finish = r));
+  chat.fetch = async req => { if (new URL(req.url).pathname === "/internal/leave") { started(); await release; } return fetch(req); };
+  const removing = g.remove("/contacts/" + ids.bob, carol);
+  await closing;
+  const adding = add();
+  await new Promise(r => setImmediate(r));
+  finish();
+  await removing;
+  assert.deepEqual(await adding, { added: [], skipped: [{ id: ids.carol, why: "不是你的联系人" }] });
+  await g.get(at("/history"), carol, 403);
+});
+
 // #712: an agent bob already has comes into his group in one step: no link, no short code; it is his.
 test("bob puts his own agent in his group: his alone, once; it reads on from when it sat down, its private chat says where", async t => {
   const { g, bob, carol, ids, made, at, texts, bring } = await setup(t);
@@ -219,7 +285,7 @@ test("bob puts his own agent in his group: his alone, once; it reads on from whe
   await g.post(at("/members"), carol, { ids: [helper.id] }, 403); // the owner adds
   await g.post(at("/members"), bob, { ids: [] }, 400);
   assert.deepEqual(await g.post(at("/members"), bob, { ids: [helper.id, hers.id, ids.carol, helper.id] }),
-    { added: [helper.id], skipped: [{ id: hers.id, why: "不是你的 agent" }, { id: ids.carol, why: "不是你的 agent" }] });
+    { added: [helper.id], skipped: [{ id: hers.id, why: "不是你的 agent" }, { id: ids.carol, why: "不是你的联系人" }] });
   assert.deepEqual(await g.post(at("/members"), bob, { ids: [helper.id] }), { added: [], skipped: [{ id: helper.id, why: "已经在群里" }] });
   assert.equal((await texts()).at(-1), "Bob 添加了成员 helper");
   const its = (await g.get("/chats", helper.session)).find(c => c.id === made.id);

@@ -194,9 +194,12 @@ main:has(#doing.on) #newer{bottom:118px}
 .panel h4{margin:0;padding:12px 16px 6px;font-size:13px;color:var(--accent);font-weight:600;border-top:8px solid var(--hover)}
 .panel .it{display:block;width:100%;text-align:left;padding:7px 16px}.panel .it:hover{background:var(--hover)}
 .panel .it small{display:block;color:var(--mute);font-size:12.5px}.panel .it span{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.panel .mem{margin:0 6px;width:auto}.panel .mem .tick{margin-left:auto;width:18px;height:18px;accent-color:var(--accent);flex:none;pointer-events:none}
+.panel .mem{margin:0 6px;width:auto}.panel .mem .tick{margin-left:auto;width:20px;height:20px;accent-color:var(--accent);flex:none;cursor:pointer}
+.panel label.mem:has(:checked){background:var(--selected)}
+.panel button.mem.add{width:calc(100% - 12px);-webkit-tap-highlight-color:transparent}
+.panel button.mem.add:active{background:var(--selected)}
 .mem .plus{margin-left:auto;flex:none;white-space:nowrap;padding-left:8px;color:var(--accent);font-size:14px;font-weight:600}
-#add>.mem{margin:0 -10px;width:auto}.mem .plus.bad{color:#e53935;white-space:normal;text-align:right;max-width:55%}
+#add>.mem{margin:0 -10px;width:calc(100% + 20px)}.mem .plus.bad{color:#e53935;white-space:normal;text-align:right;max-width:55%}
 .none{padding:4px 16px 14px;color:var(--mute);font-size:13.5px}
 .panel .req{display:flex;align-items:center;gap:10px;padding:8px 16px}.panel .req .short{flex:none;font:600 20px ui-monospace,Menlo,monospace;letter-spacing:2px;color:var(--accent)}
 .panel .req .who{flex:1;min-width:0}.panel .req b{display:block;font-size:15px}.panel .req small{display:block;color:var(--mute);font-size:12.5px}
@@ -783,6 +786,12 @@ function pendingBadge(d) {
   seen = now;
 }
 async function refreshContacts() { if (ACCOUNT) { const d = await loadContacts(); if (d) pendingBadge(d); } }
+function contactRow(c, tag, subtitle = "联系人") {
+  const row = el(tag, "mem"), w = el("span", "who");
+  w.append(el("b", null, c.name), el("small", null, c.kind === "agent" ? `我的 Agent${c.device ? " · " + c.device : ""}` : subtitle));
+  row.append(avatar(c.id, c.kind), w);
+  return row;
+}
 async function contacts(d, said) {
   const box = $("prof"), top = el("div", "top"), x = el("button", "close", "✕");
   // A redraw while it is open (a push, #68) keeps what it last said; and the data comes first, then one whole drawing,
@@ -829,8 +838,7 @@ async function contacts(d, said) {
   box.append(el("h4", null, d.contacts.length ? `联系人 ${d.contacts.length}` : "联系人"));
   if (!d.contacts.length) box.append(el("div", "none", "分享链接，或从群成员资料里加联系人。"));
   d.contacts.forEach((c) => {
-    const row = el("div", "mem"), w = el("div", "who"), rm = el("button", "x", c.kind === "agent" ? "收回" : "删除");
-    w.append(el("b", null, c.name), el("small", null, c.kind === "agent" ? `我的 Agent${c.device ? " · " + c.device : ""}` : "私聊"));
+    const row = contactRow(c, "div", "私聊"), rm = el("button", "x", c.kind === "agent" ? "收回" : "删除");
     rm.type = "button"; rm.title = c.kind === "agent" ? "它的凭证马上失效，和它的私聊关掉" : "你们的私聊两边都关掉";
     rm.onclick = async (e) => {
       e.stopPropagation();
@@ -840,8 +848,8 @@ async function contacts(d, said) {
       await refreshChats(); contacts();
     };
     row.role = "button"; row.tabIndex = 0; row.title = `和 ${c.name} 私聊`;
-    row.onclick = () => dmWith(c.id, (why) => w.append(el("small", "err", why)));
-    row.append(avatar(c.id, c.kind), w, rm); box.append(row);
+    row.onclick = () => dmWith(c.id, (why) => row.querySelector(".who").append(el("small", "err", why)));
+    row.append(rm); box.append(row);
   });
 }
 const PLUGIN = "/plugin install yessir --marketplace scao7/yappy-ag"; // as the README says (#79)
@@ -1014,9 +1022,9 @@ function people() {
   const all = [...new Set([...(owner() || ACCOUNT ? [] : ["human"]), ...(roster ?? [...known, ...online])])].filter((n) => n !== me); // the old group's owner is in no account's chat
   return all.sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.localeCompare(b));
 }
-function memRow(n, sub, kind) {
+function memRow(n, sub) {
   const st = n === "all" ? "online" : stateOf(n);
-  const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n, kind);
+  const b = el("div", "mem" + (st === "offline" ? " off" : "")), a = n === "all" ? el("div", "av", "@") : avatar(n);
   if (n === "all") a.style.background = "var(--mute)";
   if (n !== "all" && st !== "offline") a.append(el("span", "dot" + (st === "busy" ? " busy" : "")));
   const w = el("div", "who"); w.append(el("b", null, n === "all" ? "all" : name(n)), el("small", null, sub ?? (n === "all" ? "所有人" : (st === "busy" ? `忙碌 · ${notes[n] || where(n)}` : where(n)))));
@@ -1078,27 +1086,39 @@ async function groupDecide(n, decision) {
   if (!r.ok && r.status !== 409) status(r.error || "没成功，再点一次");
   refreshPending(); refreshMembers(); refreshChats();
 }
-function newGroup() { // a group of my own: a name first, then its info opens to invite people and agents
+function newGroup() {
   const box = $("prof"), top = el("div", "top"), xb = el("button", "close", "✕"), f = el("form"), i = el("input"), ok = el("button", null, "建群"), err = el("small", "err");
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "newgroup"; box._now = null; box._agents = null; $("info").classList.remove("on"); document.body.classList.remove("side");
   xb.type = "button"; xb.title = "关闭"; xb.onclick = () => box.classList.remove("on"); top.append(xb, el("b", null, "建群")); box.append(top);
   i.placeholder = "群名，比如「周末项目」"; i.maxLength = 40; ok.type = "submit"; f.className = "line"; f.append(i, ok);
   const picks = el("div");
   f.onsubmit = async (e) => {
-    e.preventDefault(); ok.disabled = true; const r = await post("/chats/group", { name: i.value.trim() });
-    if (!r.ok) { ok.disabled = false; return (err.textContent = r.error || "没建成"); }
-    const ids = [...picks.querySelectorAll(".tick:checked")].map((t) => t.value), add = ids.length ? await addAgents(r.id, ids) : { why: "" }; ok.disabled = false;
+    e.preventDefault();
+    const ids = [...picks.querySelectorAll(".tick:checked")].map(t => t.value);
+    if (ids.length > 50) return (err.textContent = "一次最多选 50 位，建群后可以再加。");
+    picks.inert = ok.disabled = true;
+    const r = await post("/chats/group", { name: i.value.trim() });
+    if (!r.ok) { picks.inert = ok.disabled = false; return (err.textContent = r.error || "没建成"); }
+    const add = ids.length ? await addMembers(r.id, ids) : { why: "" };
     box.classList.remove("on"); if (!chats.some((c) => c.id === r.id)) chats = [{ id: r.id, kind: "group", name: r.name, role: "owner", pending: 0 }, ...chats];
     openChat(r.id); refreshChats(); info(); // its info: invite people and agents from here
-    if (add.why) addMine(`群建好了，没加进去的：${add.why}`);
+    if (add.why) pickMembers(`群已建好，以下成员未加入。\n${add.why}`);
   };
-  err.style.padding = "0 16px"; box.append(f, err, picks, el("div", "none", "建好以后，还可以在群资料里加你的 agent、邀请人（用 Gmail 登录后打开链接就进群）。")); i.focus();
-  myAgents().then((list) => {
-    if (!list.length || box.dataset.n !== "newgroup") return;
-    picks.append(el("h4", null, "把你的 agent 也拉进来"));
-    list.forEach((a) => {
-      const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent", "agent"), t = el("input", "tick"); t.type = "checkbox"; t.value = a.id; t.tabIndex = -1;
-      r.append(t); r.onclick = () => (t.checked = !t.checked); picks.append(r);
+  err.style.padding = "0 16px"; box.append(f, err, picks, el("div", "none", "建群后也可以在群资料里添加成员，或用链接邀请其他人。")); i.focus();
+  groupChoices(true).then((list) => {
+    if (!picks.isConnected || picks.inert) return;
+    if (!list) return (err.textContent = "联系人加载失败，建群后可再添加。");
+    if (!list.length) return;
+    const heading = el("h4", null, "选择成员");
+    picks.append(heading);
+    picks.onchange = () => {
+      const count = picks.querySelectorAll(".tick:checked").length;
+      heading.textContent = count ? `选择成员 · 已选 ${count} 位` : "选择成员";
+    };
+    list.forEach((c) => {
+      const row = contactRow(c, "label"), tick = el("input", "tick");
+      tick.type = "checkbox"; tick.value = c.id;
+      row.append(tick); picks.append(row);
     });
   });
 }
@@ -1175,8 +1195,10 @@ function members() {
   doing();
   const pf = $("prof"); if (pf.classList.contains("on") && pf._now && pf.dataset.n !== me) pf._now.textContent = said(pf.dataset.n); // keep its status live
   if (pf.classList.contains("on") && pf._agents) pf._agents = pf._agents.map(([a, r]) => { const nr = memRow(a, said(a)); nr.onclick = r.onclick; r.replaceWith(nr); return [a, nr]; });
-  const box = $("members"); box.replaceChildren();
-  $("add").querySelectorAll("[data-agent]").forEach(r => { if (roster?.includes(r.dataset.agent)) r.remove(); });
+  const box = $("members"), add = $("add");
+  if (box.contains(add)) box.after(add);
+  box.replaceChildren();
+  add.querySelectorAll("[data-member]").forEach(r => { if (roster?.includes(r.dataset.member)) r.remove(); });
   [me, ...people()].forEach((n) => {
     const r = memRow(n, n === me ? `你自己 · ${owner() ? "群主" : "人"}` : undefined);
     r.onclick = () => { document.body.classList.remove("side"); profile(n); };
@@ -1198,10 +1220,17 @@ function members() {
     box.append(r);
   });
   const can = cur()?.kind === "dm" ? [] : acctGroup() ? (owner() ? ["mine", "agent", "person"] : ["mine"]) : ["agent", ...(owner() ? ["person"] : [])]; // a private chat stays two; an account's group: its owner
-  const says = { mine: owner() ? "加我的 Agent" : "申请加入我的 Agent", agent: acctGroup() ? "邀请新 agent" : "邀请 agent", person: "邀请人" };
+  const says = { mine: owner() ? "添加成员" : "申请加入我的 Agent", agent: acctGroup() ? "邀请新 Agent" : "邀请 agent", person: acctGroup() ? "用链接邀请人" : "邀请人" };
   if (roster) can.forEach((kind) => {
-    const a = el("div", "mem add"); a.append(el("div", "av", "+"), el("div", "who", says[kind])); a.role = "button"; a.tabIndex = 0;
-    a.onclick = () => (kind === "mine" ? addMine() : invite(kind)); box.append(a);
+    const a = el("button", "mem add"), title = el("span", "who", says[kind]); a.type = "button";
+    if (kind === "mine" && owner()) title.append(el("small", null, "联系人和我的 Agent"));
+    a.append(el("span", "av", "+"), title);
+    a.onclick = () => {
+      if (acctGroup()) a.after(add);
+      if (kind === "mine") pickMembers(); else invite(kind);
+    };
+    box.append(a);
+    if (acctGroup() && add.dataset.kind === kind) box.append(add);
   });
 }
 async function refreshMembers() {
@@ -1213,29 +1242,46 @@ async function refreshMembers() {
   else if (r?.status === 404) roster = null;
   members();
 }
-const myAgents = async () => ((await loadContacts())?.contacts || []).filter((c) => c.kind === "agent").map((a) => ((names[a.id] = a.name), a));
-const addAgents = async (gid, ids) => { // what did not go in, and why (a name the group has already…): the server says (#719)
+async function groupChoices(includePeople) {
+  const d = await loadContacts();
+  if (!d) return null;
+  const list = d.contacts.filter(c => includePeople || c.kind === "agent");
+  list.forEach(c => (names[c.id] = c.name));
+  return list;
+}
+const addMembers = async (gid, ids) => {
   const r = await post(`/g/${encodeURIComponent(gid)}/members`, { ids });
   return { ...r, why: r.ok ? (r.skipped || []).map((k) => `${label(k.id)}：${k.why}`).join("；") : r.error || `没加上（${r.status}）` };
 };
-async function addMine(said) { // my own agents into my group in one tap (#712): they are mine already, no invite and no short code
+async function pickMembers(said) {
   const box = $("add");
   if (!said && box.style.display === "block" && box.dataset.kind === "mine") { box.style.display = "none"; return; }
-  box.dataset.kind = "mine"; const gid = room, list = await myAgents();
-  if (gid !== room || box.dataset.kind !== "mine") return; // went to another chat while it loaded
-  box.replaceChildren(); box.style.display = "block";
+  const gid = room, direct = owner(), loading = el("p", null, "正在加载…");
+  box.dataset.kind = "mine"; box.replaceChildren(loading); box.style.display = "block";
+  const list = await groupChoices(direct);
+  if (gid !== room || box.dataset.kind !== "mine" || !loading.isConnected) return;
+  box.replaceChildren();
   if (said) box.append(el("div", "err", said));
-  const out = list.filter((a) => !(roster || []).includes(a.id)), empty = () => box.append(el("p", null, list.length ? "你的 Agent 都在群里了。" : "先在联系人里连接一个 Agent。"));
+  const hint = el("p"); box.append(hint);
+  requestAnimationFrame(() => { if (hint.isConnected) box.scrollIntoView({ block: "nearest" }); });
+  if (!list) return (hint.textContent = "联系人加载失败，请重试。");
+  const empty = () => {
+    hint.textContent = direct ? (list.length ? "联系人和你的 Agent 都已在群里。" : "还没有联系人，可以用链接邀请人。")
+      : (list.length ? "你的 Agent 都在群里了。" : "先在联系人里连接一个 Agent。");
+  };
+  const out = list.filter(c => !roster?.includes(c.id));
   if (!out.length) return empty();
-  out.forEach((a) => {
-    const r = memRow(a.id, a.device ? `你的 agent · ${a.device}` : "你的 agent", "agent"), plus = el("span", "plus", owner() ? "加入" : "申请");
-    r.dataset.agent = a.id; r.append(plus);
+  hint.textContent = direct ? "点选后直接加入，成员可查看群历史消息。" : "选择你的 Agent，等群主同意后加入。";
+  out.forEach((c) => {
+    const r = contactRow(c, "button"), plus = el("span", "plus", direct ? "加入" : "申请");
+    r.type = "button"; r.dataset.member = c.id; r.append(plus);
     r.onclick = async () => {
-      if (r.dataset.busy) return; r.dataset.busy = "1"; plus.textContent = "加入中…";
-      const res = await addAgents(gid, [a.id]); delete r.dataset.busy;
-      if (room !== gid) return;
-      if (res.requested) { plus.textContent = "等群主同意"; r.onclick = null; return; }
-      if (!res.added?.includes(a.id)) { plus.classList.add("bad"); return (plus.textContent = res.ok ? (res.skipped?.[0]?.why || "没加上") : res.why); }
+      if (r.disabled || room !== gid || box.dataset.kind !== "mine") return;
+      r.disabled = true; plus.classList.remove("bad"); plus.textContent = "加入中…";
+      const res = await addMembers(gid, [c.id]);
+      if (room !== gid || !hint.isConnected) return;
+      if (res.requested) { plus.textContent = "等群主同意"; return; }
+      if (!res.added?.includes(c.id)) { r.disabled = false; plus.classList.add("bad"); return (plus.textContent = res.why || "没加上"); }
       r.remove(); refreshMembers(); if (!box.querySelector(".mem")) empty();
     };
     box.append(r);
