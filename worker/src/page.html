@@ -868,7 +868,8 @@ const plain = (m) => m.text.replace(REPLY, "$1").replace(/^\s*[-*]\s*\[ \]\s+/gm
 function snippet(m) { return plain(m).slice(0, 80); }
 
 // The chat list (#39): one chat until the server has more; it shows the last message like Telegram.
-const rows = new Map(), read = {}; // read: the last message seen in each chat, for its unread count
+const rows = new Map(), read = {};
+const readThrough = last => ({ last, unread: 0 });
 const chatLabel = (c) => c.kind !== "dm" ? L("群聊", "Group") : c.peer_kind === "agent" ? L("Agent 私聊", "Agent DM") : L("私聊", "Direct");
 const chatInfo = (c) => c.kind !== "dm" ? L("群资料", "Group info") : c.peer_kind === "agent" ? L("Agent 资料", "Agent info") : L("联系人资料", "Contact info");
 const chatName = (c) => c.kind === "dm" && c.peer ? name(c.peer) : c.name || "?";
@@ -886,8 +887,21 @@ for (const button of $("filters").children) button.onclick = () => {
   chatFilter = button.dataset.filter;
   chatList(); $("chats").scrollTop = 0;
 };
-const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "" } : null);
-const myOwn = (m) => m.sender === "system" && !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1));
+const lastOf = (c) => c.last || (c.last_id ? { id: c.last_id, at: c.last_at, sender: c.last_sender || "system", text: c.last_text || "", by: c.last_by } : null);
+// Only legacy system messages need the name heuristic. A display name can be reused.
+const myOwn = (m) => m.sender === "system" && (m.by ? m.by === me : !!mine?.name && m.text.startsWith(`${mine.name} `) && /^(把 |添加了成员 |建了群|把群名改成了)/.test(m.text.slice(mine.name.length + 1)));
+function countNew(id, m) {
+  const r = read[id];
+  if (!r || !m || m.id <= r.last) return; // the same message can arrive on the socket and in a list refresh
+  r.unread += m.id - r.last;
+  r.last = m.id;
+  if (m.sender === me || myOwn(m)) r.unread--;
+  if (!id.startsWith("dm~a:")) return;
+  // Deciding from another chat reads just that card. Keep earlier private messages unread.
+  const card = m.text.match(CARD_HEAD), decision = m.sender === me && m.text.match(DECIDE);
+  if (card && card[3] === m.sender) (r.cards ??= new Set()).add(Number(card[2]));
+  if (decision && decision[2].toUpperCase() !== "J" && r.cards?.delete(Number(decision[3]))) r.unread--;
+}
 const visibleChats = () => chats.filter(c => !c.inactive || c.id === room);
 // A private prompt follows its owner across rooms. Resolve its ID only in its own DM.
 let reviewing;
@@ -974,12 +988,12 @@ function chatList() {
     b.hidden = chatFilter !== "all" && c.kind !== chatFilter;
     b.dataset.kind = c.kind; b.setAttribute("aria-current", String(c.id === room));
     b.classList.toggle("on", c.id === room); const l = lastOf(c);
-    if (l && myOwn(l) && (read[c.id] ?? l.id) >= l.id - 1) read[c.id] = l.id; // 「Lea 把 helper 拉进了群」: what I did is not unread to me (a card still is)
     showChatName(b.querySelector("b"), c); b.title = chatLabel(c) + " · " + chatName(c);
     chatAvatar(b.firstElementChild, c);
     b.querySelector(".pend").textContent = c.pending && !c.archived ? L(`${c.pending} 待同意`, `${c.pending} pending`) : "";
-    if (l && l.id > b.at) lastLine(b, l);
-    const n = c.id === room ? 0 : c.unread ?? Math.max(0, (b.at || 0) - (read[c.id] ?? b.at)); b.querySelector(".badge").textContent = n || ""; // the server's unread when it gives one
+    if (l && l.id > b.at) lastLine(b, l, c);
+    const n = c.id === room ? 0 : read[c.id]?.unread;
+    b.querySelector(".badge").textContent = n || "";
     if (b.hidden && (n || (!c.archived && c.pending))) unseen.add(c.kind);
     if (c.archived && n) unseen.add("archived");
     (c.archived ? archive : box).append(b);
@@ -993,17 +1007,23 @@ function chatList() {
     btn.setAttribute("aria-label", btn.textContent + (notify ? L("，有未读消息或待处理申请", ", unread messages or pending requests") : ""));
   }
 }
-function lastLine(b, m) {
+function lastLine(b, m, c = cur()) {
   b.at = m.id; b.when = m.at; const d = new Date(m.at);
   b.querySelector("time").textContent = d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.getMonth() + 1}/${d.getDate()}`;
   const cm = m.text.match(CARD_HEAD), jm = m.text.match(JOIN), line = b.querySelector(".r2 span");
+  const reply = c.peer_kind === "agent" && m.sender === me && m.text.match(/^(同意|拒绝) A(\d+)$/);
   if (cm && cm[3] === m.sender) {
     const agent = names[m.sender] || "Agent";
     line.textContent = L(`审批 A${cm[2]} · ${agent} 想执行`, `Approval A${cm[2]} · ${agent} wants to run`);
   } else if (jm) line.textContent = L(`入群申请 J${jm[2]} · ${jm[3]}`, `Join request J${jm[2]} · ${jm[3]}`);
+  else if (reply && english) line.textContent = `Me: ${reply[1] === "同意" ? "Approve" : "Decline"} A${reply[2]}`;
   else line.textContent = m.sender === "system" ? memberLine(m.text) : `${name(m.sender)}: ${snippet(m)}`;
 }
-function chatLast(m) { const b = rows.get(room); read[room] = Math.max(read[room] || 0, m.id); if (b && m.id >= b.at) lastLine(b, m); }
+function chatLast(m) {
+  const b = rows.get(room);
+  read[room] = readThrough(Math.max(read[room]?.last || 0, m.id));
+  if (b && m.id >= b.at) lastLine(b, m);
+}
 let chatRefresh = 0, listed = false, approvalExpiry;
 async function refreshChats() { // the server's list of my chats; an older server has none, so only main
   const request = ++chatRefresh;
@@ -1015,9 +1035,12 @@ async function refreshChats() { // the server's list of my chats; an older serve
     let next = Infinity;
     for (const c of chats) {
       // Only the initial snapshot is read. For a new group, skip history from before I joined.
-      if (!(c.id in read)) read[c.id] = listed ? c.since ?? 0 : lastOf(c)?.id || 0;
+      const last = lastOf(c);
+      if (!read[c.id] || c.since > read[c.id].last) read[c.id] = readThrough(listed ? c.since ?? 0 : last?.id || 0);
+      countNew(c.id, last);
       if (c.peer) names[c.peer] = c.name;
       if (c.approvalAt) next = Math.min(next, c.approvalAt + APPROVAL_MS);
+      else if (read[c.id].cards) delete read[c.id].cards;
     }
     listed = true;
     // One expiry timer for all DMs, including the one on screen. Decisions arrive over the socket.
@@ -2082,11 +2105,14 @@ function listenMe() {
     const m = JSON.parse(e.data);
     if (m.signedIn) meWait = 1000;
     if (m.signedIn || m.changed) return refreshChats().then(refreshContacts);
-    const c = m.chat && m.last && chats.find((c) => c.id === m.chat);
-    if (!c) return m.chat && refreshChats(); // a chat I did not know yet
+    if (!m.chat || !m.last) return;
+    if (listed && m.chat.startsWith("dm~")) read[m.chat] ??= readThrough(0);
+    countNew(m.chat, m.last);
+    const c = chats.find(c => c.id === m.chat);
+    if (!c) return refreshChats(); // a chat I did not know yet
     if (c.peer_kind === "agent" && (c.approval || CARD_HEAD.test(m.last.text) || DECIDE.test(m.last.text))) return refreshChats();
     if (c.inactive && m.last.sender === c.peer) { delete c.inactive; refreshContacts(); }
-    c.last = m.last; if (c.unread != null && c.id !== room && m.last.sender !== me) c.unread++;
+    c.last = m.last;
     chatList();
   };
   w.onclose = () => { if (meWs !== w) return; meWs = null; setTimeout(listenMe, meWait = Math.min(meWait * 2, 30000)); };

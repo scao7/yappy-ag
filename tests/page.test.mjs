@@ -145,6 +145,18 @@ test("sponsorship is opt-in and only adds a fixed-origin link with a public hand
   }
 });
 
+test("system notes follow the account across a rename or reused name, with a fallback for old notes (#97)", () => {
+  const mine = take("../worker/src/page.html", "myOwn", ["me", "mine"])("u:1", { id: "u:1", name: "Lea" });
+  const lastOf = take("../worker/src/page.html", "lastOf", [])();
+  const text = "Lea 添加了成员 helper", note = { sender: "system", text };
+  assert.equal(mine({ ...note, by: "u:2" }), false);
+  assert.equal(mine(lastOf({ last_id: 3, last_sender: "system", last_text: text, last_by: "u:2" })), false);
+  assert.equal(mine({ ...note, text: "Lee 退出了群", by: "u:1" }), true);
+  assert.equal(mine({ ...note, by: "u:1", sender: "u:2" }), false);
+  assert.equal(mine(note), true);
+  assert.equal(mine({ ...note, text: "Leanne 添加了成员 helper" }), false);
+});
+
 test("the chat list recognizes a private card in an 80-character preview (#93, #97)", () => {
   const head = take("../worker/src/page.html", "CARD_HEAD", [])();
   const full = take("../worker/src/page.html", "CARD", [])();

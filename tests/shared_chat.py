@@ -303,23 +303,23 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
         # Pairing did not open a conversation in this tab. Its first message is a private card.
         assert not alice.evaluate("id => chats.some(c => c.peer === id)", aid)
         dm = f"dm~{aid}~{alice.evaluate('me')}"  # The CLI opens the DM as the agent.
+        inbox = alice.locator(f'#chats .chat[data-kind=dm]:has(.r1 b:has-text("{name}"))')
         alice.locator("#x").fill("keep this group draft")
         with subprocess.Popen(["node", CLI, "request-approval", name, "--chat", dm,
                                "Review the first private request without executing anything."],
                               env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
             try:
-                row = alice.locator(f'#chats .chat:has-text("{name}")')
-                row.locator(".pend").wait_for()
-                assert row.locator(".pend").inner_text() == "1 待同意"
-                assert row.locator(".badge").inner_text() == "1"
-                assert row.locator(".r2 span").inner_text() == f"审批 A1 · {name} 想执行"
+                inbox.locator(".pend").wait_for()
+                assert inbox.locator(".pend").inner_text() == "1 待同意"
+                assert inbox.locator(".badge").inner_text() == "1"
+                assert inbox.locator(".r2 span").inner_text() == f"审批 A1 · {name} 想执行"
                 assert alice.locator("#x").input_value() == "keep this group draft"
                 assert bob.locator("#privateApproval").is_hidden()
                 capture(alice, "first-approval")
-                row.click()
+                inbox.click()
                 alice.locator("#pin .yes").wait_for()
-                assert row.locator(".badge").text_content() == ""
-                assert row.locator(".pend").inner_text() == "1 待同意"
+                assert inbox.locator(".badge").text_content() == ""
+                assert inbox.locator(".pend").inner_text() == "1 待同意"
                 alice.locator("#pin .yes").click()
                 out, err = child.communicate(timeout=8)
                 assert child.returncode == 0 and "Nothing was executed" in out, err
@@ -383,6 +383,10 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
         def approval(allow):
             request = "Create a private GitHub repository example/demo. Test only."
             if allow:
+                # Reviewing a private card in the group must leave earlier ordinary messages unread.
+                subprocess.check_call(["node", CLI, "send", name, "--chat", dm, "Earlier private message"],
+                                      env=env, stdout=subprocess.DEVNULL, timeout=8)
+                inbox.locator('.badge:text-is("1")').wait_for()
                 alice.locator("#x").fill("keep my draft")
             else:
                 alice.bring_to_front()
@@ -393,6 +397,7 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                     bob.locator('#doing.on:has-text("Waiting for owner approval")').wait_for()
                     notice = alice.locator("#privateApproval")
                     notice.wait_for()
+                    assert inbox.locator(".badge").inner_text() == ("2" if allow else "1")
                     assert bob.locator("#privateApproval").is_hidden()
                     assert "example/demo" not in bob.locator("body").inner_text()
                     assert "example/demo" not in alice.locator("#log").inner_text()
@@ -414,6 +419,9 @@ with Path(os.environ["HOME"], os.environ["CODEX_THREAD_ID"]).open("a") as out:
                     assert (child.returncode == 0) == allow, (out, err)
                     assert ("Nothing was executed" in out) if allow else ("denied" in err)
                     notice.wait_for(state="hidden")
+                    alice.evaluate("refreshChats()")
+                    assert inbox.locator(".badge").text_content() == ("1" if allow else "")
+                    assert inbox.locator(".pend").text_content() == ""
                     if allow:
                         assert alice.locator("#x").input_value() == "keep my draft"
                         alice.locator("#x").fill("")
@@ -626,6 +634,27 @@ def check_inactive(page, agent, cli):
     page.locator('#prof > .mem:has-text("Bob")').wait_for()
     assert not page.locator(f'#prof .mem:has-text("{agent}")').count()
     print("PASS offline folder, busy agent protection and explicit account-wide revocation", flush=True)
+
+
+def check_reused_name(alice, bob):
+    # Changes from another tab leave the current tab's cached display name stale.
+    assert bob.evaluate('post("/me", {name:"Bobby"}, "PATCH")')["ok"]
+    assert alice.evaluate('post("/me", {name:"Bob"}, "PATCH")')["ok"]
+    assert bob.evaluate("mine.name") == "Bob"
+    gid = alice.evaluate('async () => (await post("/chats/group", {name:"Review"})).id')
+    wait_for(alice, "id => rows.get(id)?.at === 1", arg=gid)
+    assert alice.evaluate("id => rows.get(id).querySelector('.badge').textContent", gid) == ""
+    member = bob.evaluate("me")
+    assert alice.evaluate('([g,m]) => post("/g/"+g+"/members", {ids:[m]})', [gid, member])["added"] == [member]
+    # The group started before Bobby joined. Only the addition counts, even though Bob was his old name.
+    wait_for(bob, "id => rows.get(id)?.at === 2", arg=gid)
+    for page, expected in [(alice, ""), (bob, "1")]:
+        page.evaluate("refreshChats()")
+        assert page.evaluate("id => rows.get(id).querySelector('.badge').textContent", gid) == expected
+    bob.evaluate("id => openChat(id)", gid)
+    bob.locator('#log .sys:has-text("Bob added Bobby")').wait_for()
+    assert bob.evaluate("id => rows.get(id).querySelector('.badge').textContent", gid) == ""
+    print("PASS reused display name, own actions and unread since joining the group", flush=True)
 
 
 def check_home(browser, errors):
@@ -845,6 +874,7 @@ def run(browser, home):
     check_direct_add(alice, bob, name)
     check_archive(alice, bob, name, agent)
     check_inactive(alice, name, agent)
+    check_reused_name(alice, bob)
     assert not errors, errors
 
 

@@ -32,6 +32,7 @@ test("bob makes a group and owns it: in his list, him its one member, a note tha
   assert.deepEqual(rest, { kind: "group", name: "晚饭 小组", role: "owner", pending: 0 });
   const mine = (await g.get("/chats", bob)).find(c => c.id === id);
   assert.deepEqual([mine.kind, mine.name, mine.role, mine.pending, mine.last_sender], ["group", "晚饭 小组", "owner", 0, "system"]);
+  assert.equal(mine.last_by, ids.bob);
   assert.deepEqual((await g.get(at("/members"), bob)).map(m => [m.id, m.kind, m.name, m.role]), [[ids.bob, "user", "Bob", "owner"]]);
   assert.deepEqual(await texts(), ["Bob 建了群「晚饭 小组」"]);
   assert.equal((await g.get("/chats", carol)).some(c => c.id === id), false);
@@ -40,6 +41,31 @@ test("bob makes a group and owns it: in his list, him its one member, a note tha
   for (const name of ["", "   ", "x".repeat(41), "a\u0007b", 42]) await g.post("/chats/group", bob, { name }, 400);
   for (let i = 1; i <= 20; i++) await g.post("/chats/group", carol, { name: `群 ${i}` });
   await g.post("/chats/group", carol, { name: "第 21 个" }, 403);
+});
+
+test("only the directory attributes a system message, in history, search and both socket feeds (#97)", async t => {
+  const { g, bob, carol, ids, made, at, bring } = await setup(t);
+  const chat = g.env.CHAT.get(made.id), page = await g.meSocket(bob), ws = await g.chatSocket(made.id, bob);
+  await bring(carol);
+  await g.patch(at(""), bob, { name: "Kitchen", by: ids.carol });
+  await g.settle();
+  const notes = await g.get(at("/history"), carol);
+  assert.deepEqual(notes.map(m => [m.sender, m.by]), [["system", ids.bob], ["system", ids.carol], ["system", ids.bob]]);
+  const rename = notes.at(-1);
+  assert.deepEqual((await g.get(at("/search?q=Kitchen"), carol))[0], rename);
+  assert.deepEqual(lastSent(ws), rename);
+  assert.deepEqual(page.got.find(m => m.chat === made.id && m.last.id === rename.id).last, rename);
+  assert.equal((await g.get("/chats", carol)).find(c => c.id === made.id).last_by, ids.bob);
+
+  const forged = { text: rename.text, sender: "system", by: ids.bob };
+  await g.post(at("/send"), carol, forged);
+  await chat.webSocketMessage(await g.chatSocket(made.id, carol), JSON.stringify(forged));
+  const messages = (await g.get(at("/history"), bob)).slice(-2);
+  assert.ok(messages.every(m => m.sender === ids.carol && !("by" in m)));
+  assert.equal((await g.get("/chats", bob)).find(c => c.id === made.id).last_by, undefined);
+  await g.post(at("/internal/note"), carol, forged, 404, { "x-internal": "directory" });
+  await g.post(at("/leave"), carol, { by: ids.bob });
+  assert.equal((await g.get(at("/history"), bob)).at(-1).by, ids.carol);
 });
 
 test("only owners set read-only access, including for existing sockets and future joins", async t => {
@@ -276,6 +302,7 @@ test("bob removes, members leave, he renames; his agent taken back leaves every 
   await g.post(at("/leave"), carol, {}, 403);
   assert.equal((await g.get("/chats", carol)).some(c => c.id === made.id), false);
   assert.equal((await texts()).at(-1), "Bob 移除了成员 Carol");
+  assert.equal((await g.get(at("/history"), bob)).at(-1).by, ids.bob);
   await g.remove(at(`/members/${ids.carol}`), bob, 404); // not in it any more
   await g.remove(at(`/members/${ids.bob}`), bob, 400); // nor can its owner go
   await g.post(at("/leave"), bob, {}, 400);
@@ -411,6 +438,7 @@ test("bob puts his own agent in his group: his alone, once; it reads on from whe
   const its = (await g.get("/chats", helper.session)).find(c => c.id === made.id);
   assert.equal(its.since, before); // the @ that comes right after still rings it
   assert.equal((await g.get(`/g/${dm.id}/history`, helper.session)).at(-1).text, "Bob 把 helper 拉进了群「晚饭 小组」");
+  assert.equal((await g.get(`/g/${dm.id}/history`, helper.session)).at(-1).by, ids.bob);
 });
 
 test("each person brings their own agent; approval grants group access only, and leaving takes it along", async t => {
@@ -442,6 +470,11 @@ test("each person brings their own agent; approval grants group access only, and
   await g.get("/join/c" + q.id, "null", 403);
   assert.equal((await g.get(at("/members"), bob)).find(m => m.id === a.id).owner, ids.carol);
   assert.equal((await g.get("/me", a.session)).owner.id, ids.carol);
+  for (const chat of [made.id, dm.id]) {
+    const note = (await g.get(`/g/${chat}/history`, carol)).at(-1);
+    assert.ok(note.text.startsWith("Carol "));
+    assert.equal(note.by, ids.carol);
+  }
   const permission = at("/members/" + ids.carol);
   await g.patch(permission, bob, { role: "viewer" });
   await g.post(at("/members"), carol, { ids: [a.id] }, 403);

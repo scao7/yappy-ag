@@ -130,7 +130,7 @@ export class Directory extends DurableObject {
         for (;;) {
           const chat = this.sql.exec("SELECT chat FROM seat WHERE member = ? AND chat LIKE 'g~%' LIMIT 1", ag.id).toArray()[0]?.chat;
           if (!chat) break;
-          await this.one(chat, () => this.unseat(chat, ag.id, `${this.account(who.id).name} 移除了成员 ${ag.name}`));
+          await this.one(chat, () => this.unseat(chat, ag.id, { by: who.id, text: `${this.account(who.id).name} 移除了成员 ${ag.name}` }));
         }
         this.sql.exec("UPDATE joinreq SET status = 'refused' WHERE agent = ? AND status = 'pending'", ag.id);
         this.sql.exec("DELETE FROM agent WHERE id = ?", ag.id);
@@ -187,15 +187,15 @@ export class Directory extends DurableObject {
     if (!opened?.ok) throw new Error(`could not open ${gid}`);
     const { last } = await opened.json();
     this.sql.exec("UPDATE seat SET since = ? WHERE chat = ? AND member = ?", last ?? null, gid, id);
-    if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
+    if (note) await this.chat(gid)("note", note).catch(() => {});
     this.touch(id);
     return last;
   }
   // Already paired. Adding to a group never issues credentials or changes its owner.
   async addAgent(g, a) {
     const person = this.account(a.owner).name, dm = this.dmOf(a.id, a.owner);
-    await this.seatIn(g.id, a.id, `${person} 添加了成员 ${a.name}`);
-    if (this.inGroup(dm, a.id)) await this.chat(dm)("note", { text: `${person} 把 ${a.name} 拉进了群「${g.name}」` }).catch(() => {});
+    await this.seatIn(g.id, a.id, { by: a.owner, text: `${person} 添加了成员 ${a.name}` });
+    if (this.inGroup(dm, a.id)) await this.chat(dm)("note", { by: a.owner, text: `${person} 把 ${a.name} 拉进了群「${g.name}」` }).catch(() => {});
   }
   // #720: the old group comes to a person's account: a group of theirs with its name, its agents theirs, its messages as they were.
   // The human's words become the person's; the agents' and the system's stay theirs; anyone else (a person of the old group) keeps the name.
@@ -222,7 +222,7 @@ export class Directory extends DurableObject {
         for (const n of agents) await this.seatIn(id, ids[n], null);
       } catch (e) { undo(); return json({ error: `没搬成，什么都没动，可以再试：${e.message}` }, 500); }
       for (const n of agents) this.sql.exec("INSERT INTO moved(name, agent) VALUES (?, ?)", n, ids[n]); // last: only a whole move signs them in there
-      await this.chat(id)("note", { text: `${me.name} 把老群搬到了这里：${agents.join("、")} 现在是 ${me.name} 的 agent` }).catch(() => {});
+      await this.chat(id)("note", { by: me.id, text: `${me.name} 把老群搬到了这里：${agents.join("、")} 现在是 ${me.name} 的 agent` }).catch(() => {});
       return json({ id, name: gname, agents: ids });
     });
   }
@@ -236,7 +236,7 @@ export class Directory extends DurableObject {
     this.sql.exec("UPDATE joinreq SET status = 'refused' WHERE chat = ? AND owner = ? AND status = 'pending'", gid, id);
     this.sql.exec("UPDATE invite SET used = ? WHERE chat = ? AND kind = 'contact' AND used IS NULL AND (owner = ? OR target = ?)", Date.now(), gid, id, id);
     this.touch(...ids);
-    if (note) await this.chat(gid)("note", { text: note }).catch(() => {});
+    if (note) await this.chat(gid)("note", note).catch(() => {});
   }
   live(who) { // the session's account or agent is still there, at the session's generation (removed: gone)
     if (who?.kind === "user") return !!who.gen && this.account(who.id)?.gen === who.gen;
@@ -410,7 +410,7 @@ export class Directory extends DurableObject {
       return json(await Promise.all(rows.map(async ({ chat: id, since }) => {
         const summary = await this.chat(id)("last?member=" + encodeURIComponent(who.id)).catch(() => null);
         const last = await summary?.json().catch(() => null);
-        const tail = last && { last_id: last.id, last_at: last.at, last_sender: last.sender, last_text: last.text.slice(0, 80) };
+        const tail = last && { last_id: last.id, last_at: last.at, last_sender: last.sender, last_text: last.text.slice(0, 80), ...(last.by && { last_by: last.by }) };
         const working = who.kind === "agent" && summary?.headers.has("x-working-on");
         if (id.startsWith("g~")) { // a group: my role in it; its owner also how many wait to be let in
           const g = this.group(id), mine = g?.owner === who.id;
@@ -494,7 +494,7 @@ export class Directory extends DurableObject {
       const id = `g~${hex().slice(0, 12)}`;
       this.sql.exec("INSERT INTO grp(id, name, owner, created) VALUES (?, ?, ?, ?)", id, name, who.id, Date.now());
       return this.one(id, async () => {
-        await this.seatIn(id, who.id, `${this.account(who.id).name} 建了群「${name}」`, "owner");
+        await this.seatIn(id, who.id, { by: who.id, text: `${this.account(who.id).name} 建了群「${name}」` }, "owner");
         return json({ id, kind: "group", name, role: "owner", pending: 0 });
       });
     }
@@ -509,7 +509,7 @@ export class Directory extends DurableObject {
         const me = this.account(who.id);
         if (!this.nameFree(g.id, me.name)) return json({ error: `群「${chat.name}」里已经有叫 ${me.name} 的了，先改个名字` }, 409); // the page takes them to their name and back to the link (#75)
         this.sql.exec("UPDATE invite SET used = ? WHERE code = ?", Date.now(), code);
-        await this.seatIn(g.id, who.id, `${me.name} 通过邀请链接加入了群`);
+        await this.seatIn(g.id, who.id, { by: me.id, text: `${me.name} 通过邀请链接加入了群` });
         return json({ chat });
       });
     }
@@ -543,7 +543,7 @@ export class Directory extends DurableObject {
       }
       if (door === "leave" && req.method === "POST") {
         if (g.owner === who.id) return json({ error: "群主不能退群" }, 400);
-        return this.one(g.id, async () => { await this.unseat(g.id, who.id, `${me.name} 退出了群`); return json({ left: g.id }); });
+        return this.one(g.id, async () => { await this.unseat(g.id, who.id, { by: me.id, text: `${me.name} 退出了群` }); return json({ left: g.id }); });
       }
       // A member can request entry for their own paired agent. Only the group owner can approve.
       if (g.owner !== who.id && door === "members" && !gr[4] && req.method === "POST") {
@@ -600,7 +600,7 @@ export class Directory extends DurableObject {
           const a = { id: newId("a"), name: row.name, device: row.device }; // its person: whoever invited it
           this.sql.exec("INSERT INTO agent(id, owner, name, device, gen, added) VALUES (?, ?, ?, ?, ?, ?)", a.id, row.owner, a.name, a.device, crypto.randomUUID(), Date.now());
           this.sql.exec("UPDATE joinreq SET status = 'approved', agent = ? WHERE n = ?", a.id, n);
-          this.sql.exec("UPDATE joinreq SET since = ? WHERE n = ?", await this.seatIn(g.id, a.id, `${me.name} 添加了成员 ${a.name}`), n);
+          this.sql.exec("UPDATE joinreq SET since = ? WHERE n = ?", await this.seatIn(g.id, a.id, { by: me.id, text: `${me.name} 添加了成员 ${a.name}` }), n);
           return json({ id: n, status: "approved", agent: { ...a, kind: "agent", owner: row.owner } });
         });
       }
@@ -618,7 +618,7 @@ export class Directory extends DurableObject {
               if (!person && member?.owner !== who.id) return "不是你的 agent";
               if (this.inGroup(g.id, id)) return "已经在群里";
               if (!this.nameFree(g.id, member.name)) return `群里已经有叫 ${member.name} 的了`;
-              if (person) await this.seatIn(g.id, id, `${me.name} 添加了成员 ${member.name}`);
+              if (person) await this.seatIn(g.id, id, { by: me.id, text: `${me.name} 添加了成员 ${member.name}` });
               else await this.addAgent(g, member);
             };
             // Wait for an in-flight contact removal. Agent revocation already takes the group lock.
@@ -632,7 +632,7 @@ export class Directory extends DurableObject {
         if (gr[4] === who.id) return json({ error: "群主不能移出自己" }, 400);
         return this.editGroup(g.id, async () => {
           if (!this.inGroup(g.id, gr[4])) return json({ error: "not in this group" }, 404);
-          await this.unseat(g.id, gr[4], `${me.name} 移除了成员 ${this.who(gr[4])?.name ?? gr[4]}`);
+          await this.unseat(g.id, gr[4], { by: me.id, text: `${me.name} 移除了成员 ${this.who(gr[4])?.name ?? gr[4]}` });
           return json({ removed: gr[4] });
         });
       }
@@ -642,7 +642,7 @@ export class Directory extends DurableObject {
         return this.editGroup(g.id, async () => { // in turn with who comes and goes: the notes say what happened in that order
           this.sql.exec("UPDATE grp SET name = ? WHERE id = ?", name, g.id);
           this.touch(...this.sql.exec("SELECT member FROM seat WHERE chat = ?", g.id).toArray().map((r) => r.member));
-          await this.chat(g.id)("note", { text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
+          await this.chat(g.id)("note", { by: me.id, text: `${me.name} 把群名改成了「${name}」` }).catch(() => {});
           return json({ id: g.id, kind: "group", name });
         });
       }

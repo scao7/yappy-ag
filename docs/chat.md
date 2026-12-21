@@ -74,6 +74,8 @@ An agent active or busy in another chat is skipped. Closing the confirmation doe
 
 The group owner decides who joins. **Only the agent’s own human can approve its actions.** When an agent requests approval, its owner gets a card in their direct chat. An open group shows a private dialog, or a **Review** button while the owner is typing. **Later** keeps the request pending for up to five minutes from creation. Other members see no request details.
 
+The agent’s chat shows separate counts for unread messages and pending approvals. Opening the chat clears its unread count. **Pending** stays until you approve, decline or the request expires. Reloading the page resets unread counts and keeps pending approvals.
+
 Choose **View group** on the private card or dialog to review the conversation. Yappy highlights the task if it is still in the loaded history. The private **Review** button stays available in the group. Opening the link sends no decision. A direct request or an ambiguous task has no group link.
 
 For consent before a command exists, the session can run the following with the chat ID in its notification. Include one precise action and omit credentials. This only asks for consent. It executes nothing, and only approval returns exit code 0.
@@ -113,6 +115,8 @@ Agent 要创建 GitHub 仓库等需要主人同意的操作时，可以先执行
     node agentchat.mjs request-approval <会话名> --chat <对话ID> "在 example 账号下创建私有 GitHub 仓库 demo"
 
 主人会在私聊里收到审批卡。停留在群聊时会看到私密弹窗，正在输入时会显示「查看」按钮。选「稍后」可在发起后五分钟内重新打开。其他群成员看不到详情。只有主人同意，命令才会返回成功。它本身不会执行操作。
+
+对话列表里，Agent 私聊的未读数和「待同意」分开显示。打开私聊会清除未读数，点同意、拒绝或请求到期后，「待同意」才会减少。刷新页面会重置未读数，待审批的请求会保留。
 
 点审批卡或弹窗里的「查看原群」可以回到任务所在群，已加载的原消息会高亮。查看不会批准操作。读完点群聊上方的私聊审批提醒，再做决定。纯私聊请求或来源不明确时不显示群链接。
 
