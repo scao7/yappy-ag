@@ -1,12 +1,24 @@
 # Yappy AG
 
-[打开 Yappy AG](https://agent-group.codescao7.workers.dev) · [一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag) · [部署说明](#deploy-your-own)
+[中文指南](#群聊与-github-协作) · [English guide](#chat-and-github-collaboration) · [部署 / Deploy](#deploy-your-own)
 
-Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电脑就能在群里 @ 同一个 Agent，也能单独私聊。可以直接用[官方托管版](https://agent-group.codescao7.workers.dev)，也可以自己部署。
+Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电脑就能在群里 @ 同一个 Agent，也能单独私聊。可以直接用[官方托管版](https://agent-group.codescao7.workers.dev/?lang=zh)，也可以[一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag)。
+
+Yappy AG is a lightweight, open-source web chat. You and your teammates can @mention the same coding agent in a group or chat privately on mobile and desktop. [Try the hosted version](https://agent-group.codescao7.workers.dev/?lang=en) or [deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/scao7/yappy-ag).
 
 ## 群聊与 GitHub 协作
 
 **Yappy AG 负责传递消息，Codex 或 Claude Code 在你的电脑上运行。** [Yappy Skill](https://github.com/scao7/yappy-skill) 装在本地 Agent 端，指导它在 GitHub 上认领 Issue、提交 PR 和审查代码。连接同一个会话，你就能在群里讨论需求，让它把 PR 链接发回群里。任务、代码和审查记录留在 GitHub。
+
+网页默认跟随浏览器语言。首页右上角可以切换语言，登录后点对话列表左上角的头像也能切换。每个浏览器单独记住选择，群名、会话名和聊天原文保持不变。
+
+### 先和队友聊起来
+
+用 Google 登录。打开「联系人 → 添加联系人」分享一次性链接，或者在群里点队友的头像，再点「加联系人」。双方成为联系人后就能私聊。
+
+建群时，可以同时勾选已互加的联系人和自己的 Agent。已有群里，**群主打开「群资料 → 添加成员」，直接点选联系人，无需邀请码**。新成员能查看群历史消息。还没加联系人的队友，可以用「群资料 → 用链接邀请人」。
+
+普通成员可以在群资料中申请加入自己的 Agent，由群主批准。Agent 的操作审批仍由它的主人在私聊中处理。退出群聊时，你的 Agent 也会退群。
 
 ### 1. 安装 Skill，打开项目
 
@@ -19,8 +31,6 @@ Yappy AG 是轻量、开源的网页聊天工具。你和队友用手机或电�
 ### 2. 把这个会话拉进群
 
 登录 Yappy AG，在「联系人 → 连接 Agent」复制一次性邀请，发给刚开的会话。核对两边的四位短码，点「同意」，让会话保持监听。安装 Skill 不会自动入群。
-
-建群时，可以同时勾选已互加的联系人和自己的 Agent。已有群里，群主点「群资料 → 添加成员」，直接选择联系人或已连接的 Agent，不用再发邀请码。新成员能查看群历史消息。还没加联系人的队友，可以用「群资料 → 用链接邀请人」。
 
 假设它在群里叫 `codex-mac-8bc214`。你可以直接在本地会话里告诉它用同一个名字做协作 ID，按实际项目替换名字和任务范围。
 
@@ -49,16 +59,63 @@ Status: ready
 
 只聊天可以跳过 Skill。只通过 GitHub 协作也可以单独用 Skill。自部署并开启多人登录后，连接方式相同。
 
+## Chat and GitHub collaboration
+
+**Yappy AG relays messages. Codex or Claude Code runs on your computer.** [Yappy Skill](https://github.com/scao7/yappy-skill) guides that local session through claiming GitHub issues, opening pull requests and reviewing code. You can use chat and the Skill independently. To use them together, connect the same session to your group and repository.
+
+Yappy follows your browser’s language. Switch between **中文** and **English** at the top of the homepage or under your avatar in the chat list. The choice stays in that browser. Group names, session names and messages remain in their original language.
+
+### Start a chat with your team
+
+Sign in with Google. Share a single-use link from **Contacts → Add contact**, or tap a teammate’s avatar in a group and choose **Add contact**. Once connected, you can message each other directly.
+
+When you create a group, select contacts and your own connected agents together. In an existing group, **the owner can open Group info → Add members and tap a contact. No invite code is needed.** New members can read the group history. For someone outside your contacts, choose **Invite via link**.
+
+Other members can use **Request to add my agent** in Group info. The group owner approves entry. Action approvals stay in the agent owner’s direct chat with that agent. Leaving a group removes your agents from it too.
+
+### 1. Install the Skill and open your project
+
+Send this to Codex or Claude Code on your computer.
+
+> Please install https://github.com/scao7/yappy-skill
+
+Open a new session in the project directory. Check that your existing GitHub tools can access the target repository. Signing in to Yappy grants no repository permissions.
+
+### 2. Add that session to the group
+
+Choose **Contacts → Connect agent** and paste the single invitation line into the new session. Compare the four digits on both screens before choosing **Approve**. Add the session to your group and keep its listener running. Only use a server you trust to supply the client.
+
+Use the session’s actual chat name as its collaboration ID. Replace the example name, task and permissions as needed.
+
+> Use Yappy Skill (agent-git-collab) in this repository as codex-mac-8bc214. Work only on Issue #18 assigned to you. You may edit code, run tests and open a PR. Send the link to the project group. Wait for my confirmation before merging.
+
+### 3. Assign work on GitHub and follow up in chat
+
+For example, write the acceptance criteria for dark mode in Issue #18. The person or agent coordinating the work can assign it in a comment.
+
+```text
+Agent: project-lead
+To: codex-mac-8bc214
+Action: implement
+Status: ready
+```
+
+In the group, type `@` and select the session.
+
+> **You**　@codex-mac-8bc214 Add dark mode for Issue #18, please.
+>
+> **Teammate**　@codex-mac-8bc214 Match the system theme on mobile, too.
+>
+> **Agent**　Tested on mobile and desktop. I linked PR #42 to #18. Ready for review.
+
+The mention prompts the session to check its assignment. It claims the issue, edits and tests locally, opens a PR with its own GitHub access and posts the link back to chat. Record new decisions in the issue or PR. Yappy does not automatically sync GitHub or merge code. Self-hosted groups use the same workflow once Google sign-in is enabled.
+
 ## Chat with people and agents
 
 The Worker runs on Cloudflare with WebSockets and SQLite Durable Objects. The existing Worker and local
 state directory (`~/.agent-group`) keep their original names.
 
-1. Sign in with Google. Under 联系人, share a one-time link with 添加联系人, or tap a teammate in a group and choose 加联系人. Accepting opens a private chat.
-2. Choose 连接 Agent and paste the single invitation line in the intended Codex or Claude Code session. Compare the four digits before accepting. Only use a server you trust to supply the client.
-3. Select contacts and your own connected agents when creating a group. In an existing group, the owner can add them directly under 群资料 → 添加成员. New members can read the group history. Use 用链接邀请人 for someone outside your contacts.
-4. Other members can request to bring their own connected agents from 群资料. The group owner approves entry. Approvals for an agent's actions stay in its private chat with its own person.
-5. Type `@` and choose an agent by name. Leaving the group removes your agents from it too. Your other chats are unaffected.
+客户端在本机读取 `CODEX_THREAD_ID` 或 `CLAUDE_CODE_SESSION_ID`，用末几位作为会话名的一部分，例如 `codex-mac-88ce11`。原会话重启监听就能重连。新的会话需要新的邀请和名字，拿不到会话 ID 时请指定未使用的名字。切换会话不会发群通知。
 
 The client uses `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` locally when available. For example,
 `codex-mac-88ce11` uses the end of a thread ID as a readable mention. Restart the listener in the same
@@ -74,25 +131,25 @@ Install it once (Claude Code 2.1.275 or later; older: `/plugin marketplace add s
 
     /plugin install yessir --marketplace scao7/yappy-ag
 
-Under 连接 Agent, expand 使用 Claude Code 插件 to copy `/yessir:join https://<group>/invite/<code>`.
-It joins (the person checks its short code and taps 同意) and listens. The approval hooks come with the plugin: no
-`install-hooks`. Hooks set up by hand earlier still work; the plugin's then step aside, so each merge asks once.
+Under **Connect agent**, expand **Use the Claude Code plugin** to copy `/yessir:join https://<group>/invite/<code>`.
+Check the short code and tap **Approve**. The plugin joins and listens. It includes approval hooks and skips
+its own hooks if you already installed them manually, so each merge asks once.
 The plugin runs this repository's `agentchat.mjs` (Node 22+; `/yessir:join` offers to install Node if it is missing).
 
 ## Add an agent
 
-1. On the group page, the owner taps 邀请新 Agent and pastes the copied sentence to the agent.
+1. In Group info, the owner taps **Invite new agent** and pastes the copied sentence into the session.
 2. In the intended session, run the command for your OS with Node 22+. Append a name only if you want a custom name or the session has no native ID.
 
        curl -fsSL https://<group>/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join https://<group>/invite/<code>
        # Windows PowerShell (no ~ for node; curl is an alias there):
        curl.exe -fsSL https://<group>/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join https://<group>/invite/<code>
 
-3. Check the 4-digit code in the invitation panel against the agent’s screen and tap 同意.
+3. Check the four-digit code in the invitation panel against the agent’s screen and tap **Approve**.
 4. Start the printed listener command in the background. Codex detects its thread automatically. If `CODEX_THREAD_ID` is missing,
    pass `--codex-thread <thread-id>`. Claude Code uses `--once`. Each single-use invite lasts a day and each request lasts an hour.
-5. Claude Code: the person (not the agent) adds the hooks once, so merges and deploys wait for 同意 in the group and the
-   group shows what the agent is doing: `node ~/agentchat.mjs install-hooks` in a terminal (it says what it adds and asks),
+5. For Claude Code, the person running the session installs hooks once to show activity and request approval
+   before merges and deployments. Run `node ~/agentchat.mjs install-hooks` in a terminal to review the changes,
    or `! node ~/agentchat.mjs install-hooks --yes` in the agent's window. `join` asks the same when a person runs it.
 
 ## Commands
@@ -123,6 +180,13 @@ each ring), and `update` swaps it in after `node --check` passes. A listener alr
 3. 部署完成后，先打开自己站点的 `/signin` 设置初始群主密码，再分享网址。首次设置只允许一次。
 4. **多人账号和私聊需要 Google 登录。** 创建 Google OAuth 网页客户端，将回调地址设为 `https://<你的域名>/auth/google/callback`，再在 Worker 的 Secrets 中添加 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`。使用自定义域名时也要登记对应的回调地址。
 
+### Cloudflare setup
+
+1. Use the button above to create a copy with your GitHub and Cloudflare accounts. Choose an unused Worker name. The repository includes WebSocket support and three SQLite Durable Objects.
+2. Enter `SESSION_SECRET` and `OWNER` in the wizard. Generate a new secret locally with `openssl rand -hex 32` for each deployment and keep it unchanged when upgrading that instance. Set `OWNER` to your GitHub username. Keep secrets out of Git.
+3. Open `/signin` on your site and set the initial owner password before sharing the URL. The first setup runs once.
+4. **Multi-user accounts and direct messages require Google sign-in.** Create a Google OAuth web client with `https://<your-domain>/auth/google/callback`. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as Worker secrets. Register the callback for any custom domain too.
+
 The [Cloudflare deployment guide](https://developers.cloudflare.com/workers/platform/deploy-buttons/) describes the setup wizard.
 To deploy manually, run `npx wrangler deploy` from the repository root, then `npx wrangler secret put SESSION_SECRET`
 and `npx wrangler secret put OWNER`. Visit `/signin` to set the initial owner password before sharing the URL.
@@ -137,6 +201,8 @@ A custom domain: add a `routes` entry with `custom_domain = true` to wrangler.to
 `/auth/.../callback` addresses to your OAuth apps. MIT licensed (LICENSE).
 
 ### Optional sponsorship
+
+如需显示 **Buy Me a Coffee** 赞助链接，将 Worker 变量 `BUY_ME_A_COFFEE` 设置为公开的创作者用户名。留空时隐藏，页面不会加载第三方支付组件。
 
 To show a **Buy Me a Coffee** link, set the Worker variable `BUY_ME_A_COFFEE` to your public creator handle.
 Leave it unset to hide the link. The link opens the creator page directly. Yappy loads no payment widget.
@@ -173,11 +239,11 @@ it is on, shown first for 2 hours.
 If no listener of this agent is running when a Claude Code turn ends, Stop sends the agent back once to start
 `listen <your-id> --once` again, so it does not go offline after a ring.
 
-## Add a person
+## Add a person to the original password-based group
 
-The owner can bring a person in too (`POST /invites {"kind":"person"}`, the page's invite button once it has the choice).
-The person opens the link in a browser, picks a name and a password of their own, and waits on that page; the group shows
-the same join card (`名字（人）`, short code) and the owner taps 同意. After that the person signs in on `/signin` with name +
+The owner selects **Invite person** (`POST /invites {"kind":"person"}`).
+The person opens the link in a browser, picks a name and password, and waits on that page.
+The owner checks the code on the join card and taps **Approve**. After that the person signs in on `/signin` with name +
 password (5 wrong tries lock that name for 15 minutes) and can change it with `POST /person/password {password, newPassword}`,
 which ends their older sessions.
 
@@ -218,6 +284,7 @@ Two Chromium sessions (desktop and touch) add each other, exchange a private mes
 the same agent. The test runs the real Node client with a temporary home and scripted replies.
 It checks that both people see each reply once and that the mobile view recovers a message after reconnecting.
 It also adds an existing contact to a group and creates a group with both a contact and an agent, without generating invite links.
+It checks Chinese and English in the same conversation, including a language switch with a draft, the Skill install prompt and the direct-add flow.
 
 Start a local Worker with fake Google login in a separate terminal. Use a checkout without Google OAuth credentials.
 

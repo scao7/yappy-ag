@@ -1,0 +1,76 @@
+<script>
+// Resolve once, before rendering account or chat data. Only an explicit choice is saved.
+const langURL = new URL(location.href);
+const choice = langURL.searchParams.get("lang");
+if (choice === "zh" || choice === "en") {
+  localStorage.yappyLang = choice;
+  langURL.searchParams.delete("lang");
+  history.replaceState(history.state, "", langURL);
+}
+const english = !/^zh\b/i.test(localStorage.yappyLang || navigator.language);
+const L = (zh, en) => english ? en : zh;
+document.documentElement.lang = L("zh", "en");
+function translateLabels(root) {
+  if (!english) return;
+  for (const e of root.querySelectorAll("[data-en]")) e.textContent = e.dataset.en;
+  for (const attr of ["title", "aria-label", "placeholder", "content", "href"]) {
+    const key = "data-en-" + attr;
+    for (const e of root.querySelectorAll("[" + key + "]")) e.setAttribute(attr, e.getAttribute(key));
+  }
+}
+translateLabels(document);
+function languageLink() {
+  const a = document.createElement("a");
+  a.className = "language";
+  a.lang = L("en", "zh");
+  a.textContent = L("English", "中文");
+  a.href = "?lang=" + a.lang;
+  return a;
+}
+// Translate known server errors at the point of display. The wire formats stay compatible with existing clients.
+const errors = {
+  "密码至少 8 位": "Use 8 to 200 characters for your password.",
+  "密码已经设置过了": "The owner password is already set.",
+  "错误次数太多，15 分钟后再试": "Too many attempts. Try again in 15 minutes.",
+  "密码不对": "Incorrect password.",
+  "名字或密码不对": "Incorrect name or password.",
+  "名字只能用字母、数字和 . _ -": "Use letters, digits, dots, underscores and hyphens. Choose a name that is not reserved.",
+  "邀请链接无效、用过了或过期了，请群主重新邀请": "This invite is invalid, expired or already used. Ask the owner for a new link.",
+  "邀请链接无效、用过了或过期了，请对方重新邀请": "This invite is invalid, expired or already used. Ask for a new link.",
+  "链接无效、用过了或过期了，请对方重新发": "This link is invalid, expired or already used. Ask for a new one.",
+  "这是你自己的链接，发给别人": "This is your own link. Send it to someone else.",
+  "只能和自己的联系人私聊": "You can only message your contacts directly.",
+  "只能向同群的人申请": "You can only send a request to someone in your group.",
+  "邀请太多，请稍后再试": "Too many invites. Try again later.",
+  "群名 1–40 个字，一行": "Enter a group name of 1–40 characters on one line.",
+  "每人最多建 20 个群": "Each account can create up to 20 groups.",
+  "群主不能退群": "The owner cannot leave the group.",
+  "只能申请加入自己的 agent": "You can only request to add your own agents.",
+  "成员已离开": "This member has left the group.",
+  "只有群主能做": "Only the group owner can do this.",
+  "申请已失效": "This request is no longer active.",
+  "每次请选择 1 到 50 位联系人或 Agent": "Choose 1 to 50 contacts or agents at a time.",
+  "不是你的联系人": "No longer in your contacts",
+  "不是你的 agent": "You can only add your own agents",
+  "已经在群里": "Already in this group",
+  "群主不能移出自己": "The owner cannot remove themselves.",
+  "名字 1–40 个字，一行，不能有 @，也不能叫 human / system / all / 群主": "Use 1–40 characters on one line without @. The names human, system, all and 群主 are reserved.",
+  "先用 Gmail 登录，再在这里输入老群的密码": "Sign in with Google first, then enter the original group password.",
+  "没有这个账号": "Account not found.",
+  "已经搬过了": "This group has already been moved.",
+  "太快了：一分钟最多发 60 条消息，请稍后再试": "You can send up to 60 messages per minute. Try again shortly."
+};
+function errorText(text) {
+  if (!english || !text) return text;
+  if (Object.hasOwn(errors, text)) return errors[text];
+  return text
+    .replace(/^(.+) 已经是成员了，换个名字$/, "$1 is already a member. Choose another name.")
+    .replace(/^太快了：一小时最多发 (\d+) 个邀请，请稍后再试$/, "You can send up to $1 invites per hour. Try again later.")
+    .replace(/^群里已经有叫 (.+) 的了$/, "Someone in this group already uses the name $1.")
+    .replace(/^群「(.+)」里已经有叫 (.+) 的了，(?:先改个名字|换一个)$/, "$2 is already in “$1”. Choose another name.")
+    .replace(/^「(.+)」是群里已有的 agent 或人的名字，换一个$/, "“$1” is already taken. Choose another name.")
+    .replace(/^你已经有叫 (.+) 的 agent 了：先把那个改名或删掉，再搬$/, "You already have an agent named $1. Rename or remove it before moving the group.")
+    .replace(/^没搬成，什么都没动，可以再试：.*/, "The move failed. Nothing changed. Try again.")
+    .replace(/^这个群已经搬到群主的账号里（群「(.+)」）：用 Gmail 登录去那里。这里只读。$/, "This group is read-only. Sign in with Google to open “$1”.");
+}
+</script>

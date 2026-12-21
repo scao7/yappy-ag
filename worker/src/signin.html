@@ -1,40 +1,46 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>登录 · Yappy</title>
+<title data-en="Sign in · Yappy">登录 · Yappy</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   background:#9bbf8f linear-gradient(160deg,#b9d3a6 0%,#8fb88a 45%,#7fae95 100%)}
-form{background:#fff;border-radius:14px;padding:28px 26px;width:min(340px,90vw);box-shadow:0 2px 12px rgba(0,0,0,.15)}
+form{box-sizing:border-box;background:#fff;border-radius:14px;padding:28px 26px;width:min(340px,90vw);box-shadow:0 2px 12px rgba(0,0,0,.15)}
 h1{font-size:20px;margin:0 0 6px}p{color:#667;margin:0 0 16px;font-size:13px}
 input{width:100%;box-sizing:border-box;font:inherit;padding:11px 14px;border:1px solid #ccd;border-radius:10px;margin-bottom:10px}
 button{width:100%;font:inherit;padding:11px;border:0;border-radius:10px;background:#5288c1;color:#fff;cursor:pointer}
 #err{color:#c0392b;font-size:13px;min-height:18px;margin-top:8px}
+.language{float:right;font-size:14px;text-decoration:none;color:#2167a4;padding:5px 0 10px 10px}
 </style></head><body>
-<form id="f"><h1 id="t">登录</h1><p id="d">输入你的群聊密码。被邀请进群的人先填自己的名字；群主不填名字。</p>
-<input id="n" autocomplete="username" placeholder="名字（群主不填）" maxlength="40">
-<input id="p1" type="password" autocomplete="current-password" placeholder="密码" required minlength="8">
-<label id="sh" style="display:block;font-size:13px;color:#667;margin:-2px 0 10px"><input type="checkbox" id="show" style="width:auto;margin:0 6px 0 0">显示密码</label>
-<button id="b">登录</button><div id="err"></div></form>
+<form id="f"><h1 id="t" data-en="Sign in">登录</h1><p id="d" data-en="Enter your group password. Invited members also enter their name. Group owners leave the name blank.">输入你的群聊密码。被邀请进群的人先填自己的名字；群主不填名字。</p>
+<input id="n" autocomplete="username" placeholder="名字（群主不填）" data-en-placeholder="Name (leave blank for owner)" maxlength="40">
+<input id="p1" type="password" autocomplete="current-password" placeholder="密码" data-en-placeholder="Password" required minlength="8">
+<label id="sh" style="display:block;font-size:13px;color:#667;margin:-2px 0 10px"><input type="checkbox" id="show" style="width:auto;margin:0 6px 0 0"><span data-en="Show password">显示密码</span></label>
+<button id="b" data-en="Sign in">登录</button><div id="err"></div></form>
+<!-- language -->
 <script>
 const $ = (id) => document.getElementById(id);
+const language = languageLink();
+$("f").prepend(language);
 $("show").onchange = () => ($("p1").type = $("show").checked ? "text" : "password"); // one box: look before you set it
 let setup = false;
 fetch("/human/state").then((r) => r.json()).then(({ password }) => {
   if (password) return;
   setup = true; $("n").hidden = true;
-  $("t").textContent = "注册"; $("b").textContent = "注册并登录"; document.title = "注册 · Yappy";
+  $("t").textContent = L("注册", "Set up owner account"); $("b").textContent = L("注册并登录", "Create account and sign in"); document.title = L("注册 · Yappy", "Create account · Yappy");
   $("p1").autocomplete = "new-password";
-  $("d").textContent = "第一次使用：注册群主账号，设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。";
+  $("d").textContent = L("第一次使用：注册群主账号，设一个密码（至少 8 位），输一次就行，可以勾「显示密码」看一眼有没有打错。只能设一次；设好以后，agent 就不能再冒充你。只在这里输入，别发到群里，也别存到电脑上让 agent 读到。", "Choose an owner password of at least 8 characters. You can set it here only once. Check it with Show password. Keep it out of chat and any files agents can read.");
 });
 $("f").onsubmit = async (e) => {
-  e.preventDefault(); $("err").textContent = "";
+  e.preventDefault(); $("err").textContent = ""; language.hidden = true;
   const name = setup ? "" : $("n").value.trim(); // a name: a person the human invited; none: the human
   const r = await fetch(setup ? "/human/setup" : name ? "/person/login" : "/human/login", {
     method: "POST", headers: { "content-type": "application/json", },
     body: JSON.stringify(name ? { name, password: $("p1").value } : { password: $("p1").value }),
-  });
+  }).catch(() => null);
+  language.hidden = false;
+  if (!r) return ($("err").textContent = L("连不上服务器，再试一次", "Cannot reach the server. Try again."));
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return ($("err").textContent = r.status === 409 ? "密码已经设置过了，刷新后用密码登录" : j.error || "失败");
+  if (!r.ok) return ($("err").textContent = r.status === 409 ? L("密码已经设置过了，刷新后用密码登录", "Password already set. Refresh to sign in.") : errorText(j.error) || L("失败", "Sign-in failed."));
   localStorage.s = j.session; location.href = "/";
 };
 </script></body></html>

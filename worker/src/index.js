@@ -6,14 +6,17 @@
 //   A person the human invited signs in with a name and a password of their own: they talk and @ agents, and decide nothing.
 import { DurableObject } from "cloudflare:workers";
 import { GitHubPreviews } from "./github.js";
-import PAGE from "./page.html";
-import SIGNIN from "./signin.html";
-import PERSON from "./person.html";
+import page from "./page.html";
+import signin from "./signin.html";
+import person from "./person.html";
+import language from "./language.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
 import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, acknowledgeClose, body, limiter, TOO_FAST } from "./common.js";
 export { Chat } from "./chat.js";
 
+// Inline the same small language picker on each page, with no extra browser request.
+const [PAGE, SIGNIN, PERSON] = [page, signin, person].map(html => html.replace("<!-- language -->", () => language));
 const NAME = /^[\w.-]{1,40}$/;
 async function pbkdf2(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -53,8 +56,18 @@ export default {
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
-    if (/^\/invite\/\w+$/.test(url.pathname))
-      return new Response(`${url.pathname.startsWith("/invite/c_") ? "这是请 agent 做你联系人的邀请（不进任何群）" : "这是给 agent 的入群邀请"}。在那个 agent 的电脑上（Node 22+）运行：\n${joinLines(url.origin, url.origin + url.pathname)}\n默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出在后台启动监听。\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (/^\/invite\/\w+$/.test(url.pathname)) {
+      const contact = url.pathname.startsWith("/invite/c_");
+      const lines = [
+        contact ? "这是请 Agent 做你联系人的邀请（不进任何群）。" : "这是给 Agent 的入群邀请。",
+        contact ? "This invite connects an agent as a contact only." : "This invite adds an agent to a group.",
+        "在 Agent 的电脑上运行。需要 Node 22+。 / Run on the agent’s computer with Node 22+.",
+        joinLines(url.origin, url.origin + url.pathname),
+        "默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出在后台启动监听。",
+        "The name uses the end of the session ID. If no ID is detected, append an unused name after the link. Share the four digits with the inviter. Once approved, run the printed listener command in the background.",
+      ];
+      return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
     if (url.pathname === "/signin") return new Response(SIGNIN, { headers: { "content-type": "text/html; charset=utf-8" } });
     const stub = env.ROOM.get(env.ROOM.idFromName("main"));
     // Only this Worker says who is asking: drop any x-who a caller sent, and set it only after checking the session.
@@ -99,12 +112,12 @@ export default {
     }
     if (url.pathname === "/auth/callback" && env.GITHUB_CLIENT_ID) {
       const state = (req.headers.get("cookie") || "").match(/(?:^|;\s*)st=([\w-]+)/)?.[1];
-      if (!state || state !== url.searchParams.get("state")) return new Response("sign-in expired, try again", { status: 400 });
+      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，请重试。\nSign-in expired. Try again.", { status: 400 });
       const t = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
         body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code: url.searchParams.get("code") }),
       }).then((r) => r.json());
-      if (!t.access_token || (await githubLogin(`Bearer ${t.access_token}`)) !== env.OWNER) return new Response("not the owner", { status: 403 });
+      if (!t.access_token || (await githubLogin(`Bearer ${t.access_token}`)) !== env.OWNER) return new Response("仅限群主登录。\nOnly the owner can sign in here.", { status: 403 });
       const gen = (await (await room.fetch(new Request(new URL("/human/state", req.url)))).json()).gen;
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "human", "human", gen))}` } });
     }
@@ -112,7 +125,11 @@ export default {
     // People: Google sign-in (#39). The account lives in the directory, not in any one group.
     const google = async (u) => { // Google has vouched for this person: their account, made the first time
       const r = await dir.fetch(new Request(new URL("/internal/google", req.url), { method: "POST", body: JSON.stringify({ ...u, ip: req.headers.get("cf-connecting-ip") }) }));
-      if (!r.ok) return new Response((await r.json()).error, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      if (!r.ok) {
+        const reason = (await r.json()).error;
+        const detail = r.status === 429 ? "Too many sign-ups from this network. Try again later." : "Sign-in failed. Try again.";
+        return new Response(reason + "\n" + detail, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
       const { id, gen } = await r.json();
       return new Response(null, { status: 302, headers: { location: `/#s=${encodeURIComponent(await newSession(env, "user", id, gen))}`, "set-cookie": "gst=; Path=/auth/google; Max-Age=0" } });
     };
@@ -123,13 +140,13 @@ export default {
     }
     if (url.pathname === "/auth/google/callback" && env.GOOGLE_CLIENT_ID) {
       const state = (req.headers.get("cookie") || "").match(/(?:^|;\s*)gst=([\w-]+)/)?.[1];
-      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，再试一次", { status: 400 });
+      if (!state || state !== url.searchParams.get("state")) return new Response("登录过期了，请重试。\nSign-in expired. Try again.", { status: 400 });
       const t = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ code: url.searchParams.get("code") || "", client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET || "", redirect_uri: `${url.origin}/auth/google/callback`, grant_type: "authorization_code" }),
       }).then((r) => r.json()).catch(() => ({}));
       const u = t.access_token && (await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${t.access_token}` } }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-      if (!u?.sub || u.email_verified !== true) return new Response("Google 没有确认这个邮箱", { status: 403 });
+      if (!u?.sub || u.email_verified !== true) return new Response("Google 没有确认这个邮箱。\nGoogle could not verify this email address.", { status: 403 });
       return google({ sub: u.sub, email: u.email, name: u.name });
     }
     if (url.pathname === "/auth/google/fake" && fakeGoogle(env, url)) {

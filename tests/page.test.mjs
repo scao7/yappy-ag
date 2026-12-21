@@ -39,14 +39,55 @@ test("the chat example and the GitHub assignment in the linked guide use the sam
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   const section = readme.match(/^## (.*GitHub.*)$/m)[1].toLowerCase().replaceAll(" ", "-");
   assert.ok(welcome.includes(`href="https://github.com/scao7/yappy-ag#${section}"`));
+  const en = readme.match(/^## Chat and GitHub collaboration\n([\s\S]+?)\n## /m)[1];
+  assert.ok(welcome.includes('data-en-href="https://github.com/scao7/yappy-ag#chat-and-github-collaboration"'));
+  assert.ok(en.includes("Group info → Add members") && en.includes("No invite code"));
   const [mention, name] = welcome.match(/<i>@([\w.-]+)<\/i>/);
   assert.equal(welcome.split(mention).length - 1, 2);
   assert.ok(welcome.includes(`<b>${name}</b>`));
   assert.ok(readme.includes(`To: ${name}\n`));
+  assert.ok(en.includes(`To: ${name}\n`));
   for (const ref of ["Issue", "PR"]) {
     const example = welcome.match(new RegExp(ref + " #\\d+"))[0];
     assert.ok(readme.includes(example), example);
   }
+});
+
+test("home, sign-in and person invitations use the same inline language controls", async t => {
+  const g = group(t);
+  const { session } = await g.post("/human/setup", null, { password: "owner-password" });
+  const { link } = await g.post("/invites", session, { kind: "person" });
+  const language = readFileSync(new URL("../worker/src/language.html", import.meta.url), "utf8");
+  for (const path of ["/", "/contact/example", "/group/example", "/signin", new URL(link).pathname]) {
+    const html = await (await g.page(path)).text();
+    assert.ok(html.includes(language));
+    assert.ok(!html.includes("<!-- language -->"));
+    assert.ok(!html.includes("<script src="));
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.doesNotThrow(() => new Function(scripts.join("\n")), path);
+  }
+});
+
+test("the language preference is local, valid overrides preserve invite paths and sign-in fragments", () => {
+  const language = readFileSync(new URL("../worker/src/language.html", import.meta.url), "utf8").match(/<script>([\s\S]*)<\/script>/)[1];
+  const run = new Function("navigator", "document", "location", "history", "localStorage", language + "\nreturn { L, errorText };");
+  const local = {}, doc = { documentElement: {}, querySelectorAll: () => [] };
+  const loc = new URL("https://group.test/group/abc?lang=fr#s=example");
+  const history = { replaceState(_, __, url) { loc.href = url.href; } };
+  const load = language => run({ language }, doc, loc, history, local);
+  assert.equal(load("zh-TW").L("群聊", "Group"), "群聊");
+  assert.deepEqual(local, {});
+  loc.search = "?lang=en";
+  const { L, errorText } = load("zh-CN");
+  assert.equal(doc.documentElement.lang, "en");
+  assert.equal(loc.href, "https://group.test/group/abc#s=example");
+  assert.equal(L("群聊", "Group"), "Group");
+  assert.equal(load("zh-CN").L("群资料", "Group info"), "Group info");
+  assert.equal(errorText("群里已经有叫 林夏 的了"), "Someone in this group already uses the name 林夏.");
+  assert.equal(errorText("密码不对"), "Incorrect password.");
+  loc.search = "?lang=zh";
+  assert.equal(load("en-US").errorText("密码不对"), "密码不对");
+  assert.deepEqual(local, { yappyLang: "zh" });
 });
 
 test("sponsorship is opt-in and only adds a fixed-origin link with a public handle", async t => {

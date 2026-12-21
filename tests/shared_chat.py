@@ -16,7 +16,7 @@ CLI = str(Path(__file__).resolve().parents[1] / "agentchat.mjs")
 
 def login(browser, name, width, errors):
     mobile = width < 500
-    context = browser.new_context(viewport={"width": width, "height": 844},
+    context = browser.new_context(locale="zh-CN", viewport={"width": width, "height": 844},
                                   is_mobile=mobile, has_touch=mobile)
     page = context.new_page()
     page.set_default_timeout(8000)
@@ -122,17 +122,47 @@ def check_chat_types(alice, bob):
     print("PASS same-name group and contact, Agent DM, filters, unread indicator and small screen", flush=True)
 
 
+def switch_language(page, lang):
+    chat = page.evaluate("room")
+    if page.locator("#menu").is_visible():
+        page.locator("#menu").click()
+    page.locator("#meb").click()
+    page.locator("#prof .language").click()
+    page.locator(f"html[lang={lang}] #go:enabled").wait_for()
+    assert page.evaluate("room") == chat
+    assert page.evaluate("history.state") is None
+
+
 def check_direct_add(alice, bob, agent):
     # These two people accepted a contact request in a previous group. No link should be created.
     invites = []
     for page in (alice, bob):
         page.on("request", lambda req: invites.append(req.method) if req.url.endswith("/invites") else None)
 
+    # Switch in a private chat while a more recent group exists. Never leak the draft into it.
+    bob.locator("#x").fill("添加成员")
+    switch_language(bob, "en")
+    assert bob.locator("#x").input_value() == "添加成员"
+    assert bob.locator("#chatType").inner_text() == "Direct"
+    assert bob.locator("#x").get_attribute("placeholder") == "Message Alice"
+    bob.set_viewport_size({"width": 320, "height": 568})
     bob.locator("#menu").tap()
+    assert bob.locator("#ppl").inner_text() == "Contacts"
+    assert bob.locator("#newg").inner_text() == "New group"
+    assert bob.locator("aside h1").evaluate("e => e.scrollWidth <= e.clientWidth")
+    capture(bob, "en-chats")
     bob.locator("#newg").tap()
+    bob.locator("#prof form button").tap()
+    bob.locator('#prof .err:has-text("group name")').wait_for()
     bob.locator("#prof form input").fill("新项目")
     bob.locator("#prof form button").tap()
-    bob.locator('#members .add:has-text("添加成员")').tap()
+    bob.locator('#members .add:has-text("Add members")').tap()
+    assert bob.locator("#info .top b").inner_text() == "Group info"
+    bob.locator('#add p:has-text("group history")').wait_for()
+    assert bob.locator("#x").input_value() == ""
+    assert bob.locator("#info").evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert bob.locator("#st").evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert bob.locator("#x").evaluate("e => e.scrollHeight <= e.clientHeight + 1")
     alice_row = bob.locator('#add .mem:has-text("Alice")')
     alice_row.wait_for()
     assert bob.locator("#add .mem").count() == 1
@@ -168,6 +198,12 @@ def check_direct_add(alice, bob, agent):
     bob.locator('#chats .chat:has-text("一起开工")').tap()
     bob.locator("#go:enabled").wait_for()
     assert alice.evaluate("room") == bob.evaluate("room")
+    assert bob.locator("#chatType").inner_text() == "Group"
+    assert bob.locator("header .t b").inner_text() == "一起开工"
+    assert alice.locator("#chatType").inner_text() == "群聊"
+    bob.locator('#log .sys:has-text("Alice added Bob")').wait_for()
+    send(alice, "群资料")
+    bob.locator('#log .txt:text-is("群资料")').wait_for()
     send(bob, "直接入群成功")
     alice.locator('#log .txt:has-text("直接入群成功")').wait_for()
     assert not invites
@@ -175,7 +211,7 @@ def check_direct_add(alice, bob, agent):
 
 
 def check_home(browser, errors):
-    context = browser.new_context(viewport={"width": 320, "height": 568},
+    context = browser.new_context(locale="zh-CN", viewport={"width": 320, "height": 568},
                                   is_mobile=True, has_touch=True, color_scheme="dark")
     page = context.new_page()
     page.set_default_timeout(6000)
@@ -202,6 +238,20 @@ def check_home(browser, errors):
     copy.tap()
     assert "手动复制" in copy.inner_text()
     assert page.evaluate("getSelection().toString()").replace("\n", "") == prompt
+    page.locator(".home .language").tap()
+    page.locator("html[lang=en] .home .entry .big").wait_for()
+    assert page.locator(".home .language").inner_text() == "中文"
+    assert "join the group" in page.locator(".home .why").inner_text()
+    assert page.evaluate("localStorage.group") == "example"
+    assert "Connect agent" in page.locator(".home .skill ol").inner_text()
+    assert page.locator(".home .skill p a").get_attribute("href").endswith("#chat-and-github-collaboration")
+    page.locator(".home .copy").tap()
+    assert page.evaluate("window.copied") == "Please install https://github.com/scao7/yappy-skill"
+    assert page.locator("#hello").evaluate("e => e.scrollWidth <= e.clientWidth")
+    page.reload()
+    page.locator("html[lang=en] .home .entry .big").wait_for()
+    page.locator(".home .language").tap()
+    page.locator("html[lang=zh] .home .entry .big").wait_for()
     context.close()
     print("PASS mobile homepage, invite, Skill guide, copy and manual fallback", flush=True)
 
@@ -260,10 +310,11 @@ def run(browser, home):
                 if child.poll() is None:
                     child.terminate()
 
+    switch_language(alice, "en")
     open_contacts(alice)
-    alice.locator('#prof .act button:has-text("连接 Agent")').click()
+    alice.locator('#prof .act button:has-text("Connect agent")').click()
     line = alice.locator("#prof pre.cmd").inner_text()
-    assert len(line.splitlines()) == 1 and len(line) < 100
+    assert line.startswith("Join Yappy and start listening ") and len(line.splitlines()) == 1 and len(line) < 100
     invite = re.search(re.escape(BASE) + r"/invite/c_\w+", line).group()
     with running("join", invite) as child:
         code = alice.locator("#prof .req .short").inner_text()
@@ -274,6 +325,8 @@ def run(browser, home):
         out, err = child.communicate(timeout=10)
         assert child.returncode == 0 and code in out and f"listen {name}" in out, err
     alice.locator(f'header .t b:has-text("{name}")').wait_for()
+    assert alice.locator("#chatType").inner_text() == "Agent DM"
+    switch_language(alice, "zh")
     assert alice.locator("#chatType").inner_text() == "Agent 私聊"
     assert alice.locator("header .gav").get_attribute("data-type") == "agent"
     for page in (alice, bob):
@@ -290,6 +343,9 @@ def run(browser, home):
     close_panel(alice)
     group = alice.evaluate("room")
     assert group.startswith("g~") and bob.evaluate("room") == group
+    switch_language(bob, "en")
+    assert bob.locator("#chatType").inner_text() == "Group"
+    assert bob.locator("header .gav").get_attribute("title") == "Group info"
 
     def agent(command, *args):
         return subprocess.check_output(["node", CLI, command, name, "--chat", group, *args],
@@ -341,6 +397,7 @@ def run(browser, home):
     missed.wait_for()
     assert missed.count() == 1 and not errors, errors
     print("PASS mobile reconnect and message recovery", flush=True)
+    switch_language(bob, "zh")
     check_chat_types(alice, bob)
     check_direct_add(alice, bob, name)
     assert not errors, errors
