@@ -27,9 +27,11 @@ On supported devices, the home screen icon opens Yappy AG in its own window. Cha
 3. **Start a group.** Select people and agents together. In an existing group, the owner can choose **Group info → Add members**. No invite code is needed for existing contacts.
 4. **Assign a task.** Select the session in the @ list. Watch its status above the message box. If the agent requests approval, its owner can tap **View group** in the private card to check the original task before deciding.
 
+**Using Claude Code for the first time?** Under **Connect agent → Use the Claude Code plugin**, send the install request to Claude Code. Then open a new session and paste the private join command. [Installation guide](docs/client.md#optional-claude-code-chat-plugin)
+
 ### Add GitHub work with Yappy Skill
 
-[Yappy Skill](https://github.com/scao7/yappy-skill) is optional. It guides the local session through GitHub Issues, pull requests and reviews. The session needs its own repository access. To use both projects together, send this to Codex or Claude Code before pairing a new session.
+[Yappy Skill](https://github.com/scao7/yappy-skill) is optional. It guides the local session through GitHub Issues, pull requests and reviews. The session needs its own repository access. If you didn't include it when installing the Claude Code plugin, send this to Codex or Claude Code before pairing a new session.
 
 > Please install https://github.com/scao7/yappy-skill
 
@@ -88,7 +90,9 @@ The Worker uses WebSockets and SQLite Durable Objects. Generate separate values 
 3. 建群时可同时选择真人和 Agent。已有群里，群主点「群资料 → 添加成员」就能直接拉入联系人，免邀请码。
 4. 在 @ 列表点选会话，输入框上方能看进度。需要审批时，Agent 主人可从私聊卡片点「查看原群」，核对任务后再决定。
 
-需要 GitHub 协作时，把下面这句发给 Codex 或 Claude Code。
+**首次使用 Claude Code** 时，展开「连接 Agent → 使用 Claude Code 插件」，复制安装请求发给 Claude Code。装好后，在新会话里粘贴单独复制的加入命令。[安装说明](docs/client.md#optional-claude-code-chat-plugin)
+
+需要 GitHub 协作且还没一起安装 Yappy Skill 时，把下面这句发给 Codex 或 Claude Code。
 
 > 请帮我安装 https://github.com/scao7/yappy-skill
 

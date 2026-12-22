@@ -11,11 +11,21 @@ test("the repository is the marketplace and the plugin: yappy-ag, from ./", () =
   const market = json(".claude-plugin/marketplace.json"), plugin = json(".claude-plugin/plugin.json");
   assert.equal(plugin.name, "yappy-ag");
   assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [["yappy-ag", "./"]]);
-  assert.ok(market.name && market.owner?.name);
+  assert.equal(market.name, "yappy-ag");
+  assert.ok(market.owner?.name);
   assert.equal(plugin.license, "MIT"); assert.ok(plugin.author?.name);
   // No version, here or in the marketplace: Claude Code then versions it by commit, so every merge reaches /plugin update.
   // A version would hold everyone on it until someone remembers to raise it (code.claude.com, plugins: host-marketplace).
   assert.equal(plugin.version, undefined); assert.ok(market.plugins.every((p) => p.version === undefined));
+});
+
+test("Claude Code setup uses a plain request, with terminal instructions for both GitHub sources", () => {
+  const page = read("worker/src/page.html"), guide = read("docs/client.md");
+  for (const text of [page, guide]) assert.ok(!/\/plugin\s+install\b|--marketplace\b/.test(text));
+  for (const name of ["yappy-ag", "yappy-skill"]) {
+    assert.ok(page.includes("scao7/" + name));
+    assert.ok(guide.includes(`claude plugin marketplace add scao7/${name}\nclaude plugin install ${name}@${name}`));
+  }
 });
 
 test("the plugin's hooks are install-hooks' own, each run with --plugin so it steps aside for one set up by hand", () => {
