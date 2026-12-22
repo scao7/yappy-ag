@@ -248,6 +248,10 @@ dialog.review::backdrop{background:#0b182866}
 .panel .req button{flex:none;font-size:14px;padding:6px 12px;border-radius:10px}.panel .req .yes{background:var(--accent);color:#fff}.panel .req .no{background:var(--hover);color:#e53935}
 .panel .share:empty{display:none}.panel .top+.act{padding-top:14px}.panel .act button{min-height:42px}.copy+.copy{margin-left:18px}.panel .share p{font-size:13px;color:var(--mute)}.panel .share{padding:4px 16px 14px}.oneline pre,#add .oneline pre,.panel .share .oneline pre{word-break:normal;overflow-wrap:anywhere}.oneline pre.cmd{font-size:13px;font-weight:600}.oneline details{margin-top:12px}.oneline summary{cursor:pointer;color:var(--mute);font-size:13px}
 .oneline p{font-size:13px;color:var(--mute);margin:10px 0 4px}.oneline p:first-child{margin-top:0}
+.oneline details[open]{padding-top:8px;border-top:1px solid var(--line)}.oneline details[open] summary{color:var(--text);font-weight:600}
+.oneline label{display:flex;align-items:center;gap:7px;font-size:13px;min-height:38px;cursor:pointer}
+.oneline label input,#add .oneline label input{flex:none;width:17px;height:17px;margin:0;padding:0;accent-color:var(--accent)}
+#add .oneline .copy{min-height:40px;padding-top:0}
 .panel .share pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0;background:var(--hover);padding:8px 10px;border-radius:8px}
 .panel .share .copy{font-size:14px;color:var(--accent);min-height:40px}.panel .err{display:block;color:#e53935;font-size:13px}
 @media (hover:none){.panel .mem .x{visibility:visible}}
@@ -1248,7 +1252,6 @@ async function contacts(d, said) {
     row.append(rm); return row;
   }, c => c.kind === "agent" && c.offline, "contacts");
 }
-const PLUGIN = "/plugin install yappy-ag --marketplace scao7/yappy-ag"; // as the README says (#79)
 function copyBtn(text, label = L("复制", "Copy"), source = null) {
   const c = el("button", "copy", label); c.type = "button";
   c.onclick = async () => {
@@ -1274,16 +1277,34 @@ function shareLink(link) {
   box.append(el("p", null, L("发给对方，登录后生效。仅限一次，24 小时有效。", "Send this link to the other person. It works once, after sign-in, and expires in 24 hours.")));
   return box;
 }
-function oneLine(r, then) {
-  const box = el("div", "oneline"), more = el("details");
-  const line = L(`加入 Yappy 并开始监听 ${r.link}`, `Join Yappy and start listening ${r.link}`);
-  box.append(el("p", null, L("把这一行粘贴到 Codex 或 Claude Code", "Paste this line into Codex or Claude Code.")), el("pre", "cmd", line), copyBtn(line),
-    el("p", null, then || L("核对双方的四位短码，再点同意。邀请限用一次，24 小时有效。", "Check that the four digits match, then approve. This single-use invite expires in 24 hours.")));
-  if (r.command) {
-    more.append(el("summary", null, L("使用 Claude Code 插件", "Use the Claude Code plugin")), el("pre", null, PLUGIN), copyBtn(PLUGIN, L("复制安装命令", "Copy install command")),
-      el("pre", null, r.command), copyBtn(r.command, L("复制加入命令", "Copy join command")));
-    box.append(more);
+function copyLine(text, label, cls) {
+  const source = el("pre", cls, text);
+  return [source, copyBtn(text, label, source)];
+}
+function claudeSetup(join) {
+  const more = el("details"), choice = el("label"), skill = el("input"), install = el("div");
+  skill.type = "checkbox"; skill.checked = true;
+  choice.append(skill, L("同时安装 Yappy Skill，用于 GitHub 协作", "Include Yappy Skill for GitHub collaboration"));
+  // Paste a request into Claude Code. Keep the single-use invite out of the installation step.
+  function showRequest() {
+    const repos = "scao7/yappy-ag" + (skill.checked ? L(" 和 ", " and ") + "scao7/yappy-skill" : "");
+    const request = L(`请用终端把 GitHub 上的 ${repos} 添加为 Claude Code 插件源，安装对应插件。已安装的跳过。`,
+      `Use the Claude Code CLI to add ${repos} as ${skill.checked ? "GitHub plugin sources" : "a GitHub plugin source"}. Install any missing plugins.`);
+    install.replaceChildren(...copyLine(request, L("复制安装请求", "Copy install request")));
   }
+  skill.onchange = showRequest; showRequest();
+  more.append(el("summary", null, L("使用 Claude Code 插件", "Use the Claude Code plugin")),
+    el("p", null, L("1. 首次使用时，把这段话发给 Claude Code。", "1. First time? Send this request to Claude Code.")), choice, install,
+    el("p", null, L("2. 安装好后，在新的 Claude Code 会话里粘贴加入命令。", "2. Once installed, paste this into a new Claude Code session.")),
+    ...copyLine(join, L("复制加入命令", "Copy join command")));
+  return more;
+}
+function oneLine(r, then) {
+  const box = el("div", "oneline");
+  const line = L(`加入 Yappy 并开始监听 ${r.link}`, `Join Yappy and start listening ${r.link}`);
+  box.append(el("p", null, L("把这一行粘贴到 Codex 或 Claude Code", "Paste this line into Codex or Claude Code.")), ...copyLine(line, undefined, "cmd"),
+    el("p", null, then || L("核对双方的四位短码，再点同意。邀请限用一次，24 小时有效。", "Check that the four digits match, then approve. This single-use invite expires in 24 hours.")));
+  if (r.command) box.append(claudeSetup(r.command));
   return box;
 }
 async function dmWith(id, failed) { // open (or reopen) our private chat and go there
@@ -1764,17 +1785,16 @@ const NAME = /^[\w.-]{1,40}$/;
 async function invite(kind) {
   const box = $("add");
   if (box.style.display === "block" && box.dataset.kind === kind) { box.style.display = "none"; return; }
-  box.dataset.kind = kind;
-  const gid = room, g = acctGroup(), r = await fetch(g ? api("/invites") : "/invites", { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify(g || kind === "person" ? { kind } : {}) }).catch(() => null);
-  if (room !== gid || box.dataset.kind !== kind) return;
-  if (r?.status === 404) return addForm(); // a server without invites: add by name
-  box.replaceChildren(); box.style.display = "block";
-  if (!r?.ok) return box.append(el("div", "err", r ? L(`没生成邀请（${r.status}）`, `Couldn’t create invite (${r.status}).`) : L("连不上服务器", "Cannot reach the server.")));
-  const got = await r.json();
+  const gid = room, g = acctGroup(), loading = el("p", null, L("正在生成邀请…", "Creating invitation…"));
+  box.dataset.kind = kind; box.replaceChildren(loading); box.style.display = "block";
+  const got = await post(g ? api("/invites") : "/invites", g || kind === "person" ? { kind } : {});
+  if (room !== gid || box.dataset.kind !== kind || !loading.isConnected || box.style.display === "none") return;
+  if (got.status === 404) { box.style.display = "none"; return addForm(); } // a server without invites: add by name
+  box.replaceChildren();
+  if (!got.ok) return box.append(el("div", "err", got.error || L("没生成邀请", "Couldn’t create invite.")));
   const say = english && kind === "person" && !g && got.link
     ? `Join my Yappy group. Open ${got.link} in your browser, choose a name and password, then wait for approval. This link works once within 24 hours.` : got.say;
   const c = copyBtn(say), ok = el("button", "copy", L("完成", "Done"));
-  if (room !== gid || box.dataset.kind !== kind) return;
   c.type = ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
   if (g && kind === "person") return box.append(shareLink(got.link), ok);
   if (kind === "agent" && got.link) return box.append(oneLine(got, L("核对群里的四位短码，同意后即可入群。邀请限用一次，24 小时有效。", "Match the four digits in the group before approving. This single-use invite expires in 24 hours.")), ok);

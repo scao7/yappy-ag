@@ -717,6 +717,38 @@ def check_home(browser, errors):
     print("PASS mobile homepage, invite, Skill guide, copy and manual fallback", flush=True)
 
 
+def check_plugin_invite(page, area, kind):
+    panel = page.locator(area + " .oneline")
+    line = panel.locator("pre.cmd").inner_text()
+    url = re.search(re.escape(BASE) + rf"/invite/{kind}_\w+", line).group()
+    steps = panel.locator("details")
+    steps.locator("summary").click()
+    page.evaluate("() => { navigator.clipboard.writeText = async text => { window.copied = text } }")
+    try:
+        toggle = steps.get_by_role("checkbox")
+        assert toggle.is_checked()
+        for both in (True, False):
+            toggle.set_checked(both)
+            request = steps.locator("pre").first.inner_text()
+            assert not request.startswith("/") and "marketplace" not in request.lower()
+            assert "scao7/yappy-ag" in request and ("scao7/yappy-skill" in request) == both
+            assert "/invite/" not in request and len(request.splitlines()) == 1
+            steps.locator(".copy").first.click()
+            assert page.evaluate("window.copied") == request
+            assert steps.evaluate("e => e.scrollWidth <= e.clientWidth")
+        steps.locator(".copy").last.click()
+        assert page.evaluate("window.copied") == "/yappy-ag:join " + url
+        page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
+        steps.locator(".copy").first.click()
+        assert page.evaluate("getSelection().toString()") == steps.locator("pre").first.inner_text()
+        steps.locator("summary").click()
+        panel.locator(".copy").first.click()
+        assert page.evaluate("getSelection().toString()") == line
+    finally:
+        page.evaluate("() => { delete navigator.clipboard.writeText; delete window.copied }")
+    return line
+
+
 def run(browser, home):
     errors = []
     check_home(browser, errors)
@@ -725,7 +757,10 @@ def run(browser, home):
     alice.locator("#newg").click()
     alice.locator("#prof input").first.fill("协作测试")
     alice.locator("#prof form button").click()
+    alice.locator('#members .add:has-text("邀请新 Agent")').click()
+    check_plugin_invite(alice, "#add", "g")
     alice.locator('#members .add:has-text("邀请人")').click()
+    assert not alice.locator("#add .oneline").count()
     link = alice.locator("#add pre").first.inner_text()
     assert link.startswith(BASE + "/group/")
     bob.goto(link)
@@ -774,7 +809,8 @@ def run(browser, home):
     switch_language(alice, "en")
     open_contacts(alice)
     alice.locator('#prof .act button:has-text("Connect agent")').click()
-    line = alice.locator("#prof pre.cmd").inner_text()
+    line = check_plugin_invite(alice, "#prof", "c")
+    print("PASS Claude Code setup and private join are separate in both invite panels", flush=True)
     assert line.startswith("Join Yappy and start listening ") and len(line.splitlines()) == 1 and len(line) < 100
     invite = re.search(re.escape(BASE) + r"/invite/c_\w+", line).group()
     with running("join", invite) as child:

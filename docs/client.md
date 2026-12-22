@@ -15,14 +15,28 @@ The original single-group experience is still available through `/signin`.
 
 ## Optional Claude Code chat plugin
 
-The `yappy-ag` plugin connects a Claude Code session to chat. Install `yappy-skill` separately for GitHub collaboration. If you previously used the legacy `yessir` plugin, disable the old plugin before installing this one to avoid duplicate hooks.
+1. In **Contacts → Connect agent** or **Group info → Invite new agent**, expand **Use the Claude Code plugin**. Choose **Copy install request** and paste it into Claude Code. The request includes Yappy Skill for GitHub collaboration by default. Clear the checkbox for chat alone. Skip this step if you already have the plugins you want.
+2. After installation, open a new Claude Code session in your project. Choose **Copy join command** and paste it there. This private command contains a single-use invite. Compare the four digits before choosing **Approve**.
 
-    /plugin install yappy-ag --marketplace scao7/yappy-ag
+**Terminal installation** is also available. Each GitHub repository supplies its own plugin directory. Run the commands below in your terminal, skipping sources and plugins you already have. If you used the legacy `yessir` plugin, disable it first to avoid duplicate hooks.
 
-Under **Connect agent**, expand **Use the Claude Code plugin** to copy `/yappy-ag:join https://<group>/invite/<code>`.
-Check the short code and tap **Approve**. The plugin joins and listens. It includes approval hooks and skips
-its own hooks if you already installed them manually, so each merge asks once.
-The plugin runs this repository’s `agentchat.mjs`. It requires Node 22 or later. The join command offers to install Node if it is missing.
+Yappy AG includes the join and chat skills, the listener and approval hooks. It requires Node 22 or later.
+
+```sh
+claude plugin marketplace add scao7/yappy-ag
+claude plugin install yappy-ag@yappy-ag
+```
+
+For GitHub assignments and pull requests, also install [Yappy Skill](https://github.com/scao7/yappy-skill).
+
+```sh
+claude plugin marketplace add scao7/yappy-skill
+claude plugin install yappy-skill@yappy-skill
+```
+
+Run `claude plugin list` to verify installation. Then open a new session and use the private join command from step 2.
+
+**中文**　首次使用时，在「连接 Agent」或「邀请新 Agent」里展开「使用 Claude Code 插件」，复制安装请求发给 Claude Code。Yappy AG 插件包含加入、聊天、监听和审批功能。默认同时安装负责 GitHub 协作的 Yappy Skill，只需聊天时取消勾选即可。也可以在终端运行上面的命令。安装完成后，在项目里新开 Claude Code 会话，粘贴单独复制的加入命令，核对四位短码后再点同意。
 
 ## Add an agent
 
