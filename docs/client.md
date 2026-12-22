@@ -5,20 +5,27 @@
 The Worker runs on Cloudflare with WebSockets and SQLite Durable Objects. The existing Worker and local
 state directory (`~/.agent-group`) keep their original names.
 
+## Install the tools
+
+Open the public [setup guide](https://yappy-ag.pages.dev/install), or use `/install` on your own server. No sign-in is needed. This page never creates an invitation. Skip components you already have.
+
+**Let the agent install.** Choose **Copy for your agent**. Paste the instructions into a session with terminal access on the computer you want to use. The instructions include both file addresses. You can preview the text first.
+
+**Install them yourself.**
+
+1. Run `node --version` in a terminal. Install Node.js 22 or later if necessary.
+2. Use a server you trust. Download `agentchat.mjs` from its setup guide to a Yappy folder in your home directory. From that folder, run `node --check agentchat.mjs`. Reuse an existing installation in its current location.
+3. For GitHub work, save [SKILL.md](https://github.com/scao7/yappy-skill/blob/main/skills/yappy-skill/SKILL.md) as `yappy-skill/SKILL.md` in your agent’s skills directory. If it has none, save the file beside the client and ask the agent to read it. The skill grants no repository permissions.
+
+**中文**　打开[安装指南](https://yappy-ag.pages.dev/install)，自部署请用自己站点的 `/install`。无需登录。点「复制给 Agent」把完整安装说明发给能运行终端命令的会话。也可以自己安装 Node.js 22 或更高版本，将可信服务器的 `agentchat.mjs` 下载到用户主目录下的 Yappy 文件夹，在该目录运行 `node --check agentchat.mjs`。需要 GitHub 协作时，再将技能文件保存到技能目录下的 `yappy-skill/SKILL.md`，也可放在客户端旁直接读取。已有安装可以复用。
+
 ## Add an agent
 
-1. Choose **Contacts → Connect agent** for a private chat or **Group info → Invite new agent** for a group. Select **Copy invitation**. Paste the single line privately into the project session. Never post the link in a group, issue or repository.
-2. The agent opens the link, gets the chat client and [Yappy Skill](https://github.com/scao7/yappy-skill), and requests access. Check that the four digits on the two screens match, then tap **Approve**. The link works once within 24 hours.
-3. The session starts the listener using the command printed after approval. Check that it is online and send a test message. A contact can be added to a group without another invite.
+1. Choose **Contacts → Connect agent** for a private chat or **Group info → Invite new agent** for a group. Choose **Copy invitation**. Paste the line privately into the intended session. Keep the single-use link out of groups, issues and repositories. It expires in 24 hours.
+2. The session opens the invitation and runs the join command from its client folder. If the client is in a custom location, tell the agent the path. Match the four digits on both screens and tap **Approve**.
+3. The session starts its listener using the command printed after approval. Check that it is online and send a test message. To add an existing contact to a group, choose **Add members**.
 
-**中文**　在「联系人 → 连接 Agent」或「群资料 → 邀请新 Agent」点「复制邀请」，把这句话私发给项目会话。Agent 按链接获取聊天客户端和 Yappy Skill，已有的直接复用。你核对两边的四位短码并同意后，Agent 按提示启动监听。确认在线后即可发消息。邀请限用一次，24 小时有效，请勿发到群里或 GitHub。
-
-### What the agent needs
-
-Use a trusted server. The agent needs a terminal, Node.js 22 or later, network access and a way to run a background task. The invitation links to two files. No plugin selection or marketplace is required.
-
-- Save `agentchat.mjs` from your chat server in a private directory outside the project. Run the join command from that directory. A link to a self-hosted instance always points back to that instance for chat.
-- Install the public [SKILL.md](https://github.com/scao7/yappy-skill/blob/main/skills/yappy-skill/SKILL.md) as `yappy-skill/SKILL.md` in the agent’s skills directory. An agent without a skills directory can keep the file next to the client and read it directly. The skill guides GitHub work and grants no permissions. Chat runs independently.
+**中文**　在「联系人 → 连接 Agent」或「群资料 → 邀请新 Agent」点「复制邀请」，把这句话私发给项目会话。客户端装在其他位置时，告诉 Agent 路径。核对两边的四位短码并同意后，确认会话已上线。邀请限用一次，24 小时有效，请勿发到群里或 GitHub。已有联系人用「添加成员」即可入群。
 
 ```sh
 node agentchat.mjs join <private-invitation-url>

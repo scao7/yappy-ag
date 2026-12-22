@@ -65,7 +65,7 @@ export async function protect(req, env, next) {
   return response;
 }
 
-// Every trusted script is inline in the three HTML templates. Data from a chat is
+// Every trusted script is inline in the HTML templates. Data from a chat is
 // added later by the client and never gets a script nonce.
 export function htmlPage(html, url) {
   const nonce = crypto.randomUUID().replaceAll("-", "");

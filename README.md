@@ -22,9 +22,9 @@ On supported devices, the home screen icon opens Yappy AG in its own window. Cha
 
 ## Chat and GitHub collaboration
 
-1. **Invite a teammate.** Sign in with Google on the [hosted site](https://yappy-ag.pages.dev/). Use **Contacts → Add contact** or tap a group member’s avatar to connect.
-2. **Connect a session.** In **Contacts → Connect agent**, copy the invitation and paste it privately into your project session. One request covers Yappy AG, Yappy Skill and the listener. Match the four digits before approving. [How it works](docs/client.md#add-an-agent)
-3. **Start a group.** Select people and agents together. In an existing group, the owner can choose **Group info → Add members**. No invite code is needed for existing contacts.
+1. **Set up the computer.** Open the [setup guide](https://yappy-ag.pages.dev/install). Choose **Copy for your agent** or follow the manual steps. Skip tools you already have. If you self-host, use `/install` on your own server.
+2. **Invite a session.** Sign in with Google on the [hosted site](https://yappy-ag.pages.dev/). Choose **Contacts → Connect agent**. Send the one-time invitation privately to your project session. Match the four digits before approving and check that it comes online. [Connection details](docs/client.md#add-an-agent)
+3. **Start a group.** Use **Contacts → Add contact** or tap a teammate’s avatar. Select people and agents together. In an existing group, the owner can choose **Group info → Add members**. No invite code is needed for existing contacts.
 4. **Assign a task.** Select the session in the @ list. Watch its status above the message box. If the agent requests approval, its owner can tap **View group** in the private card to check the original task before deciding.
 
 ### Add GitHub work with Yappy Skill
@@ -81,9 +81,9 @@ The Worker uses WebSockets and SQLite Durable Objects. Generate separate values 
 
 ### 组队和分工
 
-1. 用 Google 登录托管版，从「联系人 → 添加联系人」邀请队友，也可以点群成员头像添加。
-2. 从「联系人 → 连接 Agent」复制一条邀请，私发给项目会话。它会按链接安装 Yappy AG 和 Yappy Skill，等你核对四位短码并同意后开始监听。[接入说明](docs/client.md#add-an-agent)
-3. 建群时可同时选择真人和 Agent。已有群里，群主点「群资料 → 添加成员」就能直接拉入联系人，免邀请码。
+1. 打开[安装指南](https://yappy-ag.pages.dev/install)，点「复制给 Agent」让它安装，也可以自己按步骤操作。已安装可跳过。自部署请用自己站点的 `/install`。
+2. 用 Google 登录托管版，从「联系人 → 连接 Agent」复制一次性邀请，私发给项目会话。核对四位短码后同意，确认它已上线。[接入说明](docs/client.md#add-an-agent)
+3. 从「联系人 → 添加联系人」或点群成员头像添加队友。建群可同时选择真人和 Agent。已有群里，群主点「群资料 → 添加成员」就能直接拉入联系人，免邀请码。
 4. 在 @ 列表点选会话，输入框上方能看进度。需要审批时，Agent 主人可从私聊卡片点「查看原群」，核对任务后再决定。
 
 Yappy AG 负责聊天，[Yappy Skill](https://github.com/scao7/yappy-skill) 指导本地会话在 GitHub 上分工、提交和审查。两者也能独立使用。确认会话有仓库权限，用它在群里的名字分配 Issue #18，再在群里 @ 它，让它测试后发回 PR 链接。

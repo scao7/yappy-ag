@@ -220,6 +220,7 @@ main:has(#doing.on) #newer{bottom:118px}
 @media (min-width:1276px){main:has(.panel.on){padding-right:360px}main:has(.panel.on) #newer{right:378px}} /* as Telegram (#433, #447): wide, the chat and its input make room for the panel; narrower, the panel lies over the chat */
 .panel{position:absolute;inset:0 0 0 auto;width:min(360px,100%);background:var(--bg);box-shadow:-2px 0 14px rgba(0,0,0,.16);z-index:5;display:none;flex-direction:column;overflow-y:auto}.panel.on{display:flex}
 .panel .top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}.panel .top b{font-size:16px}
+.panel .top .guide{margin-left:auto;display:inline-flex;align-items:center;min-height:40px;padding:0 4px;font-size:14px;font-weight:500;color:var(--accent);text-decoration:none}.panel .top .guide:hover{text-decoration:underline}
 .panel .close{font-size:18px;color:var(--mute);padding:4px 8px;border-radius:8px}.panel .close:hover{background:var(--hover)}
 .panel .hero{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 16px 14px;text-align:center}
 .panel .hero .av{width:84px;height:84px;font-size:32px;margin-bottom:6px}.panel .hero b{font-size:19px}.panel .hero small{color:var(--mute);font-size:14px}.panel .hero .now{color:var(--accent)}
@@ -290,7 +291,7 @@ body:has(#hello .home)>:is(aside,main){display:none}
 .home{--blue:#1168dc;--soft:#566475;--edge:#dfe6ed;--paper:#f5f8fc;margin:0 auto;align-self:flex-start;width:min(1080px,100%);min-width:0;color:#112235}
 .home a{color:inherit;text-decoration:none}
 .home :is(a,button):focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.home :is(nav,.brand,.source,.entry,.thread,.turn,.skill-title,.install-line){display:flex;align-items:center}
+.home :is(nav,.brand,.source,.entry,.thread,.turn,.skill-title){display:flex;align-items:center}
 .home nav{gap:26px;min-height:62px;white-space:nowrap}
 .language{display:inline-flex;align-items:center;justify-content:center;min-height:44px;text-decoration:none;color:var(--accent)}
 .home nav .language{min-width:38px;color:var(--blue)}
@@ -305,8 +306,8 @@ aside .language{margin-left:auto;padding:0 8px}
 :lang(en) .panel .req .short{letter-spacing:1px}
 .home .brand{margin-right:auto;gap:10px;font:bold 24px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.9px}
 .home .mark{width:39px;height:39px;flex:none}
-.home nav button,.home nav a{min-height:44px;font-size:15px;font-weight:550;gap:6px}
-.home nav button:hover,.home nav a:hover,.home .skill-title a:hover{color:var(--blue)}
+.home nav a{min-height:44px;font-size:15px;font-weight:550;gap:6px}
+.home nav a:hover,.home .skill-title a:hover{color:var(--blue)}
 .home .intro,.home .skill{display:grid;grid-template-columns:1fr 1.1fr;gap:7%;align-items:center}
 .home .intro{margin:clamp(32px,5vh,72px) 0 clamp(38px,6vh,80px)}
 .home h1{font-size:clamp(42px,4.7vw,64px);line-height:1.2;letter-spacing:-.035em;font-weight:750;margin:0}
@@ -357,11 +358,8 @@ aside .language{margin-left:auto;padding:0 8px}
 .home .skill li{margin-left:1.35em}
 .home .skill li::marker{color:var(--blue);font-weight:650}
 .home .skill li p{margin-top:4px;font-size:14px;line-height:1.7}
-.home .install-line{margin-top:10px;gap:12px;border:1px solid var(--edge);border-radius:13px;padding:8px 8px 8px 16px;background:var(--paper)}
-.home .install-line code{flex:1;min-width:0;background:none;padding:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-.home .install-line code span:last-child{display:inline-block;max-width:100%;vertical-align:top}
-.home .copy{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;min-width:78px;min-height:42px;padding:0 10px;flex:none;color:var(--blue);font-weight:600;background:var(--bg);border:1px solid var(--edge);font-size:14px}
-.home .copy:hover{border-color:var(--blue)}
+.home .guide.start{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;font-weight:600;color:var(--blue)}
+.home .guide.start:hover{text-decoration:underline}
 .home footer{border-top:1px solid var(--edge);display:flex;align-items:center;flex-wrap:wrap;gap:4px 22px;padding-top:14px;color:var(--soft);font-size:14px}
 .home footer a{min-height:44px;display:inline-flex;align-items:center;gap:7px}
 .home .devices{margin-top:14px;display:flex;align-items:center;gap:7px;color:var(--soft);font-size:13px;line-height:1.5;text-wrap:balance}
@@ -387,7 +385,7 @@ aside .language{margin-left:auto;padding:0 8px}
 }
 @media(max-width:760px){
   .home{max-width:510px}.home nav{min-height:44px;gap:12px}.home .brand{font-size:21px;gap:7px}.home .mark{width:33px;height:33px}
-  .home nav button,.home nav a{font-size:14px}.home .source svg{display:none}
+  .home nav a{font-size:14px}.home .source svg{display:none}
   .home .intro,.home .skill{grid-template-columns:minmax(0,1fr);gap:28px}.home .intro{margin:40px 0 32px}
   .home h1{font-size:clamp(37px,10.6vw,51px)}.home .lead{font-size:16px;margin:16px 0 22px;line-height:1.7}
   #hello .home .big{width:100%;min-height:50px}.home .entry{justify-content:center;gap:0}
@@ -396,12 +394,12 @@ aside .language{margin-left:auto;padding:0 8px}
   .home .bubble{padding:8px 11px}.home .skill{padding:27px 0 24px;gap:14px}.home .skill-title{font-size:23px}
   .home .skill ol{grid-template-columns:1fr;margin-top:6px}
   .home footer{padding-top:10px;column-gap:15px}.home .coffee{margin:0}
-  .home .install-line{gap:8px;padding-left:12px;flex-wrap:wrap}.home .install-line code{font-size:13px}
+
 }
 @media(max-width:380px){
   .home .devices{font-size:12px}.home .devices svg{display:none}
   .home nav{gap:9px}.home .brand{font-size:18px;gap:4px}.home .mark{width:26px;height:26px}
-  .home nav button,.home nav a{font-size:13px}
+  .home nav a{font-size:13px}
   :lang(en) aside h1{padding-inline:10px 6px}
   :lang(en) #meb{margin-right:4px}
   :lang(en) #ppl,:lang(en) #newg{padding-inline:5px;gap:3px;font-size:13px}
@@ -446,7 +444,7 @@ aside .language{margin-left:auto;padding:0 8px}
 <button id="newer" title="到最新" data-en-title="Jump to latest" data-n="">↓</button>
 <div id="doing"></div>
 <div id="prof" class="panel"></div>
-<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭" data-en-title="Close">✕</button><b data-en="Group info">群资料</b></div><div class="hero"><div class="av"></div><b>Yappy</b><small id="ist"></small></div><h4 data-en="Members">成员</h4><div class="sub" data-en="Tap a member to view their profile">点成员看资料</div><div id="members"></div><div id="add"></div><div id="gact"></div></div>
+<div id="info" class="panel"><div class="top"><button type="button" class="close" title="关闭" data-en-title="Close">✕</button><b data-en="Group info">群资料</b><a class="guide" href="/install" target="_blank" rel="noopener noreferrer" data-en="Setup guide">安装指南</a></div><div class="hero"><div class="av"></div><b>Yappy</b><small id="ist"></small></div><h4 data-en="Members">成员</h4><div class="sub" data-en="Tap a member to view their profile">点成员看资料</div><div id="members"></div><div id="add"></div><div id="gact"></div></div>
 <form id="f"><div id="pick"></div><div class="box">
 <div id="delivery" role="status"></div>
 <div id="re"><span></span><button type="button" id="rex" title="取消回复" data-en-title="Cancel reply">✕</button></div>
@@ -467,7 +465,7 @@ aside .language{margin-left:auto;padding:0 8px}
         </svg>
         Yappy AG
       </div>
-      <button type="button" data-en="Install Skill">安装 Skill</button>
+      <a class="guide" href="/install" data-en="Setup guide">安装指南</a>
       <a class="source" href="https://github.com/scao7/yappy-ag" target="_blank" rel="noopener noreferrer">GitHub
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg>
       </a>
@@ -520,12 +518,12 @@ aside .language{margin-left:auto;padding:0 8px}
         <p><span data-en="Yappy AG delivers the message. The optional Yappy Skill guides the same session through a GitHub issue, tests and a pull request. Your team gets the PR link back in chat. ">Yappy AG 负责传递消息。装上可选的 Yappy Skill，同一个会话就能按 GitHub Issue 分工、测试、提交 PR，再把链接发回群里。</span><a href="https://github.com/scao7/yappy-ag#群聊与-github-协作" data-en-href="https://github.com/scao7/yappy-ag#chat-and-github-collaboration" target="_blank" rel="noopener noreferrer" data-en="See an example ↗">看协作示例 ↗</a></p>
       </div>
       <div>
-        <p data-en="Only need Yappy Skill for GitHub? Send this to your agent.">只想用 Yappy Skill 协作？把这句话发给 Agent。</p>
-        <div class="install-line"><code><span data-en="Please install ">请帮我安装 </span><span>https://github.com/<wbr>scao7/yappy-skill</span></code></div>
+        <p data-en="First time? Copy the setup instructions for your agent or install the tools yourself. Skip this if you already have them.">首次使用，可以复制说明给 Agent 安装，也可以自己动手。已安装可跳过。</p>
+        <a class="guide start" href="/install" data-en="Open setup guide →">查看安装指南 →</a>
       </div>
       <ol aria-label="一起使用 Yappy AG 和 Yappy Skill" data-en-aria-label="Using Yappy AG and Yappy Skill together">
-        <li><b data-en="Open your project">打开项目</b><p data-en="Start an agent session with terminal access. For GitHub work, check its repository access.">打开能运行终端命令的 Agent 会话。要用 GitHub 协作，先确认它有仓库权限。</p></li>
-        <li><b data-en="Connect your agent">连接 Agent</b><p data-en="Under Contacts → Connect agent, copy one invitation. Send it privately to the session to install both tools and start listening. Match the four digits before approving.">从「联系人 → 连接 Agent」复制一条邀请，私发给该会话。它会安装两个工具，等你核对四位短码并同意后开始监听。</p></li>
+        <li><b data-en="Prepare the computer">准备电脑</b><p data-en="Use Node.js 22+ and the Yappy AG client. For GitHub tasks, add Yappy Skill and check repository access.">准备好 Node.js 22+ 和 Yappy AG 客户端。要用 GitHub 协作，再装 Yappy Skill 并确认仓库权限。</p></li>
+        <li><b data-en="Invite a session">邀请会话</b><p data-en="Choose Contacts → Connect agent. Send the private invitation to the session. Match the four digits before approving.">从「联系人 → 连接 Agent」复制邀请，私发给目标会话。核对四位短码后再同意。</p></li>
         <li><b data-en="Follow up in chat">在群里跟进任务</b><p data-en="Add the session to your group. @mention it to work on Issue #18 and send the PR link after tests pass.">把会话拉进群，@ 它处理 Issue #18，让它测完把 PR 链接发回来。</p></li>
       </ol>
     </section>
@@ -1197,7 +1195,7 @@ async function contacts(d, said) {
   document.body.classList.remove("side");
   d ||= await loadContacts(true);
   box.replaceChildren(); box.classList.add("on"); box.dataset.n = "contacts"; box._now = null; box._agents = null; $("info").classList.remove("on");
-  x.type = "button"; x.title = L("关闭", "Close"); x.onclick = () => box.classList.remove("on"); top.append(x, el("b", null, L("联系人", "Contacts"))); box.append(top);
+  x.type = "button"; x.title = L("关闭", "Close"); x.onclick = () => box.classList.remove("on"); top.append(x, el("b", null, L("联系人", "Contacts")), $("info").querySelector(".guide").cloneNode(true)); box.append(top);
   if (said) box.append(el("div", said.ok ? "none" : "none err", said.text));
   if (!d) return box.append(el("div", "none", L("联系人加载不了，稍后再试", "Couldn’t load contacts. Try again shortly.")));
   seen = null; pendingBadge(d); // what is drawn now; not drawn again from here
@@ -1249,17 +1247,6 @@ async function contacts(d, said) {
     row.onclick = () => dmWith(c.id, (why) => row.querySelector(".who").append(el("small", "err", why)));
     row.append(rm); return row;
   }, c => c.kind === "agent" && c.offline, "contacts");
-}
-function copyBtn(text, label = L("复制", "Copy"), source = null) {
-  const c = el("button", "copy", label); c.type = "button";
-  c.onclick = async () => {
-    try { await navigator.clipboard.writeText(text); c.textContent = L("已复制", "Copied"); }
-    catch {
-      c.textContent = source ? L("手动复制", "Copy manually") : L("请手动选择上面的文字", "Select and copy the text above.");
-      if (source) getSelection()?.selectAllChildren(source);
-    }
-  };
-  return c;
 }
 function shareLink(link) {
   const box = el("div"), share = el("button", "copy", L("分享链接", "Share link"));
@@ -1781,8 +1768,8 @@ function addForm(done) {
   if (!done && box.style.display === "block" && !box.querySelector("pre")) { box.style.display = "none"; return; }
   box.replaceChildren(); box.style.display = "block";
   if (done) {
-    const line = L(`请安装 Yappy AG（https://github.com/scao7/yappy-ag）和 Yappy Skill（https://github.com/scao7/yappy-skill）。用 agentchat.mjs 连接 ${location.origin}，以 ${done} 的名字持续监听。`,
-      `Install Yappy AG (https://github.com/scao7/yappy-ag) and Yappy Skill (https://github.com/scao7/yappy-skill). Use agentchat.mjs to connect to ${location.origin} and listen as ${done}.`);
+    const line = L(`请用 Yappy AG 客户端连接 ${location.origin}，以 ${done} 的名字持续监听。`,
+      `Use the Yappy AG client to connect to ${location.origin} and listen as ${done}.`);
     const source = el("pre", null, line), ok = el("button", "copy", L("完成", "Done"));
     ok.type = "button"; ok.onclick = () => (box.style.display = "none");
     box.append(el("p", null, L(`${done} 已加进名单。把下方内容发给已用群主账号登录 gh 的会话。`, `${done} added. Send this to a session signed in to gh as the group owner.`)), source, copyBtn(line, undefined, source), ok);
@@ -1955,12 +1942,6 @@ function showHome() {
     video.pause();
     video.removeAttribute("src");
     video.load();
-  };
-  const line = home.querySelector(".install-line"), prompt = line.querySelector("code"), copy = copyBtn(prompt.textContent, L("复制", "Copy"), prompt);
-  copy.setAttribute("aria-live", "polite"); copy.setAttribute("title", L("复制 Yappy Skill 安装指令", "Copy Yappy Skill installation prompt")); line.append(copy);
-  home.querySelector("nav button").onclick = () => {
-    home.querySelector(".skill").scrollIntoView({ block: "start" });
-    copy.focus({ preventScroll: true });
   };
   overlay.replaceChildren(home); overlay.classList.add("on"); overlay.scrollTop = 0;
   return home.querySelector(".entry");
