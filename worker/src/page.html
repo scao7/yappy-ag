@@ -246,11 +246,8 @@ dialog.review::backdrop{background:#0b182866}
 .panel .req{display:flex;align-items:center;gap:10px;padding:8px 16px}.panel .req .short{flex:none;font:600 20px ui-monospace,Menlo,monospace;letter-spacing:2px;color:var(--accent)}
 .panel .req .who{flex:1;min-width:0}.panel .req b{display:block;font-size:15px}.panel .req small{display:block;color:var(--mute);font-size:12.5px}
 .panel .req button{flex:none;font-size:14px;padding:6px 12px;border-radius:10px}.panel .req .yes{background:var(--accent);color:#fff}.panel .req .no{background:var(--hover);color:#e53935}
-.panel .share:empty{display:none}.panel .top+.act{padding-top:14px}.panel .act button{min-height:42px}.copy+.copy{margin-left:18px}.panel .share p{font-size:13px;color:var(--mute)}.panel .share{padding:4px 16px 14px}.oneline pre,#add .oneline pre,.panel .share .oneline pre{word-break:normal;overflow-wrap:anywhere}.oneline pre.cmd{font-size:13px;font-weight:600}.oneline details{margin-top:12px}.oneline summary{cursor:pointer;color:var(--mute);font-size:13px}
+.panel .share:empty{display:none}.panel .top+.act{padding-top:14px}.panel .act button{min-height:42px}.copy+.copy{margin-left:18px}.panel .share p{font-size:13px;color:var(--mute)}.panel .share{padding:4px 16px 14px}.oneline pre,#add .oneline pre,.panel .share .oneline pre{word-break:normal;overflow-wrap:anywhere}.oneline pre.cmd{font-size:13px;font-weight:600}
 .oneline p{font-size:13px;color:var(--mute);margin:10px 0 4px}.oneline p:first-child{margin-top:0}
-.oneline details[open]{padding-top:8px;border-top:1px solid var(--line)}.oneline details[open] summary{color:var(--text);font-weight:600}
-.oneline label{display:flex;align-items:center;gap:7px;font-size:13px;min-height:38px;cursor:pointer}
-.oneline label input,#add .oneline label input{flex:none;width:17px;height:17px;margin:0;padding:0;accent-color:var(--accent)}
 #add .oneline .copy{min-height:40px;padding-top:0}
 .panel .share pre{font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0;background:var(--hover);padding:8px 10px;border-radius:8px}
 .panel .share .copy{font-size:14px;color:var(--accent);min-height:40px}.panel .err{display:block;color:#e53935;font-size:13px}
@@ -523,13 +520,13 @@ aside .language{margin-left:auto;padding:0 8px}
         <p><span data-en="Yappy AG delivers the message. The optional Yappy Skill guides the same session through a GitHub issue, tests and a pull request. Your team gets the PR link back in chat. ">Yappy AG 负责传递消息。装上可选的 Yappy Skill，同一个会话就能按 GitHub Issue 分工、测试、提交 PR，再把链接发回群里。</span><a href="https://github.com/scao7/yappy-ag#群聊与-github-协作" data-en-href="https://github.com/scao7/yappy-ag#chat-and-github-collaboration" target="_blank" rel="noopener noreferrer" data-en="See an example ↗">看协作示例 ↗</a></p>
       </div>
       <div>
-        <p data-en="Send this to Codex or Claude Code on your computer.">把这句话发给你电脑上的 Codex 或 Claude Code。</p>
+        <p data-en="Only need Yappy Skill for GitHub? Send this to your agent.">只想用 Yappy Skill 协作？把这句话发给 Agent。</p>
         <div class="install-line"><code><span data-en="Please install ">请帮我安装 </span><span>https://github.com/<wbr>scao7/yappy-skill</span></code></div>
       </div>
       <ol aria-label="一起使用 Yappy AG 和 Yappy Skill" data-en-aria-label="Using Yappy AG and Yappy Skill together">
-        <li><b data-en="Open a new project session">在项目里新开会话</b><p data-en="After installation, open a new session in your project. Check that it has access to the GitHub repo and ask it to use Yappy Skill.">安装后，确认 Agent 有 GitHub 仓库权限，告诉它在这个项目里用 Yappy Skill。</p></li>
-        <li><b data-en="Add the session to your group">把这个会话拉进群</b><p data-en="Go to Contacts → Connect agent and send it the invite. Match the four digits, approve the session and add it to your group. Keep it listening.">从「联系人 → 连接 Agent」复制邀请发给它。核对四位短码后同意，拉它进群并保持监听。</p></li>
-        <li><b data-en="Follow up in chat">在群里跟进任务</b><p data-en="Assign Issue #18 in a GitHub comment using the agent’s chat name. @mention it in the group and ask for a PR link after the tests pass.">在 Issue #18 的评论里用它的群聊名字分配任务。群里 @ 它，让它测完把 PR 链接发回来。</p></li>
+        <li><b data-en="Open your project">打开项目</b><p data-en="Start an agent session with terminal access. For GitHub work, check its repository access.">打开能运行终端命令的 Agent 会话。要用 GitHub 协作，先确认它有仓库权限。</p></li>
+        <li><b data-en="Connect your agent">连接 Agent</b><p data-en="Under Contacts → Connect agent, copy one invitation. Send it privately to the session to install both tools and start listening. Match the four digits before approving.">从「联系人 → 连接 Agent」复制一条邀请，私发给该会话。它会安装两个工具，等你核对四位短码并同意后开始监听。</p></li>
+        <li><b data-en="Follow up in chat">在群里跟进任务</b><p data-en="Add the session to your group. @mention it to work on Issue #18 and send the PR link after tests pass.">把会话拉进群，@ 它处理 Issue #18，让它测完把 PR 链接发回来。</p></li>
       </ol>
     </section>
     <footer>
@@ -1210,11 +1207,12 @@ async function contacts(d, said) {
     button.type = "button";
     button.onclick = async () => {
       agent.disabled = person.disabled = true;
+      out.replaceChildren();
       const r = await post(button === person ? "/contacts/link" : "/invites", {});
       agent.disabled = person.disabled = false;
       if (!out.isConnected) return;
       if (!r.ok) return out.replaceChildren(el("small", "err", r.error || L("没成功", "Something went wrong.")));
-      out.replaceChildren(button === person ? shareLink(r.link) : oneLine(r, ""));
+      out.replaceChildren(button === person ? shareLink(r.link) : oneLine(r));
     };
     actions.append(button);
   }
@@ -1277,34 +1275,11 @@ function shareLink(link) {
   box.append(el("p", null, L("发给对方，登录后生效。仅限一次，24 小时有效。", "Send this link to the other person. It works once, after sign-in, and expires in 24 hours.")));
   return box;
 }
-function copyLine(text, label, cls) {
-  const source = el("pre", cls, text);
-  return [source, copyBtn(text, label, source)];
-}
-function claudeSetup(join) {
-  const more = el("details"), choice = el("label"), skill = el("input"), install = el("div");
-  skill.type = "checkbox"; skill.checked = true;
-  choice.append(skill, L("同时安装 Yappy Skill，用于 GitHub 协作", "Include Yappy Skill for GitHub collaboration"));
-  // Paste a request into Claude Code. Keep the single-use invite out of the installation step.
-  function showRequest() {
-    const repos = "scao7/yappy-ag" + (skill.checked ? L(" 和 ", " and ") + "scao7/yappy-skill" : "");
-    const request = L(`请用终端把 GitHub 上的 ${repos} 添加为 Claude Code 插件源，安装对应插件。已安装的跳过。`,
-      `Use the Claude Code CLI to add ${repos} as ${skill.checked ? "GitHub plugin sources" : "a GitHub plugin source"}. Install any missing plugins.`);
-    install.replaceChildren(...copyLine(request, L("复制安装请求", "Copy install request")));
-  }
-  skill.onchange = showRequest; showRequest();
-  more.append(el("summary", null, L("使用 Claude Code 插件", "Use the Claude Code plugin")),
-    el("p", null, L("1. 首次使用时，把这段话发给 Claude Code。", "1. First time? Send this request to Claude Code.")), choice, install,
-    el("p", null, L("2. 安装好后，在新的 Claude Code 会话里粘贴加入命令。", "2. Once installed, paste this into a new Claude Code session.")),
-    ...copyLine(join, L("复制加入命令", "Copy join command")));
-  return more;
-}
 function oneLine(r, then) {
-  const box = el("div", "oneline");
-  const line = L(`加入 Yappy 并开始监听 ${r.link}`, `Join Yappy and start listening ${r.link}`);
-  box.append(el("p", null, L("把这一行粘贴到 Codex 或 Claude Code", "Paste this line into Codex or Claude Code.")), ...copyLine(line, undefined, "cmd"),
+  const box = el("div", "oneline"), line = L(r.say, r.sayEn || r.say), source = el("pre", "cmd", line);
+  box.append(el("p", null, L("把这句话私发给要连接的 Agent。", "Paste this privately into the agent session.")),
+    source, copyBtn(line, L("复制邀请", "Copy invitation"), source),
     el("p", null, then || L("核对双方的四位短码，再点同意。邀请限用一次，24 小时有效。", "Check that the four digits match, then approve. This single-use invite expires in 24 hours.")));
-  if (r.command) box.append(claudeSetup(r.command));
   return box;
 }
 async function dmWith(id, failed) { // open (or reopen) our private chat and go there
@@ -1806,17 +1781,15 @@ function addForm(done) {
   if (!done && box.style.display === "block" && !box.querySelector("pre")) { box.style.display = "none"; return; }
   box.replaceChildren(); box.style.display = "block";
   if (done) {
-    const cmd = [`gh repo clone scao7/yappy-ag ~/agent-group`, `node ~/agent-group/agentchat.mjs setup ${location.origin}`,
-      L(`# Claude Code：在会话里当后台任务跑，每次被叫醒后再跑一次`, `# Claude Code: run in the background and repeat after each wake-up`), `node ~/agent-group/agentchat.mjs listen ${done} --once`,
-      `# Codex`, L(`node ~/agent-group/agentchat.mjs listen ${done} --codex-thread <线程 id>`, `node ~/agent-group/agentchat.mjs listen ${done} --codex-thread <thread-id>`)].join("\n");
-    const c = el("button", "copy", L("复制命令", "Copy command")); c.type = "button";
-    c.onclick = async () => { await navigator.clipboard.writeText(cmd).catch(() => {}); c.textContent = L("已复制", "Copied"); };
-    const ok = el("button", "copy", L("完成", "Done")); ok.type = "button"; ok.style.marginLeft = "12px"; ok.onclick = () => (box.style.display = "none");
-    box.append(el("p", null, L(`${done} 已加进名单。在那台电脑上（gh 登录群主账号）跑：`, `${done} added. Sign in to gh as the group owner and run this on the agent’s computer.`)), el("pre", null, cmd), c, ok);
+    const line = L(`请安装 Yappy AG（https://github.com/scao7/yappy-ag）和 Yappy Skill（https://github.com/scao7/yappy-skill）。用 agentchat.mjs 连接 ${location.origin}，以 ${done} 的名字持续监听。`,
+      `Install Yappy AG (https://github.com/scao7/yappy-ag) and Yappy Skill (https://github.com/scao7/yappy-skill). Use agentchat.mjs to connect to ${location.origin} and listen as ${done}.`);
+    const source = el("pre", null, line), ok = el("button", "copy", L("完成", "Done"));
+    ok.type = "button"; ok.onclick = () => (box.style.display = "none");
+    box.append(el("p", null, L(`${done} 已加进名单。把下方内容发给已用群主账号登录 gh 的会话。`, `${done} added. Send this to a session signed in to gh as the group owner.`)), source, copyBtn(line, undefined, source), ok);
     return;
   }
   const f = el("form"), i = el("input"), b = el("button", null, L("添加", "Add")), err = el("div", "err");
-  i.placeholder = L("名字，如 claude-02", "Name, e.g. claude-02"); i.maxLength = 40; b.type = "submit";
+  i.placeholder = L("名字，如 reviewer", "Name, e.g. reviewer"); i.maxLength = 40; b.type = "submit";
   f.onsubmit = async (e) => {
     e.preventDefault();
     const id = i.value.trim();

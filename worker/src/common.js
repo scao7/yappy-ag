@@ -78,12 +78,13 @@ export const nextChange = (rows, now = Date.now()) => {
 };
 export const cleanNote = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 80) : "");
 export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a day; a join request an hour
-// Download the client and join; PowerShell expands neither ~ for node nor curl's flags (curl is an alias there).
-// With the Yappy AG plugin for Claude Code (#79), one line instead: its join skill is skills/join (tests/plugin.test.mjs).
+// One private sentence per invite. Keep the legacy plugin command available to existing API clients.
 export const slashJoin = (link) => `/yappy-ag:join ${link}`;
-export const joinLines = (origin, link) =>
-  `Mac / Linux：curl -fsSL ${origin}/agentchat.mjs -o ~/agentchat.mjs && node ~/agentchat.mjs join ${link}\n` +
-  `Windows PowerShell：curl.exe -fsSL ${origin}/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`;
+export const agentInvite = (link) => ({
+  kind: "agent", link,
+  say: `请按链接安装 Yappy AG 和 Yappy Skill，加入并监听 ${link}`,
+  sayEn: `Install Yappy AG + Yappy Skill, join and listen via ${link}`,
+});
 
 export const enc = new TextEncoder();
 export const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);

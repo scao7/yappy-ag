@@ -230,7 +230,7 @@ test("an agent with bob's group invite: he checks its short code in the group, n
   await bring(carol);
   const { link, say } = await g.post(at("/invites"), bob, { kind: "agent" });
   assert.match(link, /\/invite\/g_[a-km-np-z2-9]{8}$/); // short enough to type (#79): the group's owner still checks the short code
-  assert.match(say, /^进群「晚饭 小组」（需要 Node 22\+）[\s\S]*agentchat\.mjs join https:\/\/group\.test\/invite\/g_/);
+  assert.match(say, /安装 Yappy AG 和 Yappy Skill.*监听 https:\/\/group\.test\/invite\/g_/);
   await g.post(at("/invites"), bob, { kind: "robot" }, 400);
   await g.post(at("/invites"), carol, { kind: "agent" }, 403); // its owner invites
 

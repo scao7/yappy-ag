@@ -596,10 +596,10 @@ test("in private, its person's answer to a card rings no one: the gate hook is w
   assert.deepEqual(out.split("\n").map(l => l.match(/private message #(\d+)/)[1]), ["3"]);
 });
 
-test("join offers an account's agent the hooks too: its cards go to its person", t => {
+test("join offers the hooks inside the active Claude Code session", t => {
   const { home, exec } = sandbox(t);
   mkdirSync(join(home, ".claude"));
-  const r = exec(["join", "https://group.test/invite/c_0123", "claude-mac-01"], { env: { TEST_JOIN: "approved" } });
+  const r = exec(["join", "https://group.test/invite/c_0123", "claude-mac-01"], { env: { TEST_JOIN: "approved", CLAUDE_CODE_SESSION_ID: "session-allowed" } });
   assert.match(r.stdout, /账号的 agent 的卡发在它和主人的私聊里由主人点[\s\S]*没有改。要装，请你自己运行/);
 });
 
@@ -681,7 +681,23 @@ test("default names come from the native thread; two equal suffixes get distinct
   assert.equal(readFileSync(join(dir, "thread-codex-" + os + "-123abc"), "utf8"), "codex:" + codex);
   assert.ok(add("CODEX_THREAD_ID", "thread-00000000-bbbb-123abc").includes("listen codex-" + os + "-bbbb123abc --background\n"));
   assert.ok(add("CLAUDE_CODE_SESSION_ID", claude).includes("listen claude-" + os + "-987def --once"));
-  assert.match(exec(["join", link]).stderr, /会话 ID/);
+});
+
+test("an agent with only a terminal joins on the first try and gets its own listener command", t => {
+  const { home, dir, exec } = sandbox(t);
+  mkdirSync(join(home, ".claude")); // another client on this computer is unrelated
+  const names = new Set();
+  for (const code of ["c_1234", "g_2345"]) {
+    const r = exec(["join", "https://group.test/invite/" + code], { env: { TEST_JOIN: "approved" } });
+    assert.equal(r.status, 0, r.stderr);
+    const match = r.stdout.match(/node ".+agentchat\.mjs" listen (agent-[a-z0-9]+-[a-f0-9]{6,10}) --once$/m);
+    assert.ok(match);
+    assert.ok(existsSync(join(dir, "session-" + match[1])));
+    names.add(match[1]);
+    assert.doesNotMatch(r.stdout, /Claude|Codex|install-hooks|--codex-thread|--background/);
+  }
+  assert.equal(names.size, 2);
+  assert.ok(!existsSync(join(home, ".claude", "settings.json")));
 });
 
 test("listen uses the active Codex thread without copying an ID or waking a different window", t => {

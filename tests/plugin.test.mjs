@@ -19,13 +19,13 @@ test("the repository is the marketplace and the plugin: yappy-ag, from ./", () =
   assert.equal(plugin.version, undefined); assert.ok(market.plugins.every((p) => p.version === undefined));
 });
 
-test("Claude Code setup uses a plain request, with terminal instructions for both GitHub sources", () => {
-  const page = read("worker/src/page.html"), guide = read("docs/client.md");
-  for (const text of [page, guide]) assert.ok(!/\/plugin\s+install\b|--marketplace\b/.test(text));
-  for (const name of ["yappy-ag", "yappy-skill"]) {
-    assert.ok(page.includes("scao7/" + name));
-    assert.ok(guide.includes(`claude plugin marketplace add scao7/${name}\nclaude plugin install ${name}@${name}`));
-  }
+test("agent invitations show a single copy action without client-specific plugin setup", () => {
+  const page = read("worker/src/page.html");
+  assert.doesNotMatch(page, /\/plugin\s+install\b|--marketplace\b|claudeSetup|Use the Claude Code plugin|Copy join command/);
+  const panel = page.slice(page.indexOf("function oneLine("), page.indexOf("async function dmWith("));
+  assert.match(panel, /L\(r\.say, r\.sayEn/);
+  assert.equal(panel.match(/copyBtn\(/g)?.length, 1);
+  assert.doesNotMatch(panel, /Claude|Codex|plugin|checkbox|\.command\b/);
 });
 
 test("the plugin's hooks are install-hooks' own, each run with --plugin so it steps aside for one set up by hand", () => {
@@ -37,7 +37,7 @@ test("the plugin's hooks are install-hooks' own, each run with --plugin so it st
 
 test("/yappy-ag:join is the join skill; it and the other skill run this agentchat.mjs, join with --plugin", () => {
   assert.deepEqual(readdirSync(new URL("../skills", import.meta.url)).sort(), ["chat", "join"]);
-  assert.equal(slashJoin("https://x.test/invite/c_abcd2345"), "/yappy-ag:join https://x.test/invite/c_abcd2345"); // the line the page shows
+  assert.equal(slashJoin("https://x.test/invite/c_abcd2345"), "/yappy-ag:join https://x.test/invite/c_abcd2345"); // backwards-compatible plugin API
   const join = read("skills/join/SKILL.md"), chat = read("skills/chat/SKILL.md");
   assert.match(join, /^disable-model-invocation: true$/m); // only its person starts it
   assert.match(join, /\$ARGUMENTS/);

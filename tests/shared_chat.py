@@ -717,36 +717,33 @@ def check_home(browser, errors):
     print("PASS mobile homepage, invite, Skill guide, copy and manual fallback", flush=True)
 
 
-def check_plugin_invite(page, area, kind):
+def check_agent_invite(page, area, kind):
     panel = page.locator(area + " .oneline")
     line = panel.locator("pre.cmd").inner_text()
-    url = re.search(re.escape(BASE) + rf"/invite/{kind}_\w+", line).group()
-    steps = panel.locator("details")
-    steps.locator("summary").click()
+    url = re.search(re.escape(BASE) + rf"/invite/{kind}_\w+$", line).group()
+    assert len(line.splitlines()) == 1 and len(line) < 100 and line.count("http") == 1
+    assert "Yappy AG" in line and "Yappy Skill" in line
+    assert not re.search(r"Claude|Codex|marketplace|plugin|^/", panel.inner_text(), re.I)
+    assert not panel.locator("details, input, select").count()
+    copy = panel.get_by_role("button")
+    assert copy.count() == 1
+    if page.locator("html").get_attribute("lang") == "zh":
+        assert "安装" in line and "监听" in line and copy.inner_text() == "复制邀请"
+    else:
+        assert "Install" in line and "listen" in line and copy.inner_text() == "Copy invitation"
+    assert panel.evaluate("e => e.scrollWidth <= e.clientWidth")
     page.evaluate("() => { navigator.clipboard.writeText = async text => { window.copied = text } }")
     try:
-        toggle = steps.get_by_role("checkbox")
-        assert toggle.is_checked()
-        for both in (True, False):
-            toggle.set_checked(both)
-            request = steps.locator("pre").first.inner_text()
-            assert not request.startswith("/") and "marketplace" not in request.lower()
-            assert "scao7/yappy-ag" in request and ("scao7/yappy-skill" in request) == both
-            assert "/invite/" not in request and len(request.splitlines()) == 1
-            steps.locator(".copy").first.click()
-            assert page.evaluate("window.copied") == request
-            assert steps.evaluate("e => e.scrollWidth <= e.clientWidth")
-        steps.locator(".copy").last.click()
-        assert page.evaluate("window.copied") == "/yappy-ag:join " + url
+        copy.click()
+        assert page.evaluate("window.copied") == line
         page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
-        steps.locator(".copy").first.click()
-        assert page.evaluate("getSelection().toString()") == steps.locator("pre").first.inner_text()
-        steps.locator("summary").click()
-        panel.locator(".copy").first.click()
+        copy.click()
         assert page.evaluate("getSelection().toString()") == line
     finally:
         page.evaluate("() => { delete navigator.clipboard.writeText; delete window.copied }")
-    return line
+    guide = page.request.get(url).text()
+    assert "node agentchat.mjs join " + url in guide and "yappy-skill/SKILL.md" in guide
+    return url
 
 
 def run(browser, home):
@@ -758,7 +755,7 @@ def run(browser, home):
     alice.locator("#prof input").first.fill("协作测试")
     alice.locator("#prof form button").click()
     alice.locator('#members .add:has-text("邀请新 Agent")').click()
-    check_plugin_invite(alice, "#add", "g")
+    check_agent_invite(alice, "#add", "g")
     alice.locator('#members .add:has-text("邀请人")').click()
     assert not alice.locator("#add .oneline").count()
     link = alice.locator("#add pre").first.inner_text()
@@ -809,10 +806,8 @@ def run(browser, home):
     switch_language(alice, "en")
     open_contacts(alice)
     alice.locator('#prof .act button:has-text("Connect agent")').click()
-    line = check_plugin_invite(alice, "#prof", "c")
-    print("PASS Claude Code setup and private join are separate in both invite panels", flush=True)
-    assert line.startswith("Join Yappy and start listening ") and len(line.splitlines()) == 1 and len(line) < 100
-    invite = re.search(re.escape(BASE) + r"/invite/c_\w+", line).group()
+    invite = check_agent_invite(alice, "#prof", "c")
+    print("PASS one setup and listen invitation for all agents in both languages and panels", flush=True)
     with running("join", invite) as child:
         code = alice.locator("#prof .req .short").inner_text()
         assert re.fullmatch(r"\d{4}", code)
