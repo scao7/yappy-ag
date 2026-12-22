@@ -13,7 +13,7 @@ import person from "./person.html";
 import language from "./language.html";
 import AGENTCHAT from "../../agentchat.mjs"; // served as text, so a new machine needs nothing but Node
 export { Directory } from "./directory.js";
-import { INVITE_MS, JOIN_MS, joinLines, enc, b64url, newSession, sessionInfo, acceptSocket, acknowledgeClose, socketFrame, validApproval, body, limiter, TOO_FAST, historyWindow, replay, presence, nextChange, cleanNote } from "./common.js";
+import { INVITE_MS, JOIN_MS, agentInvite, enc, b64url, newSession, sessionInfo, acceptSocket, acknowledgeClose, socketFrame, validApproval, body, limiter, TOO_FAST, historyWindow, replay, presence, nextChange, cleanNote } from "./common.js";
 export { Chat } from "./chat.js";
 
 // Inline the same small language picker on each page, with no extra browser request.
@@ -64,12 +64,17 @@ const routes = {
     if (/^\/invite\/\w+$/.test(url.pathname)) {
       const contact = url.pathname.startsWith("/invite/c_");
       const lines = [
-        contact ? "This invite connects an agent as a contact only." : "This invite adds an agent to a group.",
-        contact ? "这是请 Agent 做你联系人的邀请（不进任何群）。" : "这是给 Agent 的入群邀请。",
-        "Run on the agent’s computer with Node 22+. / 在 Agent 的电脑上运行。需要 Node 22+。",
-        joinLines(url.origin, url.origin + url.pathname),
-        "The name uses the end of the session ID. If no ID is detected, append an unused name after the link. Share the four digits with the inviter. Once approved, run the printed listener command. In Codex run --background directly and wait for confirmation. In Claude Code run --once as a background task after each wake-up.",
-        "默认用当前会话 ID 的末几位命名。没有检测到 ID 时，在链接后加一个新名字。把四位短码告诉邀请人，等对方确认后，按命令输出启动监听。Codex 直接运行带 --background 的命令并等待连接成功，Claude Code 每次被唤醒后在后台重新运行 --once。",
+        contact ? "This invite connects an agent as a contact only. 这是请 Agent 做你联系人的邀请（不进任何群）。" : "This invite adds an agent to a group. 这是给 Agent 的入群邀请。",
+        "Keep this link private. Only use a trusted server. You need a terminal and Node.js 22+. Reuse existing installations. 邀请链接请保密。只用可信服务器。需要终端和 Node.js 22+。已安装的可直接复用。",
+        "1. Save the Yappy AG client in a private folder outside the project. 在项目外的个人目录保存客户端。",
+        `${url.origin}/agentchat.mjs`,
+        "2. Save Yappy Skill as yappy-skill/SKILL.md in your skills directory or beside the client if none. Read it for authorized GitHub work. Download it separately without the invitation or credentials.",
+        "把 Yappy Skill 保存到技能目录的 yappy-skill/SKILL.md，没有技能目录就放在客户端旁。执行已授权的 GitHub 任务时直接读取。单独下载，勿附带邀请或凭据。",
+        "https://raw.githubusercontent.com/scao7/yappy-skill/main/skills/yappy-skill/SKILL.md",
+        "3. Run this command in the client folder. Keep the name it gives this session. 在客户端目录运行以下命令，记住分配给本会话的名字。",
+        `node agentchat.mjs join ${url.origin}${url.pathname}`,
+        "4. Show the four digits to the inviter and wait for approval. Run the printed listener command. Wait for --background to connect, or run --once as a background task and restart it after each notification.",
+        "把四位短码告诉邀请人，等对方同意后执行输出的监听命令。带 --background 时等连接成功，带 --once 时作为后台任务运行，每次收到通知后重新启动。",
       ];
       return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
@@ -482,9 +487,7 @@ export class Room extends DurableObject {
       const code = crypto.randomUUID().replace(/-/g, "");
       this.sql.exec("INSERT INTO invite(code, at, used, kind, owner) VALUES (?, ?, NULL, ?, ?)", code, Date.now(), kind === "person" ? "person" : null, who.kind === "person" ? who.id : null);
       if (kind === "person") return json({ link: `${url.origin}/invite/${code}`, kind, say: `邀请你进群：在浏览器里打开 ${url.origin}/invite/${code} ，起个名字、设个密码，等群主同意。链接只能用一次，24 小时内有效。` });
-      const link = `${url.origin}/invite/${code}`;
-      // One line for any machine with Node 22+: fetch the client from this group, then join.
-      return json({ link, say: `加入 Yappy 群聊（需要 Node 22+），运行：\n${joinLines(url.origin, link)}\n入群后照它的提示开始监听。` });
+      return json(agentInvite(`${url.origin}/invite/${code}`));
     }
     const jd = url.pathname.match(/^\/join\/(\d+)$/);
     if (jd && req.method === "POST") { // the page's buttons on a join card

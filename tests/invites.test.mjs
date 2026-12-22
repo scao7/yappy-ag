@@ -132,9 +132,41 @@ test("a machine with only Node joins from the invite: the group serves the clien
   assert.equal(script.status, 200);
   const { readFileSync } = await import("node:fs");
   assert.equal(await script.text(), readFileSync(new URL("../agentchat.mjs", import.meta.url), "utf8"));
-  assert.ok(say.includes("https://group.test/agentchat.mjs"), say);
-  assert.ok(say.includes(`node ~/agentchat.mjs join ${link}`), say); // Mac / Linux
-  assert.ok(say.includes(`curl.exe -fsSL https://group.test/agentchat.mjs -o $HOME/agentchat.mjs; node $HOME/agentchat.mjs join ${link}`), say); // PowerShell
-  const browser = await (await g.page(new URL(link).pathname)).text(); // the link opened in a browser
+  assert.ok(say.includes("Yappy AG") && say.includes("Yappy Skill") && say.endsWith(link));
+  const browser = await (await g.page(new URL(link).pathname)).text();
   assert.ok(browser.includes("https://group.test/agentchat.mjs") && browser.includes(`join ${link}`), browser);
+});
+
+test("one private request installs chat and the GitHub skill in the current agent session", async t => {
+  const g = group(t);
+  const me = await g.user("alex@example.com", "Alex");
+  const groupInfo = await g.post("/chats/group", me, { name: "Private title" });
+  const paths = ["/invites", `/g/${groupInfo.id}/invites`];
+  for (const path of paths) {
+    const { link, say, sayEn } = await g.post(path, me, { kind: "agent" });
+    for (const line of [say, sayEn]) {
+      assert.ok(line.endsWith(link) && line.length < 100);
+      assert.match(line, /Yappy AG.*Yappy Skill/);
+      assert.doesNotMatch(line, /\n|^\/|Claude|Codex|plugin|marketplace|Alex|Private title/i);
+      assert.equal(line.split("https://").length, 2);
+    }
+    assert.match(say, /安装.*监听/);
+    assert.match(sayEn, /Install.*listen/);
+    const url = new URL(link);
+    const response = await g.page(url.pathname + "?ignored=drop-this");
+    assert.match(response.headers.get("content-type"), /text\/plain/);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    const guide = await response.text();
+    assert.doesNotMatch(guide, /Claude|Codex|plugin|marketplace|Alex|Private title|drop-this/i);
+    const commands = guide.split("\n").filter(l => l.startsWith("node "));
+    assert.deepEqual(commands, ["node agentchat.mjs join " + link]);
+    assert.equal(guide.split(url.pathname).length, 2);
+    assert.deepEqual(guide.split("\n").filter(l => l.startsWith("https://")), [
+      url.origin + "/agentchat.mjs",
+      "https://raw.githubusercontent.com/scao7/yappy-skill/main/skills/yappy-skill/SKILL.md",
+    ]);
+    assert.match(guide, /name it gives this session/);
+    assert.match(guide, /four digits.*--background.*--once/);
+    assert.match(guide, /四位短码.*监听/);
+  }
 });

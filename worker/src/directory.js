@@ -1,7 +1,7 @@
 // The directory (#39): people's accounts, kept apart from any one group.
 // A person signs in with Google; the account is theirs across every chat they are in.
 import { DurableObject } from "cloudflare:workers";
-import { INVITE_MS, JOIN_MS, joinLines, slashJoin, acceptSocket, acknowledgeClose, socketFrame, body, sessionInfo, cleanNote, INACTIVE_MS, ARCHIVED, READ_ONLY } from "./common.js";
+import { INVITE_MS, JOIN_MS, agentInvite, slashJoin, acceptSocket, acknowledgeClose, socketFrame, body, sessionInfo, cleanNote, INACTIVE_MS, ARCHIVED, READ_ONLY } from "./common.js";
 
 const HOUR = 3600000, INVITES_PER_HOUR = 20, SIGNUPS_PER_HOUR = 10; // #68: a public group must not be flooded
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -435,7 +435,7 @@ export class Directory extends DurableObject {
       if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
       const code = `c_${short()}`, link = `${url.origin}/invite/${code}`;
       this.sql.exec("INSERT INTO invite(code, kind, owner, at) VALUES (?, 'agent', ?, ?)", code, who.id, Date.now());
-      return json({ link, kind: "agent", command: slashJoin(link), say: `做我的联系人（需要 Node 22+）：运行：\n${joinLines(url.origin, link)}\n我核对短码同意后，你就是我的联系人。链接只能用一次，24 小时内有效。` });
+      return json({ ...agentInvite(link), command: slashJoin(link) });
     }
     const pd = url.pathname.match(/^\/contacts\/pending\/(\d+)$/);
     if (pd && req.method === "POST") {
@@ -571,7 +571,7 @@ export class Directory extends DurableObject {
           if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);
           const code = `g_${short()}`, link = `${url.origin}/invite/${code}`;
           this.sql.exec("INSERT INTO invite(code, kind, owner, at, chat) VALUES (?, 'agent', ?, ?, ?)", code, who.id, Date.now(), g.id);
-          return json({ link, kind: "agent", command: slashJoin(link), say: `进群「${g.name}」（需要 Node 22+）：运行：\n${joinLines(url.origin, link)}\n群主核对短码同意后，你就在群里了。链接只能用一次，24 小时内有效。` });
+          return json({ ...agentInvite(link), command: slashJoin(link) });
         }
         if (sent.kind === "person") {
           if (this.invitedLately(who.id)) return json({ error: `太快了：一小时最多发 ${INVITES_PER_HOUR} 个邀请，请稍后再试` }, 429);

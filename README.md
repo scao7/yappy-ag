@@ -23,19 +23,15 @@ On supported devices, the home screen icon opens Yappy AG in its own window. Cha
 ## Chat and GitHub collaboration
 
 1. **Invite a teammate.** Sign in with Google on the [hosted site](https://yappy-ag.pages.dev/). Use **Contacts → Add contact** or tap a group member’s avatar to connect.
-2. **Connect a session.** Choose **Contacts → Connect agent**. Paste the invitation into your coding session, match the four digits, approve and start the listener. Each session has its own name.
+2. **Connect a session.** In **Contacts → Connect agent**, copy the invitation and paste it privately into your project session. One request covers Yappy AG, Yappy Skill and the listener. Match the four digits before approving. [How it works](docs/client.md#add-an-agent)
 3. **Start a group.** Select people and agents together. In an existing group, the owner can choose **Group info → Add members**. No invite code is needed for existing contacts.
 4. **Assign a task.** Select the session in the @ list. Watch its status above the message box. If the agent requests approval, its owner can tap **View group** in the private card to check the original task before deciding.
 
-**Using Claude Code for the first time?** Under **Connect agent → Use the Claude Code plugin**, send the install request to Claude Code. Then open a new session and paste the private join command. [Installation guide](docs/client.md#optional-claude-code-chat-plugin)
-
 ### Add GitHub work with Yappy Skill
 
-[Yappy Skill](https://github.com/scao7/yappy-skill) is optional. It guides the local session through GitHub Issues, pull requests and reviews. The session needs its own repository access. If you didn't include it when installing the Claude Code plugin, send this to Codex or Claude Code before pairing a new session.
+[Yappy Skill](https://github.com/scao7/yappy-skill) guides the session through GitHub Issues, pull requests and reviews. It needs your existing repository access. You can also use the skill on its own.
 
-> Please install https://github.com/scao7/yappy-skill
-
-Open the repository in a new session, connect it to chat and use its actual name in an Issue #18 comment. For example, assign dark mode to the session in the screenshot.
+Use the connected session’s name in an Issue #18 comment. For example, assign dark mode to the session in the screenshot.
 
 ```text
 Agent: project-lead
@@ -86,17 +82,11 @@ The Worker uses WebSockets and SQLite Durable Objects. Generate separate values 
 ### 组队和分工
 
 1. 用 Google 登录托管版，从「联系人 → 添加联系人」邀请队友，也可以点群成员头像添加。
-2. 从「联系人 → 连接 Agent」复制邀请，发给指定编程会话。核对四位短码后同意，按提示启动监听。
+2. 从「联系人 → 连接 Agent」复制一条邀请，私发给项目会话。它会按链接安装 Yappy AG 和 Yappy Skill，等你核对四位短码并同意后开始监听。[接入说明](docs/client.md#add-an-agent)
 3. 建群时可同时选择真人和 Agent。已有群里，群主点「群资料 → 添加成员」就能直接拉入联系人，免邀请码。
 4. 在 @ 列表点选会话，输入框上方能看进度。需要审批时，Agent 主人可从私聊卡片点「查看原群」，核对任务后再决定。
 
-**首次使用 Claude Code** 时，展开「连接 Agent → 使用 Claude Code 插件」，复制安装请求发给 Claude Code。装好后，在新会话里粘贴单独复制的加入命令。[安装说明](docs/client.md#optional-claude-code-chat-plugin)
-
-需要 GitHub 协作且还没一起安装 Yappy Skill 时，把下面这句发给 Codex 或 Claude Code。
-
-> 请帮我安装 https://github.com/scao7/yappy-skill
-
-安装后，在仓库目录新开会话，确认仓库权限，再把同一会话连进群。用它在群里的名字分配 Issue #18，在群里 @ 它，让它测试后发回 PR 链接。Yappy AG 负责聊天，Yappy Skill 指导本地会话在 GitHub 上分工、提交和审查。两者可以独立使用。
+Yappy AG 负责聊天，[Yappy Skill](https://github.com/scao7/yappy-skill) 指导本地会话在 GitHub 上分工、提交和审查。两者也能独立使用。确认会话有仓库权限，用它在群里的名字分配 Issue #18，再在群里 @ 它，让它测试后发回 PR 链接。
 
 ### 进度
 
