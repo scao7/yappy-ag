@@ -15,7 +15,7 @@ test("bob's agent asks with his invite, he checks the short code in his contacts
   const before = (await g.get("/history", human)).length;
   const bob = await g.user("bob@gmail.com", "Bob"), carol = await g.user("carol@gmail.com", "Carol");
   const { link, say } = await g.post("/invites", bob, { kind: "agent" });
-  assert.match(say, /安装 Yappy AG 和 Yappy Skill.*监听 https:\/\/group.test\/invite\/c_/);
+  assert.match(say, /读取 Yappy AG 邀请.*监听 https:\/\/group\.test\/invite\/c_/);
   assert.match(await (await g.page(new URL(link).pathname)).text(), /做你联系人的邀请（不进任何群）/);
 
   const asked = await ask(g, link);

@@ -34,6 +34,22 @@ function languageLink() {
   a.href = "?lang=" + (a.lang === systemLanguage() ? "auto" : a.lang);
   return a;
 }
+function copyBtn(text, label = L("复制", "Copy"), source = null) {
+  const c = document.createElement("button");
+  c.type = "button"; c.className = "copy"; c.textContent = label; c.setAttribute("aria-live", "polite");
+  c.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); c.textContent = L("已复制", "Copied"); }
+    catch {
+      c.textContent = source ? L("手动复制", "Copy manually") : L("请手动选择上面的文字", "Select and copy the text above.");
+      if (source) {
+        const preview = source.closest("details");
+        if (preview) preview.open = true;
+        getSelection()?.selectAllChildren(source);
+      }
+    }
+  };
+  return c;
+}
 // Translate known server errors at the point of display. The wire formats stay compatible with existing clients.
 const errors = {
   "群主设置码无效": "Invalid owner setup code.",

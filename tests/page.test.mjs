@@ -100,12 +100,29 @@ test("the chat example and the GitHub assignment in the linked guide use the sam
   }
 });
 
-test("home, sign-in and person invitations use the same inline language controls", async t => {
+test("setup is a public guide with manual downloads and no private invitation data", async t => {
+  const g = group(t);
+  const homepage = await (await g.page("/")).text();
+  assert.match(homepage, /href="\/install"/);
+  const res = await g.page("https://chat.example.org/install?ignore=private-value");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  assert.match(res.headers.get("content-security-policy"), /script-src 'nonce-/);
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  const guide = await res.text();
+  assert.match(guide, /href="\/agentchat\.mjs" download="agentchat\.mjs"/);
+  assert.ok(guide.includes('href="https://raw.githubusercontent.com/scao7/yappy-skill/main/skills/yappy-skill/SKILL.md"'));
+  for (const text of ["Install it yourself", "自己安装", "node --version", "node --check agentchat.mjs", "Copy for your agent", "复制给 Agent"])
+    assert.ok(guide.includes(text));
+  assert.doesNotMatch(guide, /private-value|\/invite[\/s]|agentchat\.mjs join |\/plugin install|yappy-ag\.pages\.dev|fetch\(/);
+});
+
+test("home, setup, sign-in and person invitations use the same inline language controls", async t => {
   const g = group(t);
   const { session } = await g.post("/human/setup", null, { password: "owner-password" });
   const { link } = await g.post("/invites", session, { kind: "person" });
   const language = readFileSync(new URL("../worker/src/language.html", import.meta.url), "utf8");
-  for (const path of ["/", "/contact/example", "/group/example", "/signin", new URL(link).pathname]) {
+  for (const path of ["/", "/install", "/contact/example", "/group/example", "/signin", new URL(link).pathname]) {
     const html = await (await g.page(path)).text();
     assert.ok(html.replaceAll(/<script nonce="[a-f0-9]{32}">/g, "<script>").includes(language));
     assert.ok(!html.includes("<!-- language -->"));

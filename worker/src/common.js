@@ -82,8 +82,8 @@ export const INVITE_MS = 24 * 3600000, JOIN_MS = 3600000; // an invite lasts a d
 export const slashJoin = (link) => `/yappy-ag:join ${link}`;
 export const agentInvite = (link) => ({
   kind: "agent", link,
-  say: `请按链接安装 Yappy AG 和 Yappy Skill，加入并监听 ${link}`,
-  sayEn: `Install Yappy AG + Yappy Skill, join and listen via ${link}`,
+  say: `请先读取 Yappy AG 邀请，申请加入，获批后开始监听 ${link}`,
+  sayEn: `Read this Yappy AG invite, then join and listen ${link}`,
 });
 
 export const enc = new TextEncoder();

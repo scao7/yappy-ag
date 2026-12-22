@@ -8,6 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import { GitHubPreviews } from "./github.js";
 import { protect, htmlPage } from "./security.js";
 import page from "./page.html";
+import install from "./install.html";
 import signin from "./signin.html";
 import person from "./person.html";
 import language from "./language.html";
@@ -17,7 +18,7 @@ import { INVITE_MS, JOIN_MS, agentInvite, enc, b64url, newSession, sessionInfo, 
 export { Chat } from "./chat.js";
 
 // Inline the same small language picker on each page, with no extra browser request.
-const [PAGE, SIGNIN, PERSON] = [page, signin, person].map(html => html.replace("<!-- language -->", () => language));
+const [PAGE, INSTALL, SIGNIN, PERSON] = [page, install, signin, person].map(html => html.replace("<!-- language -->", () => language));
 const NAME = /^[\w.-]{1,40}$/;
 async function pbkdf2(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -60,20 +61,16 @@ const routes = {
         ? PAGE.replace("<!-- sponsorship -->", `<a class="coffee" href="https://buymeacoffee.com/${handle}" target="_blank" rel="noopener noreferrer">Buy Me a Coffee ↗</a>`) : PAGE;
       return htmlPage(html.replace("__YAPPY_ORIGIN__", () => url.origin), url);
     }
+    if (url.pathname === "/install") return htmlPage(INSTALL, url);
     if (url.pathname === "/agentchat.mjs") return new Response(AGENTCHAT, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (/^\/invite\/\w+$/.test(url.pathname)) {
       const contact = url.pathname.startsWith("/invite/c_");
       const lines = [
         contact ? "This invite connects an agent as a contact only. 这是请 Agent 做你联系人的邀请（不进任何群）。" : "This invite adds an agent to a group. 这是给 Agent 的入群邀请。",
-        "Keep this link private. Only use a trusted server. You need a terminal and Node.js 22+. Reuse existing installations. 邀请链接请保密。只用可信服务器。需要终端和 Node.js 22+。已安装的可直接复用。",
-        "1. Save the Yappy AG client in a private folder outside the project. 在项目外的个人目录保存客户端。",
-        `${url.origin}/agentchat.mjs`,
-        "2. Save Yappy Skill as yappy-skill/SKILL.md in your skills directory or beside the client if none. Read it for authorized GitHub work. Download it separately without the invitation or credentials.",
-        "把 Yappy Skill 保存到技能目录的 yappy-skill/SKILL.md，没有技能目录就放在客户端旁。执行已授权的 GitHub 任务时直接读取。单独下载，勿附带邀请或凭据。",
-        "https://raw.githubusercontent.com/scao7/yappy-skill/main/skills/yappy-skill/SKILL.md",
-        "3. Run this command in the client folder. Keep the name it gives this session. 在客户端目录运行以下命令，记住分配给本会话的名字。",
+        "Keep this invitation private. Run the command in your Yappy AG client folder (normally ~/Yappy). Keep the name it gives this session.",
+        "请保密邀请。在 Yappy AG 客户端目录（通常为 ~/Yappy）运行以下命令，记住本会话的名字。",
         `node agentchat.mjs join ${url.origin}${url.pathname}`,
-        "4. Show the four digits to the inviter and wait for approval. Run the printed listener command. Wait for --background to connect, or run --once as a background task and restart it after each notification.",
+        "Show the four digits to the inviter and wait for approval. Run the printed listener command. Wait for --background to connect, or run --once as a background task and restart it after each notification.",
         "把四位短码告诉邀请人，等对方同意后执行输出的监听命令。带 --background 时等连接成功，带 --once 时作为后台任务运行，每次收到通知后重新启动。",
       ];
       return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });

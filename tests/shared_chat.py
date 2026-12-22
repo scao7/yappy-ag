@@ -680,20 +680,11 @@ def check_home(browser, errors):
     page.locator(".home .install-app").tap()
     assert "主屏幕" in page.locator(".home .install-help:visible").inner_text()
     assert page.locator(".home .brand").inner_text().strip() == "Yappy AG"
-    page.locator(".home nav button").tap()
-    assert page.locator(".home .skill-title").bounding_box()["y"] >= 0
     steps = page.locator(".home .skill li").all_inner_texts()
     assert len(steps) == 3 and "仓库权限" in steps[0] and "连接 Agent" in steps[1] and "PR 链接" in steps[2]
-    copy = page.locator(".home .copy")
-    copy.tap()
-    prompt = "请帮我安装 https://github.com/scao7/yappy-skill"
-    assert page.evaluate("window.copied") == prompt
     assert page.locator("#hello").evaluate("e => e.scrollWidth <= e.clientWidth")
     assert page.evaluate("localStorage.group") == "example"
-    page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
-    copy.tap()
-    assert "手动复制" in copy.inner_text()
-    assert page.evaluate("getSelection().toString()").replace("\n", "") == prompt
+    assert page.locator(".home .skill .guide").get_attribute("href") == "/install"
     page.locator(".home .language").tap()
     page.locator("html[lang=en] .home .entry .big").wait_for()
     assert page.locator(".home .language").inner_text() == "中文"
@@ -706,15 +697,42 @@ def check_home(browser, errors):
     page.locator(".home .install-app").tap()
     assert "Home Screen" in page.locator(".home .install-help:visible").inner_text()
     assert page.locator(".home .skill p a").get_attribute("href").endswith("#chat-and-github-collaboration")
-    page.locator(".home .copy").tap()
-    assert page.evaluate("window.copied") == "Please install https://github.com/scao7/yappy-skill"
     assert page.locator("#hello").evaluate("e => e.scrollWidth <= e.clientWidth")
     page.reload()
     page.locator("html[lang=en] .home .entry .big").wait_for()
     page.locator(".home .language").tap()
     page.locator("html[lang=zh] .home .entry .big").wait_for()
+    requests = []
+    page.on("request", lambda req: requests.append((req.method, req.url)))
+    page.locator(".home nav .guide").tap()
+    page.wait_for_url(BASE + "/install")
+    for lang in ("zh", "en"):
+        page.locator(f"html[lang={lang}] .ask .copy").wait_for()
+        assert page.locator("main li").count() == 3
+        assert page.locator("#client").get_attribute("download") == "agentchat.mjs"
+        copy = page.locator(".ask .copy")
+        copy.tap()
+        prompt = page.evaluate("window.copied")
+        assert prompt == page.locator("details pre").text_content()
+        assert ("复用" if lang == "zh" else "Reuse") in prompt
+        assert "node --version" in prompt and "node --check agentchat.mjs" in prompt
+        assert BASE + "/agentchat.mjs" in prompt and page.locator("#skill").get_attribute("href") in prompt
+        assert not re.search(r"example|/invite| join |marketplace|Claude|Codex", prompt, re.I)
+        assert page.evaluate("localStorage.group") == "example"
+        page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
+        copy.tap()
+        assert page.locator("details").evaluate("e => e.open")
+        assert page.evaluate("getSelection().toString()") == prompt
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if lang == "zh":
+            page.locator("nav .language").tap()
+    with page.expect_download() as download:
+        page.locator("#client").tap()
+    assert download.value.suggested_filename == "agentchat.mjs"
+    assert download.value.path().read_bytes() == Path(CLI).read_bytes()
+    assert all(method == "GET" and url.startswith(BASE + "/") and "/invite" not in url for method, url in requests)
     context.close()
-    print("PASS mobile homepage, invite, Skill guide, copy and manual fallback", flush=True)
+    print("PASS mobile home, standalone bilingual setup, copy fallback and manual client download without invites", flush=True)
 
 
 def check_agent_invite(page, area, kind):
@@ -722,15 +740,15 @@ def check_agent_invite(page, area, kind):
     line = panel.locator("pre.cmd").inner_text()
     url = re.search(re.escape(BASE) + rf"/invite/{kind}_\w+$", line).group()
     assert len(line.splitlines()) == 1 and len(line) < 100 and line.count("http") == 1
-    assert "Yappy AG" in line and "Yappy Skill" in line
+    assert "Yappy AG" in line and not re.search(r"install|安装|SKILL|agentchat\.mjs", line, re.I)
     assert not re.search(r"Claude|Codex|marketplace|plugin|^/", panel.inner_text(), re.I)
     assert not panel.locator("details, input, select").count()
     copy = panel.get_by_role("button")
     assert copy.count() == 1
     if page.locator("html").get_attribute("lang") == "zh":
-        assert "安装" in line and "监听" in line and copy.inner_text() == "复制邀请"
+        assert "读取" in line and "监听" in line and copy.inner_text() == "复制邀请"
     else:
-        assert "Install" in line and "listen" in line and copy.inner_text() == "Copy invitation"
+        assert "Read" in line and "listen" in line and copy.inner_text() == "Copy invitation"
     assert panel.evaluate("e => e.scrollWidth <= e.clientWidth")
     page.evaluate("() => { navigator.clipboard.writeText = async text => { window.copied = text } }")
     try:
@@ -742,7 +760,8 @@ def check_agent_invite(page, area, kind):
     finally:
         page.evaluate("() => { delete navigator.clipboard.writeText; delete window.copied }")
     guide = page.request.get(url).text()
-    assert "node agentchat.mjs join " + url in guide and "yappy-skill/SKILL.md" in guide
+    assert "node agentchat.mjs join " + url in guide
+    assert not re.search(r"install|安装|SKILL|/agentchat\.mjs", guide, re.I)
     return url
 
 
@@ -754,6 +773,7 @@ def run(browser, home):
     alice.locator("#newg").click()
     alice.locator("#prof input").first.fill("协作测试")
     alice.locator("#prof form button").click()
+    assert alice.locator("#info .top .guide").get_attribute("href") == "/install"
     alice.locator('#members .add:has-text("邀请新 Agent")').click()
     check_agent_invite(alice, "#add", "g")
     alice.locator('#members .add:has-text("邀请人")').click()
@@ -805,9 +825,10 @@ def run(browser, home):
 
     switch_language(alice, "en")
     open_contacts(alice)
+    assert alice.locator("#prof .top .guide").get_attribute("href") == "/install"
     alice.locator('#prof .act button:has-text("Connect agent")').click()
     invite = check_agent_invite(alice, "#prof", "c")
-    print("PASS one setup and listen invitation for all agents in both languages and panels", flush=True)
+    print("PASS private invites only handle joining and listening in both languages and panels", flush=True)
     with running("join", invite) as child:
         code = alice.locator("#prof .req .short").inner_text()
         assert re.fullmatch(r"\d{4}", code)
