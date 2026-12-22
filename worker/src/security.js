@@ -73,7 +73,7 @@ export function htmlPage(html, url) {
   const csp = [
     "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'",
     `script-src 'nonce-${nonce}'`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
-    "manifest-src 'self'", "font-src 'self'", `connect-src 'self' ${socket}`,
+    "media-src 'self'", "manifest-src 'self'", "font-src 'self'", `connect-src 'self' ${socket}`,
   ];
   return new Response(html.replaceAll("<script>", `<script nonce="${nonce}">`), { headers: {
     "content-type": "text/html; charset=utf-8", "Content-Security-Policy": csp.join("; "),

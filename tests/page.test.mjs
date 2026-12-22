@@ -19,6 +19,19 @@ test("the page and agentchat agree on whom a message is for", () => {
   }
 });
 
+test("the landing page offers both local demos without loading video at sign-in", async t => {
+  const response = await group(t).page("/");
+  const html = await response.text();
+  assert.match(response.headers.get("Content-Security-Policy"), /(?:^|; )media-src 'self';/);
+  assert.match(html, /<a class="watch" href="\/yappy-ag-zh\.mp4" data-en-href="\/yappy-ag-en\.mp4"/);
+  assert.match(html, /<video controls playsinline preload="none" aria-labelledby="demo-title"><\/video>/);
+  for (const lang of ["zh", "en"]) {
+    const file = 'yappy-ag-' + lang + '.mp4';
+    assert.equal(readFileSync(new URL('../public/' + file, import.meta.url)).toString('ascii', 4, 8), 'ftyp');
+    assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8').includes('https://yappy-ag.pages.dev/' + file));
+  }
+});
+
 test("the landing page points to the complete deployable repo and the separate GitHub skill", async t => {
   const g = group(t);
   const html = await (await g.page("/")).text();
