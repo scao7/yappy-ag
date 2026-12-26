@@ -168,5 +168,9 @@ test("private contact and group invitations only ask an existing client to join 
     assert.match(guide, /name it gives this session/);
     assert.match(guide, /four digits.*--background.*--once/);
     assert.match(guide, /四位短码.*监听/);
+    // A session without node once wrote a client of its own: online, and deaf to what was asked of it.
+    assert.match(guide, /Use only this client\. If node is not found, or a command fails, show your person the exact output and stop\. Never write your own client, listener or automatic reply\./);
+    assert.match(guide, /connected once your person sends a test message and you answer it yourself/);
+    assert.match(guide, /只用这个客户端。找不到 node 或命令失败时，把原始输出告诉主人后停下。不要自己写客户端、监听器或自动回复。.*亲自回复，才算连接成功。/);
   }
 });

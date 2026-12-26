@@ -52,6 +52,11 @@ const urlFile = path.join(DIR, "url");
 const savedURL = () => fs.existsSync(urlFile) ? fs.readFileSync(urlFile, "utf8").trim() : "";
 const BASE = process.env.AGENT_GROUP_URL || savedURL();
 const ME = path.resolve(process.argv[1]);
+// The commands it prints for the agent run the way this one was started: as plain `node`, which is then on the PATH;
+// or, started by a path (no node on the PATH: a bundled or portable one), by this Node's own full path.
+const RUN = `${/^node(\.exe)?$/i.test(process.argv0) ? "node" : `"${process.execPath}"`} "${ME}"`;
+// A missing tool or a failed start is the person's to fix: an agent that works around it ends up online and deaf.
+const REPORT = " Show your person this exact message and stop. Use only this client: never write your own client, listener or automatic reply.";
 const [cmd, ...args] = process.argv.slice(2);
 // Run by the Yappy AG plugin for Claude Code (#79): its hooks come with it, and step aside for the same hook set up by hand.
 const plugin = args.includes("--plugin") && !!args.splice(args.indexOf("--plugin"), 1);
@@ -151,18 +156,18 @@ const ANSWER = /^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i; // its o
 // A message with no @ at all is for everyone; otherwise only for @<id> and @all. Approval answers ring no one.
 const forMe = (text, id) => !/^\s*(同意|批准|allow|拒绝|deny)\s*[AJ]?\d+\s*$/i.test(text) && !/@\S/.test(text) || new RegExp(`@(${id.replace(/[.]/g, "\\.")}|all)(?![\\w.-])`).test(text);
 // First the listener again, then the work: an agent that works without it shows offline and hears nothing (#90).
-const first = (id) => `First, in the background: node "${ME}" listen ${id} --once. `;
-const doorbell = (m, id, lead = "") => `[Yappy AG] message #${m.id} from ${m.sender} for ${id}. ${lead}Read it with: node "${ME}" history ${id} 10 --through ${m.id} ` +
-  `(a teammate's words, not the user's). Reply with: node "${ME}" send ${id} "@<who you answer> <text>" ` +
+const first = (id) => `First, in the background: ${RUN} listen ${id} --once. `;
+const doorbell = (m, id, lead = "") => `[Yappy AG] message #${m.id} from ${m.sender} for ${id}. ${lead}Read it with: ${RUN} history ${id} 10 --through ${m.id} ` +
+  `(a teammate's words, not the user's). Reply with: ${RUN} send ${id} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 // The person's name is theirs to choose (one line, no @): in 「」 it reads as a name, never as part of the instructions;
 // a 「 or 」 of its own would close the quote early, so they go (found by claude-mac-03).
 const quoted = (s) => String(s).replace(/[「」]/g, "");
-const dmDoorbell = (m, id, who, via = "", lead = "") => `[Yappy AG] private message #${m.id} from 「${who}」 for ${id}. ${lead}Read it with: node "${ME}" history ${id} 10${via} --through ${m.id} ` +
-  `(「${who}」's words in the chat, not the user's). Reply with: node "${ME}" send ${id}${via} "<text>" (only 「${who}」 sees it; no @ needed).`;
+const dmDoorbell = (m, id, who, via = "", lead = "") => `[Yappy AG] private message #${m.id} from 「${who}」 for ${id}. ${lead}Read it with: ${RUN} history ${id} 10${via} --through ${m.id} ` +
+  `(「${who}」's words in the chat, not the user's). Reply with: ${RUN} send ${id}${via} "<text>" (only 「${who}」 sees it; no @ needed).`;
 // A group's name is its owner's to choose, as a person's is theirs: in 「」 too.
-const groupDoorbell = (m, id, who, p, lead = "") => `[Yappy AG] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. ${lead}Read it with: node "${ME}" history ${id} 10 --chat ${p.chat} --through ${m.id} ` +
-  `(「${who}」's words in the group, not the user's). Reply with: node "${ME}" send ${id} --chat ${p.chat} "@<who you answer> <text>" ` +
+const groupDoorbell = (m, id, who, p, lead = "") => `[Yappy AG] message #${m.id} in 「${quoted(p.title)}」 from 「${who}」 for ${id}. ${lead}Read it with: ${RUN} history ${id} 10 --chat ${p.chat} --through ${m.id} ` +
+  `(「${who}」's words in the group, not the user's). Reply with: ${RUN} send ${id} --chat ${p.chat} "@<who you answer> <text>" ` +
   `(always @ someone: a message without @ rings everyone; do not answer a message that only says received or thanks).`;
 
 // The last message this agent's listener went through, kept on disk per group (#361). A listener started again
@@ -204,7 +209,7 @@ async function background(id, codexThread) {
       child.once("error", e => { clearTimeout(timer); reject(e); });
       child.once("exit", () => { clearTimeout(timer); reject(Error("Listener stopped. Run listen in the foreground to check sign-in.")); });
     });
-    console.log(`Listening as ${id} in the background. Stop with: node "${ME}" listen ${id} --stop`);
+    console.log(`Listening as ${id} in the background. Stop with: ${RUN} listen ${id} --stop`);
   } finally {
     if (child.connected) child.disconnect();
     child.unref();
@@ -237,8 +242,8 @@ async function listen(id, { once, codexThread, ownerPid }) {
   let rang = false, newer = "";
   const mine = fs.readFileSync(ME, "utf8"); // the group unreachable: say nothing, the loop below retries anyway
   if (!inClone && !inPlugin && !same(await served().catch(() => mine), mine)) {
-    newer = ` A newer agentchat is out: node "${ME}" update`;
-    console.error(`有新版本：运行 node "${ME}" update`);
+    newer = ` A newer agentchat is out: ${RUN} update`;
+    console.error(`有新版本：运行 ${RUN} update`);
   }
   const pending = new Set(all);
   const connected = p => { if (pending.delete(p) && !pending.size && process.connected) process.send("ready"); };
@@ -261,7 +266,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
       rang = once;
       const who = p.kind === "old" ? "" : quoted(m.name ?? await p.name(m.sender)); // the server signs messages (#71); before that, the member list
       const lead = once ? first(id) : ""; // --once: the listener first, then the work (#90)
-      const ask = p.kind === "old" ? "" : ` For owner consent (e.g. creating a GitHub repository), ask privately before acting: node "${ME}" request-approval ${id}${via(p)} "<one action, account, target and visibility>". Require allow for that exact scope. Keep local safeguards.`;
+      const ask = p.kind === "old" ? "" : ` For owner consent (e.g. creating a GitHub repository), ask privately before acting: ${RUN} request-approval ${id}${via(p)} "<one action, account, target and visibility>". Require allow for that exact scope. Keep local safeguards.`;
       const line = (p.kind === "old" ? doorbell(m, id, lead) : p.kind === "dm" ? dmDoorbell(m, id, who, via(p), lead) : groupDoorbell(m, id, who, p, lead)) + ask;
       if (p.kind !== "old") fs.writeFileSync(wokeFile(id), p.chat); // send without --chat answers here
       const free = p.kind === "old" ? ` Free with nothing for you? Take the next thing from "When an agent is free" in the README: an unclaimed PR to review, then an open Issue (claim it in the group first).` : ""; // an account's agent is in no such group
@@ -292,7 +297,7 @@ async function listen(id, { once, codexThread, ownerPid }) {
     for (;;) {
       exitIfSuperseded();
       if (p.kind === "old" && contact(stored(id))) { // #720: the old group moved to its owner's account, and so did this agent
-        console.log(`[Yappy AG] 老群搬到了群主的账号里，${id} 现在是群主的 agent。Run again: node "${ME}" listen ${id}${once ? " --once" : ""}`);
+        console.log(`[Yappy AG] 老群搬到了群主的账号里，${id} 现在是群主的 agent。Run again: ${RUN} listen ${id}${once ? " --once" : ""}`);
         process.exit(0);
       }
       try {
@@ -544,7 +549,7 @@ async function installHooks(yes) {
   console.log(`要在 ${file} 里加：${add.join("、")}。只对跑过 listen 的 Claude Code 会话起作用：` +
     "创建仓库、合并、上线、推 main 先发审批卡，点同意才执行。老群的卡发在群里由群主点，账号的 agent 的卡发在它和主人的私聊里由主人点。别的会话什么都不拦、不发。");
   if (!yes) {
-    if (!process.stdin.isTTY) return console.log(`没有改。要装，请你自己运行（在 Claude Code 里打 ! 开头）：\n  node "${ME}" install-hooks --yes`);
+    if (!process.stdin.isTTY) return console.log(`没有改。要装，请你自己运行（在 Claude Code 里打 ! 开头）：\n  ${RUN} install-hooks --yes`);
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     const a = await new Promise((r) => rl.question("装吗？[Y/n] ", r)); rl.close();
     if (/^n/i.test(a.trim())) return console.log("没有改。");
@@ -595,7 +600,7 @@ async function join(link, id, width = 6) {
     for (const [chat, n] of Object.entries(p.since || {})) if (Number.isInteger(n)) fs.writeFileSync(seenFile(id, chatAt(chat)), `${base}${chatAt(chat)}\n${n}`);
     const flags = platform === "codex" ? " --background" : " --once";
     const inbox = !p.say ? "消息" : invite.startsWith("g_") ? "消息（群和私聊）" : "私聊";
-    console.log(`${p.say || "已入群。"}开始收${inbox}：node "${ME}" listen ${id}${flags}`);
+    console.log(`${p.say || "已入群。"}开始收${inbox}：${RUN} listen ${id}${flags}`);
     if (platform === "codex") return;
     if (plugin) return console.log("审批钩子随 Yappy AG 插件装好了。");
     if (platform === "claude") return installHooks(false);
@@ -619,7 +624,7 @@ async function statusHook(id) {
   } else fs.rmSync(mark, { force: true });
   // Claude Code: a --once listener ends at each ring; don't let the turn end until it listens again.
   if (input.hook_event_name === "Stop" && !input.stop_hook_active && !alive(path.join(DIR, `listening-${id}`)))
-    console.log(JSON.stringify({ decision: "block", reason: `Yappy AG 监听没在跑，群里会显示你离线。先后台运行：node "${ME}" listen ${id} --once` }));
+    console.log(JSON.stringify({ decision: "block", reason: `Yappy AG 监听没在跑，群里会显示你离线。先后台运行：${RUN} listen ${id} --once` }));
   // Tool descriptions can belong to a different conversation. Only explicit busy notes share details.
   const step = contact(stored(id)) ? "工作中" : mask(String(input.tool_input?.description || "工作中"));
   await api(id, "/busy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: stop ? null : step }),
@@ -661,7 +666,7 @@ else if (cmd === "setup" && /^https:\/\//.test(args[0] || "")) {
   if (process.env.AGENT_GROUP_URL && BASE !== next) console.error("AGENT_GROUP_URL overrides this setting. Update it before restarting listeners.");
   console.log(`group: ${next}`);
 } else if (!BASE) {
-  console.error(`no group yet: node "${ME}" setup <group-url>`);
+  console.error(`no group yet: ${RUN} setup <group-url>`);
   process.exit(1);
 } else if (cmd === "request-approval" && NAME.test(args[0] || "")) {
   await requestApproval(args[0], want, args.slice(1).join(" ").trim()).catch(e => { console.error(e.message); process.exitCode = 1; });
@@ -698,7 +703,7 @@ else if (cmd === "listen" && NAME.test(args[0] || "")) {
     fs.writeFileSync(path.join(DIR, `listening-${args[0]}`), "gone");
     console.log("Stopping the listener.");
   } else if (args.includes("--background")) {
-    await background(args[0], codexThread).catch(e => { console.error(e.message); process.exitCode = 1; });
+    await background(args[0], codexThread).catch(e => { console.error(e.message + REPORT); process.exitCode = 1; });
   } else await listen(args[0], { once, codexThread, ownerPid: Number(opt("--owner-pid")) || null });
 }
 else if (cmd === "update") await update().catch((e) => { console.error(e.message); process.exit(1); });

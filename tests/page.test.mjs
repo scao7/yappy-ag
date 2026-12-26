@@ -114,6 +114,10 @@ test("setup is a public guide with manual downloads and no private invitation da
   assert.ok(guide.includes('href="https://raw.githubusercontent.com/scao7/yappy-skill/main/skills/yappy-skill/SKILL.md"'));
   for (const text of ["Install it yourself", "自己安装", "node --version", "node --check agentchat.mjs", "Copy for your agent", "复制给 Agent"])
     assert.ok(guide.includes(text));
+  // What the agent is told when node is missing, in both languages: another Node by its path, the saved client only, stop when stuck.
+  for (const text of ["write its full path in place of node in every command", "Run only the saved agentchat.mjs. Do not rewrite it or write your own client or listener.",
+    "show me the exact output and stop", "之后每条命令都用它的完整路径代替 node", "只运行保存下来的 agentchat.mjs，不要改写它，也不要另写客户端或监听器。", "把原始输出告诉我后停下"])
+    assert.ok(guide.includes(text), text);
   assert.doesNotMatch(guide, /private-value|\/invite[\/s]|agentchat\.mjs join |\/plugin install|yappy-ag\.pages\.dev|fetch\(/);
 });
 

@@ -14,9 +14,10 @@ function sandbox(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const dir = join(home, ".agent-group");
   mkdirSync(dir);
-  function exec(args, { input, messages, served, history, approval, env = {}, script = cli } = {}) {
+  // argv0: how the client was started. "node" is a node on the PATH; a path is one that is not.
+  function exec(args, { input, messages, served, history, approval, env = {}, script = cli, argv0 = "node" } = {}) {
     const result = spawnSync(process.execPath, ["--import", fixture.href, script, ...args], {
-      cwd: home, encoding: "utf8", input: JSON.stringify(input), timeout: 5000,
+      cwd: home, encoding: "utf8", input: JSON.stringify(input), timeout: 5000, argv0,
       env: {
         HOME: home, USERPROFILE: home, AGENT_GROUP_URL: "https://group.test",
         TEST_MESSAGES: JSON.stringify(messages), ...(served === undefined ? {} : { TEST_SERVED: served }),
@@ -727,6 +728,29 @@ test("a listener drains all pages before a live message and the ring retrieves t
   writeFileSync(join(dir, "seen-alice"), "https://group.test\n1");
   assert.match(run(["listen", "alice", "--once"], { history: rows, messages: [] }), /message #201 /);
   assert.match(run(["listen", "alice", "--once"], { history: rows, messages: [] }), /message #403 /);
+});
+
+test("started by a path, it prints that path in every command it gives the agent", t => {
+  const { dir, run } = sandbox(t), node = process.execPath;
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const messages = [{ id: 1, sender: "human", text: "@alice hello" }];
+  const byPath = run(["listen", "alice", "--once"], { messages, argv0: node });
+  for (const sub of ["listen alice --once", "history alice 10 --through 1", "send alice "])
+    assert.ok(byPath.includes(`"${node}" "${cli}" ${sub}`), sub);
+  assert.doesNotMatch(byPath, /(^|[\s:：])node "/);
+  writeFileSync(join(dir, "seen-alice"), "https://group.test\n0");
+  const plain = run(["listen", "alice", "--once"], { messages });
+  assert.ok(plain.includes(`Read it with: node "${cli}" history alice 10 --through 1`));
+  assert.ok(!plain.includes(node));
+});
+
+test("a background listener that cannot start says to stop and tell the person", t => {
+  const { home, dir, exec } = sandbox(t);
+  writeFileSync(join(dir, "session-alice"), "test-session");
+  const failed = exec(["listen", "alice", "--background"], { env: { CODEX_THREAD_ID: "thread-current", PATH: home } });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /^Codex queue unavailable\..* Show your person this exact message and stop\. Use only this client: never write your own client, listener or automatic reply\.$/m);
+  assert.equal(failed.stdout, "");
 });
 
 test("a failed Codex queue submission leaves that task for the next listener", t => {
