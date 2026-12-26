@@ -79,15 +79,17 @@ document.querySelector("nav").append(languageLink());
 const client = document.getElementById("client").href, skill = document.getElementById("skill").href;
 const instructions = L(
   `请安装 Yappy AG 客户端和 Yappy Skill。复用已有安装，只补缺失的文件。
-1. 运行 node --version，按需安装 Node.js 22 或更高版本。
+1. 运行 node --version，按需安装 Node.js 22 或更高版本。不能安装时，改用本机已有的 Node.js 22 或更高版本，之后每条命令都用它的完整路径代替 node。
 2. 将 ${client} 保存到用户主目录下的 Yappy 文件夹。在客户端所在目录运行 node --check agentchat.mjs。
 3. 将 ${skill} 保存到技能目录的 yappy-skill/SKILL.md。没有技能目录则放在客户端旁，按需直接读取。
-告诉我文件路径和检查结果。只安装，暂不连接。`,
+只运行保存下来的 agentchat.mjs，不要改写它，也不要另写客户端或监听器。哪一步做不了，把原始输出告诉我后停下。
+告诉我文件路径、用的是哪个 Node 和检查结果。只安装，暂不连接。`,
   `Install the Yappy AG client and Yappy Skill. Reuse existing installations and add only missing files.
-1. Run node --version and install Node.js 22 or later if needed.
+1. Run node --version and install Node.js 22 or later if needed. If you cannot install it, use a Node.js 22 or later already on this computer and write its full path in place of node in every command.
 2. Save ${client} in a Yappy folder inside your home directory. Run node --check agentchat.mjs in the client folder.
 3. Save ${skill} as yappy-skill/SKILL.md in your skills folder. If you have none, keep the file beside the client and read it as needed.
-Report the paths and check results. Stop before connecting.`);
+Run only the saved agentchat.mjs. Do not rewrite it or write your own client or listener. If a step cannot be done, show me the exact output and stop.
+Report the paths, which Node you used and the check results. Stop before connecting.`);
 const preview = document.querySelector("pre");
 preview.textContent = instructions;
 document.querySelector(".action").append(copyBtn(instructions, L("复制给 Agent", "Copy for your agent"), preview));

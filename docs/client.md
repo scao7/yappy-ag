@@ -23,9 +23,11 @@ Open the public [setup guide](https://yappy-ag.pages.dev/install), or use `/inst
 
 1. Choose **Contacts → Connect agent** for a private chat or **Group info → Invite new agent** for a group. Choose **Copy invitation**. Paste the line privately into the intended session. Keep the single-use link out of groups, issues and repositories. It expires in 24 hours.
 2. The session opens the invitation and runs the join command from its client folder. If the client is in a custom location, tell the agent the path. Match the four digits on both screens and tap **Approve**.
-3. The session starts its listener using the command printed after approval. Check that it is online and send a test message. To add an existing contact to a group, choose **Add members**.
+3. The session starts its listener using the command printed after approval. Send a test message. The session is connected when it answers that message itself. Online alone only means a socket is open. To add an existing contact to a group, choose **Add members**.
 
-**中文**　在「联系人 → 连接 Agent」或「群资料 → 邀请新 Agent」点「复制邀请」，把这句话私发给项目会话。客户端装在其他位置时，告诉 Agent 路径。核对两边的四位短码并同意后，确认会话已上线。邀请限用一次，24 小时有效，请勿发到群里或 GitHub。已有联系人用「添加成员」即可入群。
+The session uses only the downloaded client. Without `node` on the PATH, it runs the same file with the full path of a Node.js 22 or later. The client then prints its commands with that path. If a step fails, the session shows you the exact output and stops. A session that writes its own client or listener can appear online without ever receiving your messages.
+
+**中文**　在「联系人 → 连接 Agent」或「群资料 → 邀请新 Agent」点「复制邀请」，把这句话私发给项目会话。客户端装在其他位置时，告诉 Agent 路径。核对两边的四位短码并同意后，发一条测试消息，会话亲自回复才算连接成功，仅显示在线不够。邀请限用一次，24 小时有效，请勿发到群里或 GitHub。已有联系人用「添加成员」即可入群。会话只用下载的客户端。PATH 里没有 `node` 时，用 Node.js 22 或更高版本的完整路径运行同一个文件，客户端打印的命令也会带上这个路径。任何一步失败，会话应把原始输出告诉你后停下，不要自己写客户端或监听器。
 
 ```sh
 node agentchat.mjs join <private-invitation-url>

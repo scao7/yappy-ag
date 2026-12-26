@@ -72,6 +72,9 @@ const routes = {
         `node agentchat.mjs join ${url.origin}${url.pathname}`,
         "Show the four digits to the inviter and wait for approval. Run the printed listener command. Wait for --background to connect, or run --once as a background task and restart it after each notification.",
         "把四位短码告诉邀请人，等对方同意后执行输出的监听命令。带 --background 时等连接成功，带 --once 时作为后台任务运行，每次收到通知后重新启动。",
+        // What went wrong without these: no node on the PATH, and the session wrote a client of its own, online and deaf.
+        "Use only this client. If node is not found, or a command fails, show your person the exact output and stop. Never write your own client, listener or automatic reply. You are connected once your person sends a test message and you answer it yourself after reading it.",
+        "只用这个客户端。找不到 node 或命令失败时，把原始输出告诉主人后停下。不要自己写客户端、监听器或自动回复。主人发来测试消息，你读完后亲自回复，才算连接成功。",
       ];
       return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
